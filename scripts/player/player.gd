@@ -9,6 +9,11 @@ const GRAVITY := 18.0
 const WALK_SPEED := 3.0
 const RUN_SPEED := 4.7
 const CROUCH_SPEED := 1.5
+const JUMP_SPEED := 5.4
+const DOUBLE_TAP := 320 ## Millisecondes entre deux sauts pour s'envoler.
+const FLY_SPEED := 9.0
+const FLY_FAST := 18.0
+const CLIMB_SPEED := 7.0
 const MAX_SKI_SPEED := 17.0
 const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
 const PUNCH_REACH := 2.1
@@ -28,9 +33,12 @@ var lamp := SpotLight3D.new()
 var stamina := 1.0
 var ski_speed := 0.0
 var crouching := false
+var flying := false ## Mode créatif seulement.
 var cold := false ## Active la buée.
 var target: Interactable
 var hide_spot: Interactable
+var _leap := false
+var _last_jump := -9999
 var _pitch := 0.0
 var _step := 0.0
 var _winded := false
@@ -136,6 +144,8 @@ func set_mode(value: Mode) -> void:
 		dragging = null
 	if value != Mode.DEAD:
 		_watched = null
+	if value not in [Mode.WALK, Mode.SKI]:
+		flying = false
 	velocity = Vector3.ZERO
 	ski_speed = 0.0
 	_skis.visible = value == Mode.SKI
@@ -189,6 +199,25 @@ func punch() -> void:
 		Net.share("hit", [best.peer, -global_basis.z * 4.5 + Vector3.UP * 2.8], true)
 
 
+## Un saut ; en créatif, deux sauts rapprochés font voler ou retomber.
+func jump() -> void:
+	if mode not in [Mode.WALK, Mode.SKI]:
+		return
+	var now := Time.get_ticks_msec()
+	if Net.is_creative(Net.me()) and now - _last_jump < DOUBLE_TAP:
+		flying = not flying
+		_leap = false
+		_last_jump = -9999
+		ski_speed = 0.0
+		dragging = null
+		return
+	_last_jump = now
+	if not flying and is_on_floor() and dragging == null:
+		_leap = true
+		Sfx.play("step", -10.0, 1.3)
+		Game.noise(global_position, 6.0)
+
+
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
@@ -201,6 +230,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look((event as InputEventMouseMotion).relative * 0.0022)
 	elif event.is_action_pressed("interact"):
 		interact()
+	elif event.is_action_pressed("jump"):
+		jump()
 	elif event.is_action_pressed("lamp"):
 		lamp.visible = not lamp.visible
 	elif event.is_action_pressed("view"):
@@ -236,10 +267,14 @@ func _physics_process(dt: float) -> void:
 	_punch_wait -= dt
 	Game.look_delta = Vector2.ZERO
 	match mode:
-		Mode.WALK:
-			_walk(dt)
-		Mode.SKI:
-			_ski(dt)
+		Mode.WALK, Mode.SKI:
+			floor_snap_length = 0.0 if flying else 0.8
+			if flying:
+				_fly(dt)
+			elif mode == Mode.WALK:
+				_walk(dt)
+			else:
+				_ski(dt)
 		Mode.DOWN:
 			if figure.body():
 				global_position = _floor(figure.body().global_position)
@@ -253,7 +288,7 @@ func _physics_process(dt: float) -> void:
 	_place_outer(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
-		Net.send_state([global_position, rotation.y, _pitch, mode, crouching, lamp.visible, Vector2(velocity.x, velocity.z).length()])
+		Net.send_state([global_position, rotation.y, _pitch, mode, crouching, lamp.visible, _pace()])
 
 
 ## Le corps suit à bout de bras, comme au bout d'une corde.
@@ -285,7 +320,7 @@ func _place_outer(dt: float) -> void:
 		if mode == Mode.SKI:
 			figure.pose(0.0, -0.5)
 		else:
-			figure.walk(dt, Vector2(velocity.x, velocity.z).length())
+			figure.walk(dt, _pace())
 	_skis.visible = mode == Mode.SKI and not third
 	var swing := 1.0 - clampf((PUNCH_EVERY - _punch_wait) / 0.3, 0.0, 1.0)
 	_arm.visible = swing > 0.0 and not third
@@ -330,6 +365,36 @@ func _breathe(dt: float) -> void:
 		_breath.restart()
 
 
+## Vitesse des pas : nulle en vol, où les jambes ne bougent pas.
+func _pace() -> float:
+	return 0.0 if flying else Vector2(velocity.x, velocity.z).length()
+
+
+func _fall(dt: float, grip: float) -> float:
+	if _leap:
+		_leap = false
+		return JUMP_SPEED
+	return -grip if is_on_floor() and velocity.y <= 0.0 else velocity.y - GRAVITY * dt
+
+
+## Vol créatif : sauter pour monter, s'accroupir pour descendre et se poser.
+func _fly(dt: float) -> void:
+	var input := Game.move_vector()
+	var climb := float(Game.held("jump")) - float(Game.held("crouch"))
+	var wanted := basis * Vector3(input.x, 0, input.y) * (FLY_FAST if Game.held("run") else FLY_SPEED)
+	wanted.y = climb * CLIMB_SPEED
+	velocity = velocity.lerp(wanted * speed_factor, minf(1.0, 9.0 * dt))
+	crouching = false
+	stamina = 1.0
+	_spray.emitting = false
+	move_and_slide()
+	camera.position.y = lerpf(camera.position.y, 1.6, 10.0 * dt)
+	camera.rotation.z = lerpf(camera.rotation.z, 0.0, 5.0 * dt)
+	camera.fov = lerpf(camera.fov, 75.0, 3.0 * dt)
+	if climb < 0.0 and is_on_floor():
+		flying = false
+
+
 func _walk(dt: float) -> void:
 	var input := Game.move_vector()
 	crouching = Game.held("crouch")
@@ -338,12 +403,12 @@ func _walk(dt: float) -> void:
 	elif stamina > 0.35:
 		_winded = false
 	var running := Game.held("run") and not crouching and dragging == null and not _winded and input.length() > 0.3
-	stamina = clampf(stamina + (-0.22 if running else 0.16) * dt, 0.0, 1.0)
+	stamina = 1.0 if Net.is_creative(Net.me()) else clampf(stamina + (-0.22 if running else 0.16) * dt, 0.0, 1.0)
 	var speed := (CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)) * speed_factor * (0.6 if dragging else 1.0)
 	var wanted := basis * Vector3(input.x, 0, input.y) * speed
 	velocity.x = move_toward(velocity.x, wanted.x, 28.0 * dt)
 	velocity.z = move_toward(velocity.z, wanted.z, 28.0 * dt)
-	velocity.y = -1.0 if is_on_floor() else velocity.y - GRAVITY * dt
+	velocity.y = _fall(dt, 1.0)
 	move_and_slide()
 	camera.position.y = lerpf(camera.position.y, 0.95 if crouching else 1.6, 10.0 * dt)
 	_footsteps(dt, running)
@@ -351,6 +416,8 @@ func _walk(dt: float) -> void:
 
 ## Plus on transporte d'objets, plus chaque pas s'entend.
 func _footsteps(dt: float, running: bool) -> void:
+	if not is_on_floor():
+		return
 	_step += Vector2(velocity.x, velocity.z).length() * dt
 	if _step < 1.5:
 		return
@@ -379,7 +446,7 @@ func _ski(dt: float) -> void:
 	ski_speed -= ski_speed * 0.12 * dt
 	ski_speed = clampf(ski_speed, 0.0, MAX_SKI_SPEED * speed_factor)
 	var flat := Vector3(velocity.x, 0, velocity.z).lerp(forward * ski_speed, minf(1.0, 4.0 * dt))
-	velocity = Vector3(flat.x, -2.0 if is_on_floor() else velocity.y - GRAVITY * dt, flat.z)
+	velocity = Vector3(flat.x, _fall(dt, 2.0), flat.z)
 	move_and_slide()
 	if is_on_wall():
 		ski_speed = minf(ski_speed, 3.0)

@@ -6,12 +6,15 @@ signal objective_changed(text: String)
 signal message_shown(text: String)
 signal prompt_changed(text: String)
 signal inventory_changed
+signal item_wanted(item: String) ## Pris dans l'inventaire créatif.
 signal fullscreen_changed
 signal noise_made(position: Vector3, radius: float)
 
 const MAX_CHANCES := 3
 const SETTINGS := "user://settings.cfg"
 
+## Tous les objets du jeu, proposés dans l'inventaire créatif.
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage"]
 const BAG_SIZE := 27 ## 9 cases de barre + 18 de sac.
 
 ## Une case vide contient "".
@@ -43,6 +46,7 @@ func _ready() -> void:
 	_gamepad("back", JOY_AXIS_LEFT_Y, 1.0)
 	_gamepad("run", -1, 0.0, JOY_BUTTON_LEFT_STICK)
 	_gamepad("crouch", -1, 0.0, JOY_BUTTON_B)
+	_gamepad("jump", -1, 0.0, JOY_BUTTON_RIGHT_SHOULDER)
 	_gamepad("interact", -1, 0.0, JOY_BUTTON_A)
 	_gamepad("lamp", -1, 0.0, JOY_BUTTON_Y)
 	_gamepad("pause", -1, 0.0, JOY_BUTTON_START)

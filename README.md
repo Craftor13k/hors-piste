@@ -42,6 +42,7 @@ Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer 
 | Interagir (viser l'objet) | E | A |
 | Courir | Maj | Clic stick gauche |
 | S'accroupir | Ctrl ou C | B |
+| Sauter | Espace | RB |
 | Lampe | F | Y |
 | Taper | Clic gauche | X |
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
@@ -55,6 +56,20 @@ Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer 
 Sur un clavier AZERTY, « ' » et 4 sont la même touche : la case 4 utilise donc le 4 du pavé numérique. Tout se change dans **Contrôles**.
 
 Sur écran tactile, un joystick et des boutons s'affichent.
+
+### Commandes d'admin
+
+Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affiche la liste complète.
+
+| Commande | Effet |
+|---|---|
+| `/gm 1` | Te passe en créatif : tu voles, le Père Noël t'ignore, et l'inventaire a un bouton **Créatif** avec tous les objets |
+| `/gm 0` | Te remet en survie |
+| `/op <pseudo>` | Donne les droits d'admin à un joueur qui a un compte |
+| `/deop <pseudo>` | Retire ces droits (impossible pour Scorpion et Craftor) |
+| `/op list` | Liste les admins ; en rouge, ceux qui l'ont été et ne le sont plus |
+
+En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, sauter fait monter et s'accroupir fait descendre.
 
 ## Déroulé
 

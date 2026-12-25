@@ -14,6 +14,7 @@ class Client:
 	var locked := false
 	var name := ""
 	var admin := false
+	var kind := ""
 	var account := false
 	var greeted := false
 	var seen := Time.get_ticks_msec()
@@ -24,6 +25,7 @@ var _clients: Array[Client] = []
 var _players := {} ## pseudo en minuscules -> {name, kind, password}
 var _sessions := {} ## jeton -> pseudo en minuscules
 var _tickets := {}
+var _ops := {} ## pseudo en minuscules -> encore admin ?
 
 
 func _initialize() -> void:
@@ -78,6 +80,7 @@ func _welcome(client: Client) -> void:
 		var who := _redeem(url.get_slice("ticket=", 1).get_slice("&", 0))
 		client.name = who.get("name", "")
 		client.admin = who.get("admin", false)
+		client.kind = who.get("kind", "")
 		if who.has("error"):
 			client.ws.close(4000, "identity")
 			return
@@ -112,6 +115,12 @@ func _welcome(client: Client) -> void:
 func _text(client: Client, text: String) -> void:
 	if client.account:
 		client.ws.send_text(JSON.stringify(_answer(JSON.parse_string(text))))
+	elif text == "rights":
+		var players := _room(client.room)
+		for other in players:
+			other.admin = other.kind == "account" and _is_admin(other.name.to_lower())
+		for other in players:
+			other.ws.send_text(JSON.stringify({"t": "rights", "who": players.map(func(c: Client) -> Dictionary: return {"id": c.id, "admin": c.admin})}))
 	elif client.id == 1 and text.begins_with("kick:"):
 		for other in _room(client.room):
 			if other.id == int(text.trim_prefix("kick:")) and other != client:
@@ -151,7 +160,26 @@ func _leave(client: Client) -> void:
 
 func _describe(key: String) -> Dictionary:
 	var player: Dictionary = _players[key]
-	return {"ok": true, "name": player.name, "kind": player.kind, "admin": player.kind == "account" and key in ["scorpion", "craftor"]}
+	return {"ok": true, "name": player.name, "kind": player.kind, "admin": _is_admin(key)}
+
+
+func _is_admin(key: String) -> bool:
+	return _players.has(key) and _players[key].kind == "account" and (key in ["scorpion", "craftor"] or _ops.get(key, false))
+
+
+func _set_rights(mine: String, key: String, active: bool) -> Dictionary:
+	if not _is_admin(mine):
+		return {"error": "admin"}
+	if key in ["scorpion", "craftor"]:
+		return {"error": "already" if active else "protected"}
+	if not _players.has(key):
+		return {"error": "unknown"}
+	if _players[key].kind != "account":
+		return {"error": "guest"}
+	if _is_admin(key) == active:
+		return {"error": "already" if active else "never"}
+	_ops[key] = active
+	return {"ok": true, "name": _players[key].name}
 
 
 func _redeem(ticket: String) -> Dictionary:
@@ -197,6 +225,15 @@ func _answer(ask: Dictionary) -> Dictionary:
 			var ticket := "t%d" % randi()
 			_tickets[ticket] = mine
 			return {"ok": true, "ticket": ticket}
+		"op", "deop":
+			return _set_rights(mine, key, ask.op == "op")
+		"ops":
+			if not _is_admin(mine):
+				return {"error": "admin"}
+			var all := [{"name": "Scorpion", "active": true}, {"name": "Craftor", "active": true}]
+			for op: String in _ops:
+				all.append({"name": _players[op].name, "active": _ops[op]})
+			return {"ok": true, "list": all}
 		"redeem":
 			return _redeem(ask.ticket)
 	return {"error": "server"}

@@ -14,6 +14,12 @@ const ERRORS := {
 	"code": "Pseudo d'admin : entre le code secret.",
 	"login": "Pseudo ou mot de passe incorrect.",
 	"busy": "Trop d'essais. Réessaie dans une heure.",
+	"admin": "Les commandes sont réservées aux admins.",
+	"unknown": "Aucun joueur n'a ce pseudo.",
+	"guest": "C'est un invité : il doit d'abord créer un compte dans Profil.",
+	"protected": "Scorpion et Craftor restent toujours admins.",
+	"already": "Ce joueur est déjà admin.",
+	"never": "Ce joueur n'est pas admin.",
 	"session": "Ta session a expiré. Reconnecte-toi.",
 	"server": "Le serveur a eu un problème. Réessaie.",
 }

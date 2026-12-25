@@ -5,6 +5,8 @@ extends MultiplayerPeerExtension
 ## marche aussi dans un navigateur (iPhone). Le reste du jeu ne voit pas la
 ## différence avec le réseau local.
 
+signal rights_changed ## Le serveur vient de revoir qui est admin.
+
 const PING_EVERY := 5.0
 const SILENCE := 16.0
 const MAX_PACKET := 32000
@@ -123,9 +125,19 @@ func _control(text: String) -> void:
 		"join":
 			_identify(int(data.id), data)
 			_add(int(data.id))
+		"rights":
+			for who: Dictionary in data.get("who", []):
+				admins[int(who.id)] = who.get("admin") == true
+			rights_changed.emit()
 		"leave":
 			_peers.erase(int(data.id))
 			peer_disconnected.emit(int(data.id))
+
+
+## Demande au relais de relire les droits de tous les joueurs du salon.
+func refresh_rights() -> void:
+	if _status == CONNECTION_CONNECTED:
+		_ws.send_text("rights")
 
 
 func _add(id: int) -> void:

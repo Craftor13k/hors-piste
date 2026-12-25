@@ -5,9 +5,15 @@ extends RefCounted
 ##
 ## Ajouter une commande : une ligne _add() dans _init(), et une fonction
 ## (sender: int, args: PackedStringArray) -> String qui renvoie la réponse.
+##
+## /op et /deop font exception (OWN) : le serveur des comptes doit vérifier celui
+## qui les tape, et son jeton ne doit jamais passer par la machine de l'hôte.
 
 const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "descente": "descent"}
 const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2}
+const OWN := ["op", "deop"]
+const REFUSED := "Les commandes sont réservées aux admins."
+const FORMER := Color("ff5148") ## Ceux qui ont été admins et ne le sont plus.
 const NOT_HERE := "Impossible dans cette phase."
 
 var main: Node
@@ -17,6 +23,9 @@ var list: Dictionary[String, Dictionary] = {}
 func _init(owner: Node) -> void:
 	main = owner
 	_add("aide", "", "affiche cette liste", _help)
+	_add("gm", "<0|1>", "te passe en survie (0) ou en créatif (1)", _gamemode)
+	_add("op", "<pseudo> ou list", "donne les droits d'admin, ou liste les admins", Callable())
+	_add("deop", "<pseudo>", "retire les droits d'admin", Callable())
 	_add("tp", "<joueur> [vers]", "va vers un joueur, ou l'envoie vers un autre", _tp)
 	_add("donner", "<pied|fusible|cle|tout> [joueur]", "donne un objet du chalet", _give)
 	_add("phase", "<ski|vestiaire|nuit|chalet|descente>", "change de phase", _phase)
@@ -37,7 +46,58 @@ func run(sender: int, text: String) -> String:
 	var words := text.trim_prefix("/").split(" ", false)
 	if words.is_empty() or not list.has(words[0].to_lower()):
 		return "Commande inconnue. Tape /aide."
+	if words[0].to_lower() in OWN:
+		return "Mets le jeu à jour pour utiliser cette commande."
 	return list[words[0].to_lower()].action.call(sender, words.slice(1))
+
+
+## Chez l'expéditeur, avant tout envoi à l'hôte.
+func run_own(text: String) -> bool:
+	var words := text.trim_prefix("/").split(" ", false)
+	if words.is_empty() or words[0].to_lower() not in OWN:
+		return false
+	var name := words[0].to_lower()
+	if not Account.admin:
+		_tell(REFUSED)
+	elif words.size() != 2:
+		_tell(_usage(name))
+	elif name == "op" and words[1].to_lower() == "list":
+		_list_admins()
+	else:
+		_set_rights(name, words[1].lstrip("'\"").rstrip("'\""))
+	return true
+
+
+func _tell(text: String, color := Net.SYSTEM) -> void:
+	Net.chat_received.emit("", text, color)
+
+
+func _set_rights(name: String, target: String) -> void:
+	var answer := await Account.ask({"op": name, "name": target, "token": Account.token})
+	if not answer.has("ok"):
+		_tell(Account.ERRORS.get(answer.get("error"), Account.ERRORS.server))
+		return
+	_tell("%s est maintenant admin." % answer.name if name == "op" else "%s n'est plus admin." % answer.name)
+	Net.refresh_rights()
+
+
+func _list_admins() -> void:
+	var answer := await Account.ask({"op": "ops", "token": Account.token})
+	if not answer.has("list"):
+		_tell(Account.ERRORS.get(answer.get("error"), Account.ERRORS.server))
+		return
+	_tell("Admins (en rouge, ceux qui l'ont été) :")
+	for active: bool in [true, false]:
+		for who: Dictionary in answer.list:
+			if (who.active == true) == active:
+				_tell("• " + str(who.name), Color.WHITE if active else FORMER)
+
+
+func _gamemode(sender: int, args: PackedStringArray) -> String:
+	if args.size() != 1 or args[0] not in ["0", "1"]:
+		return _usage("gm")
+	Net.effect("gm", [sender, args[0] == "1"])
+	return "%s est en mode %s." % [Net.title(sender), "créatif" if args[0] == "1" else "survie"]
 
 
 func _usage(name: String) -> String:

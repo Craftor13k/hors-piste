@@ -1,5 +1,5 @@
 extends Node
-## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors|view|hotbar|fight|chat|look
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors|view|hotbar|fight|chat|look|creative|clouds
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
 ## Par internet : --net=online_host et --net=online_join, avec --relay=ws://…
@@ -38,7 +38,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "fight", "chat", "look"]:
+		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "fight", "chat", "look", "creative", "clouds"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -72,7 +72,7 @@ func _open(phase: String) -> void:
 
 
 func _release() -> void:
-	for action: String in ["left", "right", "forward", "back", "run", "crouch"]:
+	for action: String in ["left", "right", "forward", "back", "run", "crouch", "jump"]:
 		Input.action_release(action)
 
 
@@ -297,6 +297,19 @@ func _screenshots(folder: String) -> void:
 			Game.joystick = Vector2(0, -1)
 		await _shot(folder, "1_" + phase)
 		if phase == "ski":
+			main.player._pitch = 0.45
+			main.player.camera.rotation.x = 0.45
+			await _shot(folder, "7_nuages")
+			Net.creative[1] = true
+			main.player.flying = true
+			main.player.place(Transform3D(Basis.IDENTITY, Vector3(0, 150, -100)))
+			await _shot(folder, "7_nuages_en_vol")
+			main.player.place(Transform3D(Basis(Vector3.UP, PI), Vector3(0, 230, -300)))
+			main.player._look(Vector2(0, 0.35))
+			await _shot(folder, "7_nuages_dessus")
+			Net.creative.clear()
+			main.player.flying = false
+			main.player.set_mode(Player.Mode.SKI)
 			main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -262)) + Vector3.UP * 0.3))
 			await _shot(folder, "2_village")
 			main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -150)) + Vector3.UP * 0.2))
@@ -339,6 +352,10 @@ func _screenshots(folder: String) -> void:
 			Game.view = 0
 			main.hud.hotbar.open()
 			await _shot(folder, "5_inventaire")
+			Net.creative[1] = true
+			main.hud.hotbar.catalog = true
+			await _shot(folder, "5_creatif")
+			Net.creative.clear()
 			main.hud.hotbar.close()
 			Game.fast = true
 			main.level.death(1, Vector3.UP * 2.0)
@@ -748,7 +765,7 @@ func _test_net(hosting: bool, online: bool) -> void:
 	var lines: Array[String] = []
 	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
 	if online:
-		var error := await Account.register("Craftor", "motdepasse", "code-de-test") if hosting else await Account.guest("Testeur")
+		var error := await Account.register("Craftor", "motdepasse", "code-de-test") if hosting else await Account.register("Testeur", "motdepasse", "")
 		check(error.is_empty(), "identité obtenue " + error)
 		await _test_room(hosting)
 	elif hosting:
@@ -823,6 +840,48 @@ func _test_net(hosting: bool, online: bool) -> void:
 		if hosting:
 			Net.chat("/chances 4")
 		check(await _until(func() -> bool: return Game.chances == 4, 900), "chances rétablies")
+	# En Wi-Fi, l'hôte ne croit que les preuves venues du serveur.
+	if not online:
+		var name := "Craftor" if hosting else "Voisin"
+		var error := await Account.register(name, "motdepasse", "code-de-test")
+		if error == "taken":
+			error = await Account.login(name, "motdepasse")
+		check(error.is_empty(), "compte pour le Wi-Fi " + error)
+		if hosting:
+			check(await _until(func() -> bool: return Net.title(foe) == "Voisin", 900) and not Net.is_admin(foe), "identité prouvée à l'hôte")
+			Net.chat("/op Voisin")
+			check(await _until(func() -> bool: return Net.is_admin(foe), 900), "/op en Wi-Fi")
+			check(await _until(func() -> bool: return Net.is_creative(foe), 900), "l'invité utilise /gm")
+			Net.chat("/deop Voisin")
+			await _until(func() -> bool: return not Net.is_admin(foe), 900)
+			await get_tree().create_timer(1.0).timeout
+			check(not Net.is_admin(foe), "/deop en Wi-Fi")
+		else:
+			Net._send_proof()
+			check(await _until(func() -> bool: return Account.admin, 1200), "je deviens admin")
+			await get_tree().create_timer(0.7).timeout
+			Net.chat("/gm 1")
+			check(await _until(func() -> bool: return Net.is_creative(Net.me()), 900), "/gm 1 chez l'invité")
+			check(await _until(func() -> bool: return not Account.admin, 1200), "puis je ne le suis plus")
+		Net.creative.clear()
+	# /op pendant la partie : l'invité devient admin sans se reconnecter, puis plus.
+	if online:
+		if hosting:
+			await get_tree().create_timer(0.5).timeout
+			Net.chat("/op Testeur")
+		check(await _until(func() -> bool: return Net.is_admin(foe if hosting else Net.me()) and (hosting or Account.admin), 900), "/op agit tout de suite")
+		if not hosting:
+			Net.chat("/gm 1")
+		check(await _until(func() -> bool: return Net.is_creative(foe if hosting else Net.me()), 900), "le nouvel admin passe en créatif")
+		check(not Net.is_creative(Net.me() if hosting else foe), "lui seulement")
+		if not hosting:
+			await get_tree().create_timer(0.5).timeout
+			Net.chat("/gm 0")
+		check(await _until(func() -> bool: return not Net.is_creative(foe if hosting else Net.me()), 900), "et revient en survie")
+		if hosting:
+			await get_tree().create_timer(1.2).timeout
+			Net.chat("/deop Testeur")
+		check(await _until(func() -> bool: return not Net.is_admin(foe if hosting else Net.me()), 900), "/deop agit tout de suite")
 	# L'invité prend tout ; l'hôte le voit et ne peut pas reprendre.
 	if not hosting:
 		for it: Interactable in level.pickups:
@@ -1118,6 +1177,119 @@ func _test_chat() -> void:
 	Account.admin = false
 
 
+func _double_jump() -> void:
+	await _press(KEY_SPACE)
+	await _press(KEY_SPACE)
+	await _frames(2)
+
+
+## Saut, /gm, vol, inventaire créatif.
+func _test_creative() -> void:
+	await _open("chalet")
+	var player: Player = main.player
+	var level: Node = main.level
+	var bar: Hotbar = main.hud.hotbar
+	level.santa.active = false
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(9, 13)) + Vector3.UP * 0.05))
+	await _frames(20)
+	var ground := player.global_position.y
+	await _press(KEY_SPACE)
+	var top := [ground]
+	await _until(func() -> bool:
+		top[0] = maxf(top[0], player.global_position.y)
+		return player.is_on_floor() and top[0] > ground + 0.3, 90)
+	check(top[0] > ground + 0.5 and top[0] < ground + 1.2 and player.is_on_floor(), "Espace fait sauter (%.2f m)" % (top[0] - ground))
+	await _double_jump()
+	check(not player.flying, "en survie, un double saut ne fait pas voler")
+	await _type("/gm 1")
+	check(not Net.is_creative(1), "/gm est réservée aux admins")
+	bar.open()
+	_click(bar.creative_button().get_center(), true)
+	check(not bar.catalog_open(), "en survie, pas de page créative")
+	bar.close()
+	Account.admin = true
+	await _type("/gm 2")
+	check(not Net.is_creative(1), "/gm 2 n'existe pas")
+	await _type("/gm 1")
+	check(Net.is_creative(1), "/gm 1 passe en créatif")
+	await _until(func() -> bool: return player.is_on_floor(), 60)
+	await _double_jump()
+	check(player.flying, "deux sauts : on vole")
+	Input.action_press("jump")
+	await _frames(90)
+	_release()
+	check(player.global_position.y > 0.9 and player.global_position.y < 1.5, "Espace monte, le plafond arrête (%.2f m)" % player.global_position.y)
+	var height := player.global_position.y
+	await _frames(60)
+	check(absf(player.global_position.y - height) < 0.35, "on reste en l'air sans rien toucher")
+	await _double_jump()
+	check(not player.flying, "deux sauts encore : on retombe")
+	await _until(func() -> bool: return player.is_on_floor(), 90)
+	await _double_jump()
+	await _frames(20)
+	Input.action_press("crouch")
+	await _until(func() -> bool: return not player.flying, 120)
+	_release()
+	check(not player.flying and player.is_on_floor(), "s'accroupir fait descendre et se poser")
+	level.santa.global_position = player.global_position + Vector3(0.5, 0, 0)
+	check(not level.santa.touches(player) and not level.santa.sees(player), "le Père Noël ignore un joueur créatif")
+	bar.open()
+	_click(bar.creative_button().get_center(), true)
+	check(bar.catalog_open() and Game.ITEMS == level.LOCKS.keys(), "la page créative montre tous les objets")
+	for i in Game.ITEMS.size():
+		for down: bool in [true, false]:
+			_click(bar.catalog_box(i).get_center(), down)
+	await _frames(2)
+	check(Game.items == Game.ITEMS, "toucher un objet le donne %s" % [Game.items])
+	bar.close()
+	check(level.pickups.all(func(it: Interactable) -> bool: return it.enabled), "ceux du chalet restent à leur place")
+	await _type("/gm 0")
+	check(not Net.is_creative(1) and not player.flying, "/gm 0 revient en survie")
+	check(level.santa.touches(player), "le Père Noël redevient dangereux")
+	bar.open()
+	_click(bar.creative_button().get_center(), true)
+	check(not bar.catalog_open(), "le bouton a disparu")
+	bar.close()
+	for i in 3:
+		level._try_exit()
+		await _frames(2)
+	check(level.remaining.is_empty() and Game.items.is_empty(), "les objets reçus ouvrent la sortie")
+	await _type("/gm 1")
+	await _open("ski")
+	player = main.player
+	await _until(func() -> bool: return player.is_on_floor(), 120)
+	await _double_jump()
+	Input.action_press("jump")
+	await _frames(120)
+	_release()
+	check(player.flying and player.global_position.y > main.level.ground(player.global_position).y + 8.0, "on vole aussi à skis")
+	Net.leave()
+	check(not Net.is_creative(1), "quitter la partie quitte le créatif")
+	Account.admin = false
+
+
+func _test_clouds() -> void:
+	await _open("ski")
+	var sky: BlockCloud
+	for child in main.level.get_children():
+		if child is BlockCloud:
+			sky = child
+	check(sky != null and sky._clouds.size() >= 8, "le ciel a des nuages")
+	for i in BlockCloud.MESHES.size():
+		var mesh: ArrayMesh = load("res://assets/clouds/%s.res" % BlockCloud.MESHES[i])
+		check(mesh.surface_get_array_len(0) > 4000, "forme %d (%d faces)" % [i, mesh.surface_get_array_len(0) / 4])
+	var cloud: Dictionary = sky._clouds[0]
+	var before: Vector3 = cloud.at
+	var edge: float = cloud.material.get_shader_parameter("erosion")
+	sky._process(20.0)
+	check(cloud.at.x != before.x and cloud.material.get_shader_parameter("erosion") != edge, "ils dérivent et changent de forme")
+	cloud.at = Vector3(BlockCloud.REACH - 0.1, 100, 0)
+	sky._process(0.01)
+	check(not cloud.node.visible, "au bord du ciel, un nuage a fondu")
+	sky._process(1.0)
+	check(cloud.at.x < 0.0, "il revient de l'autre côté")
+
+
 func _test_look() -> void:
 	check(Look.clean([1, 2, 99, "x", -1, 3]) == [1, 2, 6, 5, 1, 3], "une tenue reçue est vérifiée")
 	check(Look.clean("n'importe quoi") == Look.DEFAULT, "une tenue illisible est ignorée")
@@ -1179,6 +1351,49 @@ func _test_accounts() -> void:
 	Account.admin = false
 	await Account.refresh()
 	check(Account.admin, "les droits sont revérifiés au lancement")
+	# Droits donnés et retirés par un admin.
+	var chief := Account.token
+	var lines: Array[String] = []
+	var reds: Array[String] = []
+	Net.chat_received.connect(func(_author: String, text: String, color: Color) -> void:
+		lines.append(text)
+		if color == Commands.FORMER:
+			reds.append(text))
+	var order := func(text: String) -> void:
+		var count := lines.size()
+		Net.chat(text)
+		await _until(func() -> bool: return lines.size() > count, 600)
+		await get_tree().create_timer(0.2).timeout
+	await order.call("/op Personne%d" % randi_range(0, 99999))
+	check(lines[-1].contains("Aucun joueur"), "/op d'un pseudo inconnu : refusé")
+	await order.call("/op '%s'" % name.to_lower())
+	check(lines[-1] == name + " est maintenant admin.", "/op donne les droits " + lines[-1])
+	await order.call("/deop Craftor")
+	check(lines[-1].contains("toujours admins"), "Craftor ne peut pas être retiré")
+	await order.call("/deop scorpion")
+	check(lines[-1].contains("toujours admins"), "Scorpion non plus")
+	await order.call("/op list")
+	check(lines.has("• Scorpion") and lines.has("• Craftor") and lines.has("• " + name) and reds.is_empty(), "/op list montre les admins")
+	Account.token = ""
+	check(await Account.login(name, "motdepasse") == "" and Account.admin, "le joueur est admin")
+	var helper := Account.token
+	Account.token = chief
+	await Account.refresh()
+	await order.call("/deop " + name)
+	check(lines[-1] == name + " n'est plus admin.", "/deop retire les droits")
+	await order.call("/op list")
+	check(reds == ["• " + name], "l'ancien admin est en rouge")
+	Account.token = helper
+	Account.admin = true # Un jeu truqué se croit admin : le serveur, lui, sait.
+	await order.call("/op " + name)
+	check(lines[-1] == Commands.REFUSED, "le serveur refuse un faux admin")
+	Account.token = ""
+	var visitor := "Invite%d" % (randi() % 1000000)
+	await Account.guest(visitor)
+	Account.token = chief
+	await Account.refresh()
+	await order.call("/op " + visitor)
+	check(lines[-1].contains("invité"), "un invité doit d'abord créer un compte")
 	var session := Account.token
 	await Account.ask({"op": "logout", "token": session})
 	await Account.refresh()

@@ -38,6 +38,8 @@ func _ready() -> void:
 	hud.code_entered.connect(_on_code)
 	hud.wardrobe.look_changed.connect(_dress_hero)
 	Net.commands = _commands.run
+	Net.own_commands = _commands.run_own
+	Game.item_wanted.connect(_on_item_wanted)
 	Net.shared.connect(_on_shared)
 	Net.effected.connect(_on_effect)
 	Net.travelling.connect(go)
@@ -121,9 +123,24 @@ func _knock(victim: Node3D, impulse: Vector3) -> void:
 	Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
 
 
+func _on_item_wanted(item: String) -> void:
+	if player == null or not Net.is_creative(Net.me()):
+		return
+	if not Game.slots.has(""):
+		Game.say("Ton sac est plein.")
+		return
+	level.conjure(item)
+
+
 ## Effets des commandes d'admin, décidés par l'hôte.
 func _on_effect(what: String, args: Array) -> void:
 	match what:
+		"gm":
+			Net.creative[args[0]] = args[1]
+			if args[0] == Net.me():
+				if player:
+					player.flying = false
+				Game.say("Mode créatif : saute deux fois pour voler." if args[1] else "Mode survie.")
 		"say":
 			Game.say(args[0])
 			hud.chat.add_line("", args[0], Net.SYSTEM)
@@ -251,7 +268,7 @@ func _menu_scene() -> void:
 	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-30, 205, 0))
 	Scenery.night_sky(level, moon.basis.z)
 	Scenery.mountains(level, Vector3(0, 0, -40), 300.0, 14, Color("46557c"))
-	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3cc"))
+	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3dc"), Color("3a4a80"))
 	var hill := func(x: float, z: float) -> float: return sin(x * 0.35) * 0.35 + sin(z * 0.3) * 0.3 - absf(z + 4.0) * 0.05 + maxf(0.0, absf(x) - 14.0) * 0.12
 	LowPoly.terrain(level, hill, Vector2(-60, -80), Vector2(60, 12), 3.0, func(_x: float, _z: float) -> Color: return Color("e6eef8"), false)
 	var spots: Array[Transform3D] = []

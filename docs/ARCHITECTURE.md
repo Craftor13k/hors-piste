@@ -22,6 +22,7 @@
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
+| `scripts/world/block_cloud.gd` | Ciel de nuages en blocs ; formes calculées d'avance par `tools/clouds.gd` |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
 | `scripts/ui/` | Barre et inventaire, chat, profil, vestiaire, contrôles |
 
@@ -57,7 +58,7 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 
 `relay/accounts.js` : un seul Durable Object pour tout le jeu, donc un pseudo n'a qu'un propriétaire, en solo comme à plusieurs et quelle que soit la version. Majuscules et accents ne comptent pas.
 
-- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`.
+- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`.
 - Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
 - Sans serveur, on joue sans pseudo.
@@ -68,9 +69,17 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 
 Toute commande passe par `Net._command`, qui refuse les non-admins : une nouvelle commande ajoutée à la liste de `commands.gd` est protégée d'office.
 
+Exception : `/op`, `/deop` et `/op list` partent directement de celui qui les tape vers le serveur, avec son propre jeton, que l'hôte ne doit pas voir. C'est le serveur qui vérifie ses droits. Seul un compte peut devenir admin, car un pseudo d'invité peut changer de propriétaire. Après un changement, le jeu envoie `rights` : le salon relit les droits de ses joueurs et les annonce à tous. La table `ops` garde les anciens admins.
+
+Le mode créatif est décidé par l'hôte (`Net.creative`) et s'arrête quand on quitte la partie.
+
 L'hôte fait autorité sur sa partie : un hôte qui modifie son jeu peut tricher dans son propre salon, mais ni prendre un pseudo, ni devenir admin chez les autres.
 
 Limites : la foule de la station est simulée par chaque joueur ; si l'hôte part, la partie s'arrête.
+
+## Nuages
+
+`tools/clouds.gd` calcule six formes de cumulus sur une grille de cubes, avec la lumière de chaque bloc, et les enregistre dans `assets/clouds`. En jeu, il ne reste qu'à afficher ces maillages : pas de calcul volumique, donc utilisable sur téléphone. Chaque face connaît l'intervalle d'érosion où elle est visible ; faire varier cette érosion ajoute et retire des blocs au bord des nuages. Le style s'inspire du mod Minecraft « Create: Sky » (tous droits réservés) : aucun de ses fichiers ni de son code n'est repris ici.
 
 ## iPhone
 
@@ -92,8 +101,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.4.0
-       git push origin v0.4.0
+       git tag v0.5.0
+       git push origin v0.5.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

@@ -11,7 +11,8 @@ const LABELS := {
 	"left": "Gauche",
 	"right": "Droite",
 	"run": "Courir",
-	"crouch": "S'accroupir",
+	"jump": "Sauter / monter en vol",
+	"crouch": "S'accroupir / descendre en vol",
 	"interact": "Agir",
 	"lamp": "Lampe",
 	"hit": "Taper",
@@ -30,6 +31,7 @@ const BASE := {
 	"left": [KEY_A, KEY_LEFT],
 	"right": [KEY_D, KEY_RIGHT],
 	"run": [KEY_SHIFT],
+	"jump": [KEY_SPACE],
 	"crouch": [KEY_CTRL, KEY_C],
 	"interact": [KEY_E],
 	"lamp": [KEY_F],
@@ -54,7 +56,8 @@ static var keys: Dictionary = DEFAULTS.duplicate(true)
 
 static func azerty() -> bool:
 	if OS.has_feature("web"):
-		return JavaScriptBridge.eval("/^fr(-(FR|BE))?$/i.test(navigator.language)", true) == true
+		# En texte : un booléen de la page revient sous la forme d'un nombre.
+		return str(JavaScriptBridge.eval("String(/^fr(-(FR|BE))?$/i.test(navigator.language))", true)) == "true"
 	return DisplayServer.get_name() != "headless" and DisplayServer.keyboard_get_label_from_physical(KEY_Q) == KEY_A
 
 

@@ -208,14 +208,6 @@ func mountain(radius: float, height: float, pos: Vector3, variant: float, stone 
 	return self
 
 
-func cloud(size: float, pos: Vector3, variant: float, color := Color("f7fbff")) -> LowPoly:
-	for i in 7:
-		var f := (i - 3) / 3.0
-		var r := size * (1.0 - absf(f) * 0.6) * (0.55 + 0.3 * rand(i, variant))
-		rock(r, pos + Vector3(f * size * 1.7, r * 0.25, (rand(variant, i) - 0.5) * size), color, variant + i, Vector3(1.35, 0.6, 1.0), color, 2.0)
-	return self
-
-
 func commit(kind := "lit") -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if verts.is_empty():
@@ -290,7 +282,7 @@ static func forest(parent: Node, spots: Array[Transform3D]) -> void:
 
 
 ## Terrain à facettes depuis une fonction de hauteur height.call(x, z).
-static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, step: float, tint: Callable, solid := true) -> void:
+static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, step: float, tint: Callable, solid := true) -> MeshInstance3D:
 	var lp := LowPoly.new()
 	lp.tone = 0.05
 	var x := from.x
@@ -306,7 +298,7 @@ static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, 
 			lp.triangle(a, c, d, color.darkened(0.03))
 			z += step
 		x += step
-	lp.node(parent)
+	var ground := lp.node(parent)
 	if solid:
 		var shape := ConcavePolygonShape3D.new()
 		shape.set_faces(lp.verts)
@@ -315,6 +307,7 @@ static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, 
 		var body := StaticBody3D.new()
 		body.add_child(collider)
 		parent.add_child(body)
+	return ground
 
 
 ## Hauteur exacte du terrain affiché (sur la facette, pas sur la courbe).

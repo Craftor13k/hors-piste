@@ -5,7 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const ADMINS = new Set(["scorpion", "craftor"]);
-const RESERVED = new Set(["admin", "serveur", "server", "systeme", "hors-piste"]);
+const RESERVED = new Set(["list", "admin", "serveur", "server", "systeme", "hors-piste"]);
 const NAME = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9_-]{3,16}$/;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -42,6 +42,7 @@ export class Accounts extends DurableObject {
 			CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, key TEXT, created INTEGER);
 			CREATE TABLE IF NOT EXISTS tickets (ticket TEXT PRIMARY KEY, key TEXT, expires INTEGER);
 			CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER, expires INTEGER);
+			CREATE TABLE IF NOT EXISTS ops (key TEXT PRIMARY KEY, active INTEGER, author TEXT, changed INTEGER);
 		`);
 	}
 
@@ -86,6 +87,11 @@ export class Accounts extends DurableObject {
 				return { ok: true };
 			case "ticket":
 				return this.ticket(token);
+			case "op":
+			case "deop":
+				return this.setRights(token, keyOf(text("name", 40)), ask.op === "op");
+			case "ops":
+				return this.listAdmins(token);
 			case "redeem":
 				return (await this.redeem(text("ticket", 128))) ?? { error: "session" };
 		}
@@ -105,7 +111,42 @@ export class Accounts extends DurableObject {
 	}
 
 	describe(player) {
-		return { ok: true, name: player.name, kind: player.kind, admin: player.kind === "account" && ADMINS.has(player.key) };
+		return { ok: true, name: player.name, kind: player.kind, admin: this.isAdmin(player) };
+	}
+
+	/** Seul un compte peut être admin : un pseudo d'invité change de main. */
+	isAdmin(player) {
+		if (player?.kind !== "account") return false;
+		return ADMINS.has(player.key) || this.one("SELECT active FROM ops WHERE key = ?", player.key)?.active === 1;
+	}
+
+	/** /op et /deop. La ligne est gardée après un retrait : /op list montre les anciens. */
+	setRights(token, key, active) {
+		const author = this.owner(token);
+		if (!author) return { error: "session" };
+		if (!this.isAdmin(author)) return { error: "admin" };
+		if (ADMINS.has(key)) return { error: active ? "already" : "protected" };
+		const player = this.one("SELECT * FROM players WHERE key = ?", key);
+		if (!player) return { error: "unknown" };
+		if (player.kind !== "account") return { error: "guest" };
+		if (this.isAdmin(player) === active) return { error: active ? "already" : "never" };
+		this.sql.exec(
+			"INSERT INTO ops VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET active = excluded.active, author = excluded.author, changed = excluded.changed",
+			key, active ? 1 : 0, author.key, Date.now(),
+		);
+		return { ok: true, name: player.name };
+	}
+
+	listAdmins(token) {
+		if (!this.isAdmin(this.owner(token))) return { error: "admin" };
+		const first = [...ADMINS].map((key) => ({ name: this.one("SELECT name FROM players WHERE key = ?", key)?.name ?? key[0].toUpperCase() + key.slice(1), active: true }));
+		const others = [...this.sql.exec("SELECT p.name, o.active FROM ops o JOIN players p ON p.key = o.key ORDER BY o.active DESC, o.changed DESC LIMIT 50")];
+		return { ok: true, list: [...first, ...others.map((o) => ({ name: o.name, active: o.active === 1 }))] };
+	}
+
+	/** Appelé par les salons, pour des pseudos de comptes déjà vérifiés. */
+	rights(names) {
+		return names.map((name) => this.isAdmin(this.one("SELECT * FROM players WHERE key = ?", keyOf(name))));
 	}
 
 	forget(key) {

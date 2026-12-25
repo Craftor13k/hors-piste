@@ -9,6 +9,7 @@ const RUNS_BEFORE_CLOSING := 2
 const GRID_FROM := Vector2(-90, -460)
 const GRID_STEP := 5.0
 const KNOCK_SPEED := 3.0
+const CEILING := 320.0 ## Altitude maximale en vol, au-dessus des nuages.
 const COATS: Array[Color] = [Color("e2483d"), Color("3f8fd2"), Color("f0b62e"), Color("58a65c"), Color("a45bb8"), Color("f07fa8")]
 ## Petits chalets : position (x, z) et orientation de la façade en degrés.
 const COTTAGES: Array[Vector3] = [Vector3(-33, -346, 90), Vector3(34, -340, -90), Vector3(-32, -386, 75), Vector3(-4, -419, 0)]
@@ -48,7 +49,7 @@ func spawn() -> Transform3D:
 
 func _ready() -> void:
 	skiing = not night
-	LowPoly.terrain(self, height, GRID_FROM, Vector2(90, 40), GRID_STEP, _tint)
+	var snow := LowPoly.terrain(self, height, GRID_FROM, Vector2(90, 40), GRID_STEP, _tint)
 	_ski_tracks = SnowTracks.create(self, "skis", 2600)
 	_foot_tracks = SnowTracks.create(self, "feet", 500)
 	_nature()
@@ -64,7 +65,7 @@ func _ready() -> void:
 		var moon := sun(Color("8db8ff"), 0.75, Vector3(-28, 160, 0))
 		Scenery.night_sky(self, moon.basis.z)
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18, Color("3a4870"))
-		Scenery.clouds(self, Vector3(0, 0, -210), moon.basis.z, 8, false, Color("5f76a8"))
+		Scenery.clouds(self, Vector3(0, 0, -210), moon.basis.z, 8, false, Color("7f9acf"), Color("1d2c58"))
 		_watcher = Figure.santa()
 		_watcher.position = ground(Vector3(-6, 0, -392))
 		add_child(_watcher)
@@ -72,7 +73,7 @@ func _ready() -> void:
 		sky(Color("2f78d8"), Color("bfe0fa"), 0.42, Color("cfe4f6"), 0.0009)
 		var light := sun(Color("ffeccb"), 0.85, Vector3(-38, 38, 0))
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18)
-		Scenery.clouds(self, Vector3(0, 40, -210), light.basis.z, 14, true)
+		Scenery.clouds(self, Vector3(0, 40, -210), light.basis.z, 14, true).shade(snow, Color("4a64a0"))
 		_people()
 	_props.node(self)
 	_glow.node(self, Vector3.ZERO, "glow" if night else "lit")
@@ -384,10 +385,14 @@ func _physics_process(dt: float) -> void:
 	var p := player.global_position
 	player.global_position.x = clampf(p.x, -46, 46)
 	player.global_position.z = clampf(p.z, -428, 15)
+	if p.y > CEILING:
+		player.global_position.y = CEILING
 	if p.y < height(p.x, p.z) - 3.0:
 		player.global_position.y = height(p.x, p.z) + 0.5
 	for node in get_tree().get_nodes_in_group("players"):
 		if (node is Player and not (node as Player).is_on_floor()) or node.mode not in [Player.Mode.WALK, Player.Mode.SKI]:
+			continue
+		if absf(node.global_position.y - ground(node.global_position).y) > 0.8:
 			continue
 		var tracks := _ski_tracks if node.mode == Player.Mode.SKI else _foot_tracks
 		tracks.follow(node.get_instance_id(), ground(node.global_position))
