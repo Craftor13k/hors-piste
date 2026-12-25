@@ -11,6 +11,7 @@ const MAX_PLAYERS = 4;
 const MAX_MESSAGE = 32 * 1024;
 const MAX_PER_SECOND = 250;
 const SILENCE_MS = 20_000;
+const RIGHTS_MS = 1000;
 
 export default {
 	async fetch(request, env) {
@@ -45,6 +46,7 @@ export class Room extends DurableObject {
 		const who = ticket ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("all")).redeem(ticket) : null;
 		const name = who?.name ?? "";
 		const admin = who?.admin ?? false;
+		const account = who?.kind === "account";
 		const players = this.players();
 		const host = players.find((ws) => ws.deserializeAttachment().id === 1);
 		const hosting = params.get("host") === "1";
@@ -65,7 +67,7 @@ export class Room extends DurableObject {
 		}
 		const id = hosting ? 1 : 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2_000_000_000);
 		this.ctx.acceptWebSocket(server);
-		server.serializeAttachment({ id, name, admin, version, locked: false, since: Date.now() });
+		server.serializeAttachment({ id, name, admin, account, version, locked: false, since: Date.now() });
 		const others = players.map((ws) => ws.deserializeAttachment());
 		server.send(JSON.stringify({ t: "hi", id, name, admin, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin })) }));
 		for (const ws of players) ws.send(JSON.stringify({ t: "join", id, name, admin }));
@@ -77,6 +79,7 @@ export class Room extends DurableObject {
 		const me = ws.deserializeAttachment();
 		if (!me?.id || this.tooFast(me.id)) return this.drop(ws);
 		if (typeof message === "string") {
+			if (message === "rights") return this.refreshRights(true);
 			// Seul l'hôte peut expulser, fermer ou rouvrir son salon.
 			if (me.id === 1 && message.startsWith("kick:")) {
 				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(5)));
@@ -99,6 +102,35 @@ export class Room extends DurableObject {
 				other.send(message);
 			} catch {}
 		}
+	}
+
+	/** Relit auprès des comptes qui est admin, après un /op ou un /deop. */
+	async refreshRights(asked) {
+		if (asked) {
+			if (this.rightsTimer) return;
+			const early = RIGHTS_MS - (Date.now() - (this.lastRights ?? 0));
+			if (early > 0) {
+				// Trop tôt après la précédente : retardée, jamais perdue.
+				this.rightsTimer = true;
+				await new Promise((done) => setTimeout(done, early));
+				this.rightsTimer = false;
+			}
+		}
+		this.lastRights = Date.now();
+		const names = this.players().map((ws) => ws.deserializeAttachment()).filter((o) => o.account).map((o) => o.name);
+		if (names.length === 0) return;
+		const admins = await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("all")).rights(names);
+		let changed = false;
+		for (const ws of this.players()) {
+			const who = ws.deserializeAttachment();
+			const at = who.account ? names.indexOf(who.name) : -1;
+			if (at < 0 || who.admin === admins[at]) continue;
+			ws.serializeAttachment({ ...who, admin: admins[at] });
+			changed = true;
+		}
+		if (!changed) return;
+		const who = this.players().map((ws) => ws.deserializeAttachment()).map((o) => ({ id: o.id, admin: o.admin }));
+		for (const ws of this.players()) ws.send(JSON.stringify({ t: "rights", who }));
 	}
 
 	tooFast(id) {
@@ -125,6 +157,10 @@ export class Room extends DurableObject {
 			const last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? ws.deserializeAttachment().since;
 			if (Date.now() - last > SILENCE_MS) this.drop(ws);
 		}
+		// Un /deop tapé dans une autre partie finit aussi par s'appliquer ici.
+		try {
+			await this.refreshRights(false);
+		} catch {}
 		if (this.players().length > 0) await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
 	}
 

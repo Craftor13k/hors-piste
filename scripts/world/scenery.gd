@@ -19,14 +19,6 @@ class Dome extends Node3D:
 			global_position = camera.global_position
 
 
-class Drift extends Node3D:
-	var speed := 1.0
-	func _process(dt: float) -> void:
-		position.x += speed * dt
-		if position.x > 420.0:
-			position.x = -420.0
-
-
 static func _halo(parent: Node3D, pos: Vector3, size: float, color: Color) -> void:
 	var gradient := Gradient.new()
 	gradient.set_color(0, color)
@@ -80,19 +72,13 @@ static func night_sky(parent: Node3D, direction: Vector3) -> void:
 	stars.node(dome, Vector3.ZERO, "sky")
 
 
-## Nuages facettés, traversés par des rayons de soleil.
-static func clouds(parent: Node3D, center: Vector3, sun_dir: Vector3, count := 12, beams := true, tint := Color("f7fbff")) -> void:
-	for i in count:
-		var drift := Drift.new()
-		drift.speed = 0.6 + LowPoly.rand(i, 8)
-		drift.position = center + Vector3((LowPoly.rand(i, 1) - 0.5) * 620, 85 + 50 * LowPoly.rand(i, 2), (LowPoly.rand(i, 3) - 0.62) * 620)
-		parent.add_child(drift)
-		var size := 15.0 + 16.0 * LowPoly.rand(i, 4)
-		var lp := LowPoly.new()
-		lp.cloud(size, Vector3.ZERO, i, tint)
-		lp.node(drift).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if beams and i % 2 == 0:
-			_beams(drift, size, sun_dir, i)
+## Nuages en blocs (BlockCloud), traversés par des rayons de soleil.
+static func clouds(parent: Node3D, center: Vector3, sun_dir: Vector3, count := 12, beams := true, tint := Color("fffdf6"), haze := Color("c4def5")) -> BlockCloud:
+	var sky := BlockCloud.create(parent, center, sun_dir, count, tint, haze)
+	if beams:
+		for i in range(0, sky.get_child_count(), 2):
+			_beams(sky.get_child(i), 7.0, sun_dir, i)
+	return sky
 
 
 static func _beams(parent: Node3D, size: float, sun_dir: Vector3, variant: int) -> void:
@@ -102,7 +88,7 @@ static func _beams(parent: Node3D, size: float, sun_dir: Vector3, variant: int) 
 	for k in 4:
 		var x := (k - 1.5) * size * 0.75 + (LowPoly.rand(variant, k) - 0.5) * 6.0
 		var width := size * (0.12 + 0.14 * LowPoly.rand(k, variant))
-		var top := Color(1.0, 0.9, 0.66, 0.2)
+		var top := Color(1.0, 0.9, 0.66, 0.12)
 		var low := Color(1.0, 0.9, 0.66, 0.0)
 		for axis: Vector3 in [Vector3.RIGHT, Vector3(0.5, 0, 0.86)]:
 			var a := Vector3(x, 0, 0) - axis * width * 0.5

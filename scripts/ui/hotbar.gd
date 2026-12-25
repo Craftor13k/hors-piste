@@ -8,6 +8,7 @@ const GAP := 6.0
 
 var player: Player
 var opened := false
+var catalog := false ## Page des objets du mode créatif, à la place du sac.
 var _held := -1 ## Case dont l'objet est au bout du doigt.
 var _name_left := 0.0
 
@@ -27,8 +28,23 @@ func cell(index: int) -> Rect2:
 	return Rect2(at, Vector2.ONE * CELL)
 
 
+## Le bouton « Créatif » n'existe que dans ce mode.
+func creative_button() -> Rect2:
+	return Rect2(Vector2(cell(17).end.x - 150, cell(9).position.y - 78), Vector2(150, 42))
+
+
+func catalog_open() -> bool:
+	return opened and catalog and Net.is_creative(Net.me())
+
+
+## Trois objets par rangée, avec leur nom.
+func catalog_box(index: int) -> Rect2:
+	var width := (9 * CELL + 8 * GAP - 2 * GAP) / 3.0
+	return Rect2(cell(9).position + Vector2((index % 3) * (width + GAP), (index / 3) * (CELL + GAP)), Vector2(width, CELL))
+
+
 func cell_at(point: Vector2) -> int:
-	for i in Game.slots.size() if opened else 9:
+	for i in Game.slots.size() if opened and not catalog_open() else 9:
 		if cell(i).grow(GAP / 2).has_point(point):
 			return i
 	return -1
@@ -41,6 +57,7 @@ func select(index: int) -> void:
 
 func open() -> void:
 	opened = true
+	catalog = false
 	_held = -1
 	Game.ui_open = true
 	mouse_filter = MOUSE_FILTER_STOP
@@ -64,6 +81,15 @@ func _gui_input(event: InputEvent) -> void:
 	if not opened or click == null or click.button_index != MOUSE_BUTTON_LEFT:
 		return
 	accept_event()
+	if click.pressed and Net.is_creative(Net.me()) and creative_button().has_point(click.position):
+		catalog = not catalog
+		_held = -1
+		return
+	if click.pressed and _held < 0 and catalog_open():
+		for i in Game.ITEMS.size():
+			if catalog_box(i).has_point(click.position):
+				Game.item_wanted.emit(Game.ITEMS[i])
+				return
 	var index := cell_at(click.position)
 	if click.pressed and _held < 0:
 		_held = index if index >= 0 and not Game.slots[index].is_empty() else -1
@@ -95,11 +121,18 @@ func _draw() -> void:
 	if opened:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.08, 0.6))
 		var top := cell(9).position
-		draw_string(font, top + Vector2(0, -44), "Inventaire", HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
-		draw_string(font, top + Vector2(0, -16), "Glisse les objets d'une case à l'autre. La rangée du bas est ta barre.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("c9d8f4"))
-		if Game.items.is_empty():
+		draw_string(font, top + Vector2(0, -44), "Créatif" if catalog_open() else "Inventaire", HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
+		draw_string(font, top + Vector2(0, -16), "Touche un objet pour le recevoir." if catalog_open() else "Glisse les objets d'une case à l'autre. La rangée du bas est ta barre.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("c9d8f4"))
+		if Net.is_creative(Net.me()):
+			var button := creative_button()
+			draw_rect(button, Color("2f6fd0"))
+			draw_rect(button, Color.WHITE, false, 1.5)
+			draw_string(font, button.position + Vector2(0, 28), "Mon sac" if catalog_open() else "Créatif", HORIZONTAL_ALIGNMENT_CENTER, button.size.x, 20)
+		if catalog_open():
+			_draw_catalog(font)
+		elif Game.items.is_empty():
 			draw_string(font, top + Vector2(0, 2 * (CELL + GAP) + 24), "Ton sac est vide pour l'instant.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("ffc25c"))
-	for i in Game.slots.size() if opened else 9:
+	for i in Game.slots.size() if opened and not catalog_open() else 9:
 		var box := cell(i)
 		var chosen := i == Game.selected
 		draw_rect(box, Color(0.07, 0.11, 0.23, 0.72))
@@ -120,6 +153,16 @@ func _draw() -> void:
 		var at := bar.position + Vector2(0, -12)
 		draw_string_outline(font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, 6, Color(0.03, 0.05, 0.1, clampf(_name_left, 0, 1)))
 		draw_string(font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, Color(1, 1, 1, clampf(_name_left, 0, 1)))
+
+
+func _draw_catalog(font: Font) -> void:
+	for i in Game.ITEMS.size():
+		var box := catalog_box(i)
+		var over := not Game.touch and box.has_point(get_local_mouse_position())
+		draw_rect(box, Color(0.07, 0.11, 0.23, 0.85) if not over else Color(0.16, 0.26, 0.5, 0.9))
+		draw_rect(box, Color.WHITE if over else Color("8fb4f0", 0.55), false, 1.5)
+		_icon(Game.ITEMS[i], Rect2(box.position, Vector2.ONE * CELL))
+		draw_string(font, box.position + Vector2(CELL + 4, 35), Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - CELL - 8, 17)
 
 
 func _icon(item: String, box: Rect2) -> void:

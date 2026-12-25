@@ -442,7 +442,7 @@ func _build_touch() -> void:
 	_knob.texture = _disc(110)
 	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
 	_touch.add_child(_knob)
-	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)],
+	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)],
 			["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float

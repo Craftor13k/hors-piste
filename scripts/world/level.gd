@@ -32,6 +32,11 @@ func spawn_offset(slot: int) -> Vector3:
 	return Vector3([0.0, 1.3, -1.3, 2.6][slot], 0, 0)
 
 
+## Objet demandé dans l'inventaire créatif.
+func conjure(item: String) -> void:
+	Game.add_item(item)
+
+
 func peer_of(node: Node3D) -> int:
 	return (node as Avatar).peer if node is Avatar else Net.me()
 

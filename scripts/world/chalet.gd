@@ -17,6 +17,7 @@ var remaining: Array[String] = []
 var pickups: Array[Interactable] = []
 var exit_door: Interactable
 var carried: Dictionary[int, Array] = {} ## Joueur -> numéros d'objets portés.
+var conjured: Dictionary[int, Array] = {} ## Joueur -> objets de l'inventaire créatif.
 var _traps: Array[Dictionary] = []
 var _lock_nodes: Dictionary[String, Node3D] = {}
 var _lights: Array[OmniLight3D] = []
@@ -92,6 +93,7 @@ func _build_walls() -> void:
 	var size := Vector2(width, Maze.PLAN.size()) * Maze.CELL
 	var center := Vector3(size.x - Maze.CELL, 0, size.y - Maze.CELL) * 0.5
 	LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.DOWN * 0.1)
+	LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.UP * (HEIGHT + 0.1))
 	for z in Maze.PLAN.size():
 		var lp := LowPoly.new()
 		for x in width:
@@ -314,11 +316,20 @@ func _try_exit() -> void:
 	Game.say("Il manque : " + ", ".join(missing))
 
 
+func conjure(item: String) -> void:
+	Net.request("conjure", [LOCKS.keys().find(item)])
+
+
 ## Hôte : valide les demandes des joueurs.
 func on_request(sender: int, what: String, args: Array) -> void:
 	match what:
 		"noise":
-			santa.hear(args[0], minf(args[1], 25.0))
+			if not Net.is_creative(sender):
+				santa.hear(args[0], minf(args[1], 25.0))
+		"conjure":
+			var wanted: Variant = args[0]
+			if Net.is_creative(sender) and wanted is int and wanted >= 0 and wanted < LOCKS.size() and conjured.get(sender, []).size() < Game.BAG_SIZE:
+				Net.event("conjured", [wanted, sender])
 		"take":
 			var index: int = args[0]
 			if index >= 0 and index < pickups.size() and pickups[index].enabled:
@@ -328,7 +339,7 @@ func on_request(sender: int, what: String, args: Array) -> void:
 				santa.active = false
 				Net.travel("descent")
 				return
-			for index: int in carried.get(sender, []):
+			for index: int in carried.get(sender, []) + conjured.get(sender, []):
 				if remaining.has(LOCKS.keys()[index]):
 					Net.event("unlocked", [index, sender])
 					return
@@ -342,6 +353,13 @@ func on_event(_sender: int, what: String, args: Array) -> void:
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
 		"taken":
 			_taken(args[0], args[1])
+		"conjured":
+			if not conjured.has(args[1]):
+				conjured[args[1]] = []
+			conjured[args[1]].append(args[0])
+			if args[1] == Net.me():
+				Game.add_item(LOCKS.keys()[args[0]])
+				Sfx.play("pickup", -8.0)
 		"returned":
 			for index: int in args[0]:
 				pickups[index].enabled = true
@@ -370,7 +388,8 @@ func _taken(index: int, peer: int) -> void:
 
 func _unlocked(item: String, index: int, peer: int) -> void:
 	remaining.erase(item)
-	carried.get(peer, []).erase(index)
+	var pockets: Array = carried.get(peer, [])
+	(pockets if pockets.has(index) else conjured.get(peer, [])).erase(index)
 	_lock_nodes[item].visible = false
 	if peer == Net.me():
 		Game.use_item(item)
@@ -384,6 +403,7 @@ func on_peer_left(peer: int) -> void:
 	if Net.is_host() and carried.has(peer) and not carried[peer].is_empty():
 		Net.event("returned", [carried[peer].duplicate()])
 	carried.erase(peer)
+	conjured.erase(peer)
 
 
 ## Hôte : le Père Noël vient d'attraper quelqu'un.

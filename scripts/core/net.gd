@@ -16,7 +16,7 @@ signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
-const VERSION := "hors-piste-0.4"
+const VERSION := "hors-piste-0.5"
 const JOIN_TIMEOUT := 10.0
 const CHAT_LENGTH := 160
 const SYSTEM := Color("ffc25c")
@@ -48,6 +48,11 @@ var _room_tries := 0
 var _relay: RelayPeer ## Gardé ici : Godot oublie le pair avant de signaler l'échec.
 var _skip: Dictionary[String, bool] = {}
 var commands: Callable ## commands.call(joueur, texte) -> réponse ; défini par main.
+## own_commands.call(texte) -> bool : vrai si la commande se traite chez l'expéditeur.
+var own_commands: Callable
+var creative: Dictionary[int, bool] = {} ## Joueurs en mode créatif.
+var _rights_time := -9999
+var _rights_waiting := false
 var _looks: Dictionary[int, Array] = {}
 var _names: Dictionary[int, String] = {} ## Wi-Fi : pseudos annoncés par les joueurs.
 var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du serveur.
@@ -110,6 +115,47 @@ func is_admin(peer: int) -> bool:
 	if peer == me():
 		return Account.admin
 	return _relay.admins.get(peer, false) if _relay else _admins.get(peer, false)
+
+
+func is_creative(peer: int) -> bool:
+	return creative.get(peer, false)
+
+
+## Après /op ou /deop : tout le monde redemande ses droits au serveur.
+func refresh_rights() -> void:
+	if _relay:
+		_relay.refresh_rights()
+	elif online:
+		_rights.rpc()
+	Account.refresh()
+
+
+## Wi-Fi : l'hôte oublie les droits connus, et chacun doit les prouver de nouveau.
+@rpc("any_peer", "call_local", "reliable")
+func _rights() -> void:
+	if _relay or _rights_waiting:
+		return
+	var early := 1000 - (Time.get_ticks_msec() - _rights_time)
+	if early > 0:
+		# Trop tôt après la précédente : retardée, jamais perdue.
+		_rights_waiting = true
+		await get_tree().create_timer(early / 1000.0).timeout
+		_rights_waiting = false
+		if not online:
+			return
+	_rights_time = Time.get_ticks_msec()
+	if is_host():
+		_admins.clear()
+		Account.refresh()
+	else:
+		await Account.refresh()
+		_send_proof()
+
+
+func _send_proof() -> void:
+	var proof := await Account.ticket()
+	if online and not is_host() and room.is_empty() and not proof.is_empty():
+		_prove.rpc_id(1, proof)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -181,6 +227,7 @@ func _open_room(code: String, hosting: bool) -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	_relay = peer
+	peer.rights_changed.connect(Account.refresh)
 	online = true
 	room = code
 	_joining = JOIN_TIMEOUT
@@ -211,6 +258,7 @@ func leave() -> void:
 	_looks.clear()
 	_names.clear()
 	_admins.clear()
+	creative.clear()
 
 
 func _fail(reason: String) -> void:
@@ -224,9 +272,7 @@ func _on_connected() -> void:
 	_hello.rpc_id(1, VERSION)
 	roster_changed.emit()
 	if room.is_empty():
-		var proof := await Account.ticket()
-		if online and not proof.is_empty():
-			_prove.rpc_id(1, proof)
+		_send_proof()
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -242,6 +288,7 @@ func _refused() -> void:
 
 func _on_peer_left(peer: int) -> void:
 	_ready_peers.erase(peer)
+	creative.erase(peer)
 	roster_changed.emit()
 	peer_left.emit(peer)
 	if _level and _level.has_method("on_peer_left"):
@@ -427,6 +474,8 @@ func chat(text: String) -> void:
 	if text.is_empty():
 		return
 	if text.begins_with("/"):
+		if own_commands.call(text):
+			return
 		_command.rpc_id(1, text)
 	else:
 		_chat.rpc(text)
@@ -455,7 +504,7 @@ func _command(text: String) -> void:
 	if not is_host():
 		return
 	if not is_admin(sender):
-		_notice.rpc_id(sender, "Les commandes sont réservées aux admins.")
+		_notice.rpc_id(sender, Commands.REFUSED)
 		return
 	var reply: String = commands.call(sender, clean_text(text))
 	if not reply.is_empty():

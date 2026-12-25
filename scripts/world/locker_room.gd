@@ -51,6 +51,7 @@ func _ready() -> void:
 	room.node(self)
 	glow.node(self, Vector3.ZERO, "glow")
 	LowPoly.solid_box(self, Vector3(9, 0.2, 9), Vector3(0, -0.1, 0))
+	LowPoly.solid_box(self, Vector3(9, 0.2, 9), Vector3(0, 3.1, 0))
 	LowPoly.solid_box(self, Vector3(2.6, 0.6, 0.6), Vector3(0, 0.3, 0))
 	LowPoly.solid_box(self, Vector3(0.7, 2.4, 7.5), Vector3(-4.05, 1.2, 0))
 	_gear("Ranger les skis", Vector3(-3.4, 1.2, -1.5))
