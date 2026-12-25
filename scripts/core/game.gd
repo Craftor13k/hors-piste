@@ -6,14 +6,18 @@ signal objective_changed(text: String)
 signal message_shown(text: String)
 signal prompt_changed(text: String)
 signal inventory_changed
+signal fullscreen_changed
 signal noise_made(position: Vector3, radius: float)
 
 const MAX_CHANCES := 3
+const SETTINGS := "user://settings.cfg"
 
 var items: Array[String] = []
 var chances := MAX_CHANCES
 var fast := false ## Vrai dans les tests : aucun fondu ni attente.
 var low_quality := OS.has_feature("mobile") ## Moins de détails et d'ombres sur téléphone.
+var can_fullscreen := not OS.has_feature("mobile")
+var fullscreen := false
 var joystick := Vector2.ZERO
 var look_delta := Vector2.ZERO
 
@@ -28,6 +32,30 @@ func _ready() -> void:
 	_action("interact", [KEY_E], -1, 0.0, JOY_BUTTON_A)
 	_action("lamp", [KEY_F], -1, 0.0, JOY_BUTTON_Y)
 	_action("pause", [KEY_ESCAPE], -1, 0.0, JOY_BUTTON_START)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var settings := ConfigFile.new()
+	if can_fullscreen and DisplayServer.get_name() != "headless" and settings.load(SETTINGS) == OK:
+		set_fullscreen(settings.get_value("display", "fullscreen", false))
+
+
+## F11 ou Alt+Entrée. Traité avant l'interface, pour qu'Entrée n'active rien.
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or not can_fullscreen:
+		return
+	if key.keycode == KEY_F11 or (key.alt_pressed and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		get_viewport().set_input_as_handled()
+		set_fullscreen(not fullscreen)
+
+
+func set_fullscreen(on: bool) -> void:
+	fullscreen = on
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
+	fullscreen_changed.emit()
+	if not fast:
+		var settings := ConfigFile.new()
+		settings.set_value("display", "fullscreen", on)
+		settings.save(SETTINGS)
 
 
 ## Touches physiques : ZQSD sur un clavier AZERTY, WASD sur un QWERTY.

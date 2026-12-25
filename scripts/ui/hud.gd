@@ -28,6 +28,8 @@ var _join: Button
 var _connect: Button
 var _back: Button
 var _quit: Button
+var _screen: Button
+var _exit: Button
 var _crosshair := Control.new()
 var _touch := Node2D.new()
 var _knob := Sprite2D.new()
@@ -120,7 +122,13 @@ func _build_menu() -> void:
 	_connect = _button("Se connecter")
 	_back = _button("Retour")
 	_quit = _button("Menu principal")
-	for node: Control in [_title, _subtitle, _roster, _found, _address, _connect, _play, _host, _join, _back, _quit, _note]:
+	_screen = _button("", 20)
+	_exit = _button("Quitter le jeu", 20)
+	_screen.pressed.connect(func() -> void: Game.set_fullscreen(not Game.fullscreen))
+	_exit.pressed.connect(func() -> void: get_tree().quit())
+	Game.fullscreen_changed.connect(_update_screen_button)
+	_update_screen_button()
+	for node: Control in [_title, _subtitle, _roster, _found, _address, _connect, _play, _host, _join, _back, _quit, _screen, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 	_host.pressed.connect(func() -> void: host_pressed.emit())
@@ -133,8 +141,20 @@ func _build_menu() -> void:
 	_root.add_child(_menu)
 
 
+func _update_screen_button() -> void:
+	_screen.text = ("Mode fenêtré" if Game.fullscreen else "Plein écran") + "  (F11)"
+
+
+func _home_buttons() -> Array:
+	return [_subtitle, _play, _host, _join] + ([_screen, _exit] if Game.can_fullscreen else [])
+
+
+func _pause_buttons() -> Array:
+	return [_subtitle, _play, _quit] + ([_screen] if Game.can_fullscreen else [])
+
+
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _found, _address, _connect, _play, _host, _join, _back, _quit]:
+	for node: Control in [_subtitle, _roster, _found, _address, _connect, _play, _host, _join, _back, _quit, _screen, _exit]:
 		node.visible = node in nodes
 	_note.text = ""
 
@@ -145,7 +165,7 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 	_play.text = button
 	_menu.visible = true
 	_crosshair.visible = false
-	_show_only([_subtitle, _play, _host, _join] if home else [_subtitle, _play, _quit])
+	_show_only(_home_buttons() if home else _pause_buttons())
 	_touch.visible = false
 	_stick_finger = -1
 	_look_finger = -1
@@ -160,7 +180,7 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 
 func show_home() -> void:
 	_play.text = "Jouer seul"
-	_show_only([_subtitle, _play, _host, _join])
+	_show_only(_home_buttons())
 
 
 ## Salon : liste des joueurs ; seul l'hôte peut lancer.

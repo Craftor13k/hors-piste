@@ -36,7 +36,7 @@ Limites : réseau local seulement ; la foule de la station est simulée par chaq
 
 `.github/workflows/tests.yml`, sur chaque pull request et chaque push sur `main` :
 
-1. **tests** : dix suites en parallèle, dont deux processus qui jouent ensemble ;
+1. **tests** : onze suites en parallèle, dont deux processus qui jouent ensemble ;
 2. **build** : APK (arm64 et universel) et version Windows, signature vérifiée ;
 3. **smoke** : la version Windows exportée démarre et charge les cinq phases.
 

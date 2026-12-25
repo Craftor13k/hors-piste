@@ -1,5 +1,5 @@
 extends Node
-## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
@@ -33,7 +33,7 @@ func _ready() -> void:
 		await _test_net(net == "host")
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch"]:
+		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -402,6 +402,39 @@ func _aim_at(player: Player, point: Vector3) -> void:
 	var to := point - player.camera.global_position
 	player.rotation.y = atan2(-to.x, -to.z)
 	player._pitch = atan2(to.y, Vector2(to.x, to.z).length())
+
+
+func _press(key: Key, alt := false) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.physical_keycode = key
+		event.alt_pressed = alt
+		event.pressed = down
+		Input.parse_input_event(event)
+		# Les touches sont traitées à l'image affichée, pas au pas de physique.
+		await get_tree().process_frame
+		await get_tree().process_frame
+
+
+## Plein écran sur PC. Le mode réel n'est vérifiable qu'avec une fenêtre.
+func _test_screen() -> void:
+	main._title()
+	check(main.hud._screen.visible, "le menu propose le plein écran")
+	for alt: bool in [false, true]:
+		var key := KEY_ENTER if alt else KEY_F11
+		var before := Game.fullscreen
+		for turn in 2:
+			await _press(key, alt)
+			check(Game.fullscreen == (before if turn == 1 else not before), "%s bascule l'affichage" % ("Alt+Entrée" if alt else "F11"))
+			if DisplayServer.get_name() != "headless":
+				await get_tree().create_timer(0.8).timeout
+				check((DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN) == Game.fullscreen, "la fenêtre suit (%s)" % DisplayServer.window_get_size())
+	check(main.phase == "menu" and not main.busy, "Alt+Entrée ne lance pas la partie")
+	var was := Game.fullscreen
+	main.hud._screen.pressed.emit()
+	check(Game.fullscreen != was, "le bouton bascule aussi")
+	main.hud._screen.pressed.emit()
 
 
 ## Il faut viser l'objet, et les murs bloquent.

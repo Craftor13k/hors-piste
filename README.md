@@ -30,6 +30,7 @@ Sous Windows, le pare-feu peut demander une autorisation au premier hébergement
 | S'accroupir | Ctrl ou C | B |
 | Lampe | F | Y |
 | Pause | Échap | Start |
+| Plein écran (PC) | F11 ou Alt+Entrée | |
 
 Sur écran tactile, un joystick et des boutons s'affichent.
 

@@ -5,7 +5,7 @@ param([string]$Godot = "godot", [string]$Only = "", [int]$Seconds = 85)
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path ([IO.Path]::GetTempPath()) "hors-piste-tests"
 New-Item -ItemType Directory -Force $out | Out-Null
-$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "host", "join"
+$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "host", "join"
 if ($Only) { $names = $Only -split "," }
 $runs = foreach ($name in $names) {
     $arguments = "--headless --fixed-fps 60 --path `"$root`" res://tests/tests.tscn -- --suite=$name"
