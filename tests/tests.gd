@@ -1125,11 +1125,26 @@ func _test_room(hosting: bool) -> void:
 		check(await _until(func() -> bool: return reasons.size() == 1, 600), "un code inconnu est refusé")
 		check(reasons == [Net.REFUSALS.none], "le motif est expliqué %s" % [reasons])
 		check(not Net.online, "on revient au menu")
-		await get_tree().create_timer(2.0).timeout
+		check(await _room_open(CODE), "l'hôte a ouvert le salon")
 		check(Net._open_room(CODE, true), "on demande un code déjà pris")
 		check(await _until(func() -> bool: return Net.room != CODE and Net._joining == 0.0 and Net.online, 600), "un autre code est tiré")
 		check(Net.join_online(CODE), "connexion avec le code")
 	Net.lost.disconnect(note)
+
+
+## Attend qu'un salon existe, sans y entrer : avec une fausse version, le relais
+## répond « version » s'il existe, « none » sinon.
+func _room_open(code: String) -> bool:
+	for i in 60:
+		var probe := RelayPeer.new()
+		probe.open(Net.relay_url, code, false, "sonde")
+		while probe._status != MultiplayerPeer.CONNECTION_DISCONNECTED:
+			probe._poll()
+			await get_tree().process_frame
+		if probe.refusal == "version":
+			return true
+		await get_tree().create_timer(0.3).timeout
+	return false
 
 
 # --- Deux processus ---------------------------------------------------------------
@@ -1150,6 +1165,8 @@ func _test_net(hosting: bool, online: bool) -> void:
 	print("== net ", "hôte" if hosting else "invité")
 	const TEST_PORT := 24599
 	Game.look[Look.COAT] = 2 if hosting else 4
+	if not hosting: # Appareil lent : il charge chaque phase après l'hôte.
+		Net.travelling.connect(func(_next: String, _seed: int) -> void: OS.delay_msec(1500))
 	var lines: Array[String] = []
 	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
 	if online:
@@ -1201,19 +1218,28 @@ func _test_net(hosting: bool, online: bool) -> void:
 		level.santa.reset_to(Maze.world(Vector2i(3, 5)))
 	var there := Maze.world(Vector2i(3, 5))
 	check(await _until(func() -> bool: return level.santa.global_position.distance_to(there) < 0.5, 600), "même position du Père Noël")
-	# Dix coups de l'hôte mettent l'invité à terre ; l'hôte le réanime.
-	await get_tree().create_timer(0.5).timeout
+	# Les coups de l'hôte mettent l'invité à terre ; l'hôte le réanime.
+	check(await _until(func() -> bool: return _other() != null and _other()._known, 60 * 20), "l'autre a fini de charger")
+	await get_tree().create_timer(1.0).timeout
 	if hosting:
 		main.player.look_at(Vector3(_other().global_position.x, main.player.global_position.y, _other().global_position.z))
+		var gap: float = main.player.global_position.distance_to(_other().global_position)
+		var shared := []
+		var spy := func(_sender: int, what: String, _args: Array) -> void: shared.append(what)
+		Net.shared.connect(spy)
 		main.player.punch()
+		check(shared.has("hit"), "le coup de poing touche (%.1f m, %s, mode %d, moi %d)" % [gap, _other().can_fall(), _other().mode, main.player.mode])
+		Net.shared.disconnect(spy)
 		await get_tree().create_timer(0.6).timeout
 		check(not level.downed.has(foe), "un coup ne renverse pas")
 		for i in 9:
 			await get_tree().create_timer(0.1).timeout
+			if i == 7:
+				check(not level.downed.has(foe), "huit coups non plus")
 			Net.share("hit", [foe, Vector3.ZERO])
 	else:
 		check(await _until(func() -> bool: return Game.health <= 90.0, 900), "un coup retire 10 %")
-	check(await _until(func() -> bool: return level.downed.size() == 1, 1200), "à 0 %, l'invité est à terre chez les deux")
+	check(await _until(func() -> bool: return level.downed.size() == 1, 1200), "à 0 %%, l'invité est à terre chez les deux (vie %.0f)" % Game.health)
 	await get_tree().create_timer(1.0).timeout
 	if hosting:
 		check(Game.chances == 4, "l'autre est debout : aucune chance perdue")
@@ -1347,6 +1373,8 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main.level._safe = 0.0
 		check(await _until(func() -> bool: return main.level.blasts > 0, 900), "percuté, j'explose")
 	await get_tree().create_timer(0.5).timeout
+	var reasons: Array[String] = []
+	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
 	if hosting:
 		main.level.stage = main.level.Stage.DONE
 		Net.ready_for("win")
@@ -1357,13 +1385,11 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main.level.stage = main.level.Stage.DONE
 		Net.ready_for("win")
 	check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
-	var reasons: Array[String] = []
-	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
 	if online and hosting:
 		await get_tree().create_timer(0.5).timeout
 		Net.kick(foe)
 	elif online:
-		check(await _until(func() -> bool: return reasons.size() == 1, 900) and reasons[0].contains("admin"), "expulsé avec une explication")
+		check(await _until(func() -> bool: return reasons.size() == 1, 900) and reasons[0].contains("admin"), "expulsé avec une explication %s" % [reasons])
 	if hosting:
 		check(await _until(func() -> bool: return Net.peers().size() == 1, 60 * 10), "le départ de l'invité est détecté")
 	else:
@@ -2209,13 +2235,17 @@ func _test_trio(who: int, online: bool) -> void:
 		return Net.join("127.0.0.1", TRIO_PORT)
 	var reasons: Array[String] = []
 	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
+	Net.lost.connect(func(reason: String) -> void: print("  perdu : ", reason, " à ", Time.get_ticks_msec()))
 	var others := func() -> Array: return get_tree().get_nodes_in_group("avatars").filter(func(node: Node) -> bool: return not node.is_queued_for_deletion())
 	var together := func(count: int) -> bool: return Net.peers().size() == count and others.call().size() == count - 1 and others.call().all(func(node: Avatar) -> bool: return node._known)
 	var wait := func(seconds: float) -> void: await get_tree().create_timer(seconds).timeout
 	if who == 1:
 		check(Net._open_room(CODE, true) if online else Net.host(TRIO_PORT), "la partie est ouverte")
 	elif who == 2:
-		await wait.call(1.5)
+		if online:
+			check(await _room_open(CODE), "l'hôte a ouvert le salon")
+		else:
+			await wait.call(1.5)
 		check(enter.call(), "le 2 se connecte")
 	if who < 3:
 		check(await _until(func() -> bool: return Net.peers().size() == 2 and Net._greeted, 60 * 20), "deux joueurs au salon")

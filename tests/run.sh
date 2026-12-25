@@ -19,7 +19,10 @@ for name in "${suites[@]}"; do
 	timeout 240 "$godot" --headless --fixed-fps 60 --path "$root" res://tests/tests.tscn -- "--suite=$name" >"$out/$name.log" 2>&1 &
 	pids[$name]=$!
 done
-# Une vraie partie à deux : deux processus reliés par le réseau local.
+# Les parties en réseau se jouent en temps réel : elles attendent que les autres
+# suites aient libéré le processeur.
+wait "${pids[@]}"
+# Plusieurs processus reliés par le réseau local ou le relais.
 for name in "${nets[@]}"; do
 	timeout 240 "$godot" --headless --path "$root" res://tests/tests.tscn -- "--net=$name" "--relay=$RELAY" >"$out/$name.log" 2>&1 &
 	pids[$name]=$!

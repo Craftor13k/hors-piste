@@ -132,7 +132,7 @@ func _text(client: Client, text: String) -> void:
 	elif client.host and text.begins_with("kick:"):
 		for other in _room(client.room):
 			if other.id == int(text.trim_prefix("kick:")) and other != client:
-				_leave(other)
+				_leave(other, 4000, "kicked")
 	elif text == "ping":
 		client.ws.send_text("pong")
 	elif client.host and text in ["lock", "unlock"]:
@@ -151,14 +151,14 @@ func _forward(client: Client, packet: PackedByteArray) -> void:
 			other.ws.send(packet)
 
 
-func _leave(client: Client) -> void:
+func _leave(client: Client, code := 1000, reason := "") -> void:
 	if client.id == 0:
 		return
 	var was_host := client.host
 	var gone := client.id
 	client.id = 0
 	client.host = false
-	client.ws.close()
+	client.ws.close(code, reason)
 	var others := _room(client.room) # Dans l'ordre d'arrivée.
 	var heir: Client = others[0] if was_host and not others.is_empty() and others[0].heir else null
 	if heir:

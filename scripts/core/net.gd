@@ -35,6 +35,7 @@ const REFUSALS := {
 	"full": "Cette partie est complète.",
 	"identity": "Ton pseudo n'est plus reconnu. Reconnecte-toi dans Profil.",
 	"twin": "Ce pseudo est déjà dans la partie.",
+	"kicked": "Un admin t'a retiré de la partie.",
 }
 
 var online := false
@@ -506,7 +507,8 @@ func _heirs_are(list: Array) -> void:
 
 func _on_server_lost() -> void:
 	if _relay:
-		_fail("Connexion perdue.")
+		# Expulsé pendant un chargement : le message de l'hôte n'a pas pu être lu.
+		_fail(REFUSALS.get(_relay.refusal, "Connexion perdue."))
 	elif _moving > 0.0:
 		return
 	elif _heirs.is_empty() or not _greeted:
@@ -891,7 +893,7 @@ func _kicked() -> void:
 	if not _from_host():
 		return
 	# Pas pendant la lecture du message : la connexion serait détruite en pleine lecture.
-	_fail.call_deferred("Un admin t'a retiré de la partie.")
+	_fail.call_deferred(REFUSALS.kicked)
 
 
 ## Par internet, une position sur deux suffit : moins de données mobiles.

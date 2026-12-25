@@ -178,6 +178,7 @@ func _close() -> void:
 func _put_packet_script(buffer: PackedByteArray) -> Error:
 	if _status != CONNECTION_CONNECTED:
 		return ERR_UNCONFIGURED
+
 	# Connexion lente : mieux vaut sauter une position que prendre du retard.
 	if _mode != TRANSFER_MODE_RELIABLE and _ws.get_current_outbound_buffered_amount() > CROWDED:
 		return OK

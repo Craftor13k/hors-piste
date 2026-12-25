@@ -101,7 +101,7 @@ export class Room extends DurableObject {
 			// Seul l'hôte peut expulser, fermer ou rouvrir son salon.
 			if (me.host && message.startsWith("kick:")) {
 				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(5)));
-				if (out) this.drop(out);
+				if (out) this.drop(out, 4000, "kicked");
 			}
 			// Versions 0.6 et avant : personne n'entre quand la partie est commencée.
 			if (me.host && (message === "lock" || message === "unlock")) {
@@ -190,13 +190,13 @@ export class Room extends DurableObject {
 		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
 	}
 
-	drop(ws) {
+	drop(ws, code = 1000, reason = "bye") {
 		const me = ws.deserializeAttachment();
 		if (!me?.id) return;
 		ws.serializeAttachment({ id: 0 });
 		this.rates.delete(me.id);
 		try {
-			ws.close(1000, "bye");
+			ws.close(code, reason);
 		} catch {}
 		const others = this.players().sort((a, b) => a.deserializeAttachment().since - b.deserializeAttachment().since);
 		// L'hôte part : le plus ancien joueur prend sa place, annoncé avant le départ.
