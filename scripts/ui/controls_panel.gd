@@ -5,6 +5,8 @@ extends VBoxContainer
 var waiting := "" ## Action dont on attend la nouvelle touche.
 var _buttons: Dictionary[String, Button] = {}
 var _help := Label.new()
+var _sliders: Dictionary[String, HSlider] = {}
+var _grid: GridContainer
 
 
 ## make_button : fabrique de boutons du menu (texte, taille).
@@ -13,8 +15,13 @@ func setup(make_button: Callable) -> void:
 	_help.add_theme_font_size_override("font_size", 20)
 	_help.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
 	_help.add_theme_constant_override("outline_size", 10)
+	_help.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_help.custom_minimum_size.x = 640
 	add_child(_help)
+	_slider("Sensibilité (souris, toucher, manette)", "sensitivity", 0.1, 3.0, 0.05, func(value: float) -> String: return "%d %%" % roundi(value * 100))
+	_slider("Champ de vision (FOV)", "fov", 50, 100, 1, func(value: float) -> String: return "%d°" % roundi(value))
 	var grid := GridContainer.new()
+	_grid = grid
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 5)
@@ -25,10 +32,12 @@ func setup(make_button: Callable) -> void:
 		button.pressed.connect(func() -> void: _wait_for(action))
 		grid.add_child(button)
 		_buttons[action] = button
-	var reset: Button = make_button.call("Touches par défaut", 17)
+	var reset: Button = make_button.call("Réglages par défaut", 17)
 	reset.custom_minimum_size = Vector2(300, 40)
 	reset.pressed.connect(func() -> void:
 		Controls.reset()
+		Game.sensitivity = 1.0
+		Game.fov = 75.0
 		Game.save_settings()
 		_wait_for(""))
 	grid.add_child(reset)
@@ -36,8 +45,53 @@ func setup(make_button: Callable) -> void:
 	_wait_for("")
 
 
+## Réglette liée à une valeur de Game, enregistrée quand on la lâche.
+func _slider(title: String, property: String, low: float, high: float, step: float, show_value: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	add_child(row)
+	var name_label := _label(title, 370)
+	row.add_child(name_label)
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = step
+	slider.custom_minimum_size = Vector2(320, 40)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+	var number := _label("", 90)
+	row.add_child(number)
+	slider.value_changed.connect(func(value: float) -> void:
+		Game.set(property, value)
+		number.text = show_value.call(value))
+	slider.drag_ended.connect(func(_changed: bool) -> void: Game.save_settings())
+	slider.focus_exited.connect(func() -> void: Game.save_settings())
+	slider.value = Game.get(property)
+	number.text = show_value.call(slider.value)
+	_sliders[property] = slider
+
+
+func _label(text: String, width: float) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.custom_minimum_size.x = width
+	label.add_theme_font_size_override("font_size", 19)
+	label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
+	label.add_theme_constant_override("outline_size", 8)
+	return label
+
+
 func _wait_for(action: String) -> void:
 	waiting = action
+	# Sur téléphone, il n'y a pas de touches à choisir.
+	_grid.visible = not Game.touch
+	for property in _sliders:
+		_sliders[property].value = Game.get(property)
+	if Game.touch:
+		_help.text = "Pour jouer en plein écran sur iPhone : bouton Partager de Safari, puis « Sur l'écran d'accueil ». Lance le jeu depuis cette icône." if Game.needs_install() else ""
+		_help.visible = not _help.text.is_empty()
+		return
+	_help.visible = true
 	_help.text = "Clique sur une action pour changer sa touche." if action.is_empty() else "Appuie sur la nouvelle touche…  (Échap : annuler)"
 	for name: String in _buttons:
 		_buttons[name].text = "%s :  %s" % [Controls.LABELS[name], "…" if name == action else Controls.name_of(name)]

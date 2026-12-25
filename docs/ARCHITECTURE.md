@@ -28,6 +28,7 @@
 | `scripts/world/sun_shafts.gd` | Rayons de soleil entre les nuages |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
 | `scripts/ui/danger.gd`, `health_bar.gd` | Barre de vie ; effets sous 30 % |
+| `scripts/ui/games_panel.gd` | Parties en cours, pour les admins |
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
@@ -50,14 +51,22 @@ Un joueur héberge, les autres se connectent (4 joueurs), en réseau local (ENet
 - `Net.ready_for("chalet")` : la phase change quand tous les joueurs sont prêts.
 - Chaque joueur envoie sa position 20 fois par seconde ; `Avatar` l'affiche.
 
+### Hôte, arrivées et départs
+
+`Net.host_id` est le numéro de l'hôte ; ce n'est pas toujours 1. Les RPC d'autorité sont donc déclarés `any_peer` et vérifient `_from_host()`. Chacun garde son numéro toute la partie.
+
+- **Arrivée en cours** : l'hôte répond au bonjour par `_welcome` (phase, graine, `Level.snapshot()`). Le nouveau charge la même phase, puis `Level.restore()`. Une phase qui a un état propre doit étendre ces deux fonctions.
+- **Départ de l'hôte** : le plus ancien joueur le remplace, puis `Level.take_over()` lui confie ce que l'hôte simule, comme le Père Noël. Par internet, le relais le désigne. En Wi-Fi, l'hôte envoie d'avance la liste des successeurs et leurs adresses (`_heirs`) : le premier rouvre un serveur, les autres s'y connectent.
+- En Wi-Fi, un hôte coupé net (batterie, réseau) est remplacé au bout d'une dizaine de secondes ; s'il quitte normalement, tout de suite.
+
 ### Relais internet
 
 Une box ou un réseau mobile bloque les connexions entrantes, et un navigateur ne sait pas en recevoir. Tous les joueurs se connectent donc au relais (`relay/worker.js`), qui fait suivre leurs messages sans les lire. Un salon = un code à 6 chiffres = un Durable Object.
 
-- Connexion : `wss://relais/room/123456?host=1&v=version` (`host=0` pour rejoindre).
-- Le relais envoie du texte JSON : `hi` (ton numéro et les présents), `join`, `leave`. En cas de refus, il ferme avec le code 4000 et le motif.
+- Connexion : `wss://relais/room/123456?host=1&v=version&heir=1` (`host=0` pour rejoindre ; `heir=1` : ce jeu sait changer d'hôte).
+- Le relais envoie du texte JSON : `hi` (ton numéro, les présents et l'hôte), `join`, `host` (nouvel hôte, envoyé avant le départ de l'ancien), `leave`. En cas de refus, il ferme avec le code 4000 et le motif.
 - Données, en binaire : destinataire sur 4 octets (0 = tous, -n = tous sauf n), mode et canal sur 1 octet, contenu. Le relais remplace le destinataire par l'expéditeur.
-- `ping` toutes les 5 s ; un joueur muet 20 s est retiré. `lock` ferme le salon une fois la partie lancée.
+- `ping` toutes les 5 s ; un joueur muet 20 s est retiré. `phase:…`, envoyé par l'hôte, sert à la liste des admins. `lock` ne sert plus qu'aux versions 0.6 et avant.
 
 L'adresse du relais est dans `project.godot` (`hors_piste/relais`). Pour essayer en local : `godot --headless --path . --script res://tests/relay.gd`, puis lancer le jeu avec `-- --relay=ws://127.0.0.1:8787`.
 
@@ -67,7 +76,8 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 
 `relay/accounts.js` : un seul Durable Object pour tout le jeu, donc un pseudo n'a qu'un propriétaire, en solo comme à plusieurs et quelle que soit la version. Majuscules et accents ne comptent pas.
 
-- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`, `friends`, `friend`, `unfriend`.
+- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`, `friends`, `friend`, `unfriend`, `rooms`.
+- `rooms` : parties en cours, refusé à qui n'est pas admin. Le bouton caché du menu n'est qu'un confort : c'est le serveur qui vérifie.
 - Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 30 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
 - Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
@@ -85,7 +95,7 @@ Le mode créatif est décidé par l'hôte (`Net.creative`) et s'arrête quand on
 
 L'hôte fait autorité sur sa partie : un hôte qui modifie son jeu peut tricher dans son propre salon, mais ni prendre un pseudo, ni devenir admin chez les autres.
 
-Limites : la foule de la station est simulée par chaque joueur ; si l'hôte part, la partie s'arrête.
+Limite : la foule de la station est simulée par chaque joueur.
 
 ## Nuages
 
@@ -103,7 +113,7 @@ Une application iPhone native demande un Mac et un compte Apple Developer payant
 
 `.github/workflows/tests.yml`, sur chaque pull request et chaque push sur `main` :
 
-1. **tests** : toutes les suites en parallèle, dont des parties à deux processus, en local et par le vrai relais ;
+1. **tests** : toutes les suites en parallèle, dont des parties à deux et trois processus, en local et par le vrai relais ;
 2. **build** : APK (arm64 et universel) et versions Windows et web, signature vérifiée ;
 3. **smoke** : les versions Windows et web démarrent et chargent les cinq phases ;
 4. **pages** : sur `main`, la version web est mise en ligne.
@@ -115,8 +125,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.6.0
-       git push origin v0.6.0
+       git tag v0.7.0
+       git push origin v0.7.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

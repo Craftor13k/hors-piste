@@ -42,6 +42,7 @@ var flying := false ## Mode créatif seulement.
 var cold := false ## Active la buée.
 var target: Interactable
 var hide_spot: Interactable
+var invisible := false ## Grâce à la cape : ni les autres ni le Père Noël ne me voient.
 var _leap := false
 var _last_jump := -9999
 var _pitch := 0.0
@@ -76,7 +77,7 @@ func _ready() -> void:
 	shape.position.y = 0.85
 	add_child(shape)
 	camera.position.y = 1.6
-	camera.fov = 75
+	camera.fov = Game.fov
 	camera.near = 0.07
 	camera.far = 1500
 	add_child(camera)
@@ -152,6 +153,8 @@ func set_mode(value: Mode) -> void:
 		_watched = null
 	if value not in [Mode.WALK, Mode.SKI]:
 		flying = false
+	if value in [Mode.DOWN, Mode.DEAD]:
+		invisible = false
 	velocity = Vector3.ZERO
 	ski_speed = 0.0
 	_skis.visible = value == Mode.SKI
@@ -172,6 +175,7 @@ func knock(impulse: Vector3) -> bool:
 		return false
 	_before = mode
 	set_mode(Mode.DOWN)
+	Game.rumble(0.8, 0.35)
 	figure.visible = true
 	figure.knock(impulse)
 	return true
@@ -180,6 +184,7 @@ func knock(impulse: Vector3) -> bool:
 ## À terre : on voit son propre corps, de l'extérieur, jusqu'à être réanimé.
 func die(corpse: Corpse) -> void:
 	Game.health = 0.0
+	Game.rumble(1.0, 0.8)
 	set_mode(Mode.DEAD)
 	_pitch = 0.0
 	camera.rotation = Vector3.ZERO
@@ -255,7 +260,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if Game.ui_open or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_look((event as InputEventMouseMotion).relative * 0.0022)
+		_look((event as InputEventMouseMotion).relative * 0.0022 * Game.sensitivity)
 	elif event.is_action_pressed("interact"):
 		interact()
 	elif event.is_action_pressed("jump"):
@@ -281,6 +286,20 @@ func interact() -> void:
 			dragging = target.get_parent() if mode == Mode.WALK else null
 		else:
 			target.use()
+	elif mode in [Mode.WALK, Mode.SKI] and Game.slots[Game.selected] == Game.CAPE:
+		invisible = not invisible
+		Sfx.play("pickup", -10.0, 0.6 if invisible else 0.9)
+		Game.say("Tu es invisible." if invisible else "Tu es de nouveau visible.")
+
+
+## Où tombe un objet jeté : devant soi, sans traverser les murs.
+func throw_point() -> Vector3:
+	var chest := global_position + Vector3.UP * 1.1
+	var ahead := -global_basis.z
+	var query := PhysicsRayQueryParameters3D.create(chest, chest + ahead * 2.3, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var far := 2.0 if hit.is_empty() else maxf(0.0, chest.distance_to(hit.position) - 0.35)
+	return _floor(global_position + ahead * far) + Vector3.UP * 0.13
 
 
 func _look(delta: Vector2) -> void:
@@ -293,7 +312,9 @@ func _look(delta: Vector2) -> void:
 
 func _physics_process(dt: float) -> void:
 	if not Game.ui_open:
-		_look(Game.look_delta * 0.005)
+		_look(Game.look_delta * 0.005 * Game.sensitivity + Game.stick_look() * dt)
+	if invisible and not Game.slots.has(Game.CAPE):
+		invisible = false
 	_grace -= dt
 	_punch_wait -= dt
 	Game.look_delta = Vector2.ZERO
@@ -323,7 +344,7 @@ func _physics_process(dt: float) -> void:
 	_place_outer(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
-		Net.send_state([global_position, rotation.y, _pitch, mode, crouching, lamp.visible, _pace()])
+		Net.send_state([global_position, rotation.y, _pitch, mode, crouching, lamp.visible, _pace(), invisible])
 
 
 ## Le corps suit à bout de bras, comme au bout d'une corde.
@@ -378,7 +399,7 @@ func _place_outer(dt: float) -> void:
 	if third != outer.current:
 		(outer if third else camera).make_current()
 	if not figure.down:
-		figure.visible = third and mode != Mode.DEAD
+		figure.visible = third and mode != Mode.DEAD and not invisible
 		figure.scale.y = lerpf(figure.scale.y, 0.72 if crouching else 1.0, 10.0 * dt)
 		if mode == Mode.SKI:
 			figure.pose(0.0, -0.5)
@@ -453,7 +474,7 @@ func _fly(dt: float) -> void:
 	move_and_slide()
 	camera.position.y = lerpf(camera.position.y, 1.6, 10.0 * dt)
 	camera.rotation.z = lerpf(camera.rotation.z, 0.0, 5.0 * dt)
-	camera.fov = lerpf(camera.fov, 75.0, 3.0 * dt)
+	camera.fov = lerpf(camera.fov, Game.fov, 3.0 * dt)
 	if climb < 0.0 and is_on_floor():
 		flying = false
 
@@ -472,7 +493,11 @@ func _walk(dt: float) -> void:
 	velocity.x = move_toward(velocity.x, wanted.x, 28.0 * dt)
 	velocity.z = move_toward(velocity.z, wanted.z, 28.0 * dt)
 	velocity.y = _fall(dt, 1.0)
+	var falling := velocity.y
 	move_and_slide()
+	if falling < -9.0 and is_on_floor():
+		Game.rumble(0.5, 0.15) # Chute de plus de deux mètres.
+	camera.fov = lerpf(camera.fov, Game.fov, 3.0 * dt)
 	camera.position.y = lerpf(camera.position.y, 0.95 if crouching else 1.6, 10.0 * dt)
 	_footsteps(dt, running)
 
@@ -519,7 +544,7 @@ func _ski(dt: float) -> void:
 	_spray.position = Vector3(input.x * 0.4, 0.08, -1.1 if braking else -0.4)
 	camera.position.y = lerpf(camera.position.y, 1.5, 8.0 * dt)
 	camera.rotation.z = lerpf(camera.rotation.z, -input.x * 0.07, 5.0 * dt)
-	camera.fov = lerpf(camera.fov, 75.0 + ski_speed * 0.7, 3.0 * dt)
+	camera.fov = lerpf(camera.fov, Game.fov + ski_speed * 0.7, 3.0 * dt)
 
 
 ## Avancer contre une porte suffit à la franchir, sans viser ni appuyer.

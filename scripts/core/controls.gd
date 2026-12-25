@@ -3,7 +3,7 @@ extends RefCounted
 ## Touches du clavier et de la souris, personnalisables et enregistrées.
 ## Un code positif est une touche physique (indépendante de la disposition),
 ## un code négatif un bouton de souris. Le premier code est celui affiché ;
-## les suivants (flèches) sont des secours.
+## les suivants (flèches, chiffres) sont des secours.
 
 const LABELS := {
 	"forward": "Avancer / accélérer",
@@ -11,8 +11,8 @@ const LABELS := {
 	"left": "Gauche",
 	"right": "Droite",
 	"run": "Courir",
-	"jump": "Sauter / monter en vol",
-	"crouch": "S'accroupir / descendre en vol",
+	"jump": "Sauter / monter",
+	"crouch": "S'accroupir / descendre",
 	"interact": "Agir",
 	"lamp": "Lampe",
 	"hit": "Taper",
@@ -24,22 +24,45 @@ const LABELS := {
 	"slot_4": "Case 4", "slot_5": "Case 5", "slot_6": "Case 6",
 	"slot_7": "Case 7", "slot_8": "Case 8", "slot_9": "Case 9",
 }
+## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
+const RIGHT_SIDE := 1 << 30
+const VERSION := 2 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
 	"back": [KEY_S, KEY_DOWN],
 	"left": [KEY_A, KEY_LEFT],
 	"right": [KEY_D, KEY_RIGHT],
-	"run": [KEY_SHIFT],
+	"run": [KEY_X],
 	"jump": [KEY_SPACE],
-	"crouch": [KEY_CTRL, KEY_C],
-	"interact": [KEY_E],
-	"lamp": [KEY_F],
+	"crouch": [KEY_SHIFT | RIGHT_SIDE],
+	"interact": [-MOUSE_BUTTON_RIGHT],
+	"lamp": [KEY_V],
 	"pause": [KEY_ESCAPE],
 	"hit": [-MOUSE_BUTTON_LEFT],
 	"view": [KEY_APOSTROPHE],
 	"inventory": [KEY_B],
 	"chat": [KEY_T],
+	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
+	"slot_1": [-MOUSE_BUTTON_XBUTTON2],
+	"slot_2": [KEY_SECTION],
+	"slot_3": [KEY_E],
+	"slot_4": [KEY_R],
+	"slot_5": [KEY_F],
+	"slot_6": [KEY_C],
+	"slot_7": [KEY_G],
+	"slot_8": [KEY_Q],
+	"slot_9": [-MOUSE_BUTTON_XBUTTON1],
+}
+## Touches principales jusqu'à la version 0.6, quand elles ont changé. Pour
+## s'accroupir, « Maj » compte aussi : on ne pouvait pas encore choisir laquelle.
+const OLD := {
+	"forward": [KEY_W],
+	"run": [KEY_SHIFT],
+	"crouch": [KEY_CTRL, KEY_SHIFT],
+	"interact": [KEY_E],
+	"lamp": [KEY_F],
+	"view": [KEY_APOSTROPHE, KEY_4],
 }
 ## Position des lettres d'un clavier AZERTY, pour les afficher dans un navigateur.
 const AZERTY := {KEY_Q: KEY_A, KEY_A: KEY_Q, KEY_W: KEY_Z, KEY_Z: KEY_W, KEY_SEMICOLON: KEY_M, KEY_M: KEY_COMMA}
@@ -49,6 +72,9 @@ const FRENCH := {
 	KEY_UP: "Flèche haut", KEY_DOWN: "Flèche bas", KEY_LEFT: "Flèche gauche", KEY_RIGHT: "Flèche droite",
 	-MOUSE_BUTTON_LEFT: "Clic gauche", -MOUSE_BUTTON_RIGHT: "Clic droit", -MOUSE_BUTTON_MIDDLE: "Clic molette",
 	-MOUSE_BUTTON_WHEEL_UP: "Molette haut", -MOUSE_BUTTON_WHEEL_DOWN: "Molette bas",
+	-MOUSE_BUTTON_XBUTTON1: "Souris 4", -MOUSE_BUTTON_XBUTTON2: "Souris 5",
+	KEY_SHIFT | RIGHT_SIDE: "Maj droite", KEY_CTRL | RIGHT_SIDE: "Ctrl droite", KEY_ALT | RIGHT_SIDE: "Alt Gr",
+	KEY_SECTION: "<",
 }
 
 static var keys: Dictionary = DEFAULTS.duplicate(true)
@@ -61,23 +87,35 @@ static func azerty() -> bool:
 	return DisplayServer.get_name() != "headless" and DisplayServer.keyboard_get_label_from_physical(KEY_Q) == KEY_A
 
 
-## La touche « ' » est celle du 4 sur un clavier français : la case 4 passe
-## alors sur le pavé numérique (ou à la molette).
-static func _defaults() -> Dictionary:
+## Les chiffres restent des secours pour les cases. Sur un clavier français, la
+## touche « ' » est celle du 4, et « W » est à la place du Z anglais ; avancer
+## marche alors avec W et avec Z.
+static func _defaults(french := azerty()) -> Dictionary:
 	var all := BASE.duplicate(true)
 	for i in range(1, 10):
-		all["slot_%d" % i] = [KEY_0 + i, KEY_KP_0 + i]
-	if azerty():
+		all["slot_%d" % i].append_array([KEY_0 + i, KEY_KP_0 + i])
+	if french:
 		all.view = [KEY_4]
-		all.slot_4 = [KEY_KP_4]
+		all.slot_4.erase(KEY_4)
+		all.forward.push_front(KEY_Z)
 	return all
+
+
+## Touches enregistrées par une ancienne version : celles que le joueur n'avait
+## pas changées laissent la place aux nouvelles, et les secours d'alors aussi.
+static func _without_old(action: String, saved: Array) -> Array:
+	var i := int(action.right(1)) if action.begins_with("slot_") else 0
+	if saved[0] in ([KEY_0 + i, KEY_KP_0 + i] if i > 0 else OLD.get(action, [])):
+		return []
+	return saved.filter(func(code: int) -> bool: return code == saved[0] or code in DEFAULTS[action])
 
 
 ## Code d'une touche ou d'un bouton pressé, 0 si l'événement n'en est pas un.
 static func code_of(event: InputEvent) -> int:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
-		return key.physical_keycode if key.physical_keycode != 0 else key.keycode
+		var code: int = key.physical_keycode if key.physical_keycode != 0 else key.keycode
+		return code | RIGHT_SIDE if key.location == KEY_LOCATION_RIGHT and code in [KEY_SHIFT, KEY_CTRL, KEY_ALT] else code
 	if event is InputEventMouseButton and event.pressed:
 		return -(event as InputEventMouseButton).button_index
 	return 0
@@ -103,11 +141,6 @@ static func name_of(action: String) -> String:
 		label = AZERTY.get(code, 0)
 	return OS.get_keycode_string((label if label != 0 else code) as Key)
 
-
-## Version courte, pour les cases de la barre.
-static func short_name(action: String) -> String:
-	var text := name_of(action)
-	return "" if text == "aucune" else text.replace("Pavé ", "P").left(6)
 
 
 ## Attribue une touche. Si une autre action l'utilisait, elles s'échangent.
@@ -136,6 +169,9 @@ static func reset() -> void:
 
 
 static func apply() -> void:
+	var used := []
+	for list: Array in keys.values():
+		used.append_array(list)
 	for action: String in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action, 0.25)
@@ -146,7 +182,11 @@ static func apply() -> void:
 		for code: int in keys[action]:
 			if code > 0:
 				var key := InputEventKey.new()
-				key.physical_keycode = code as Key
+				key.physical_keycode = (code & ~RIGHT_SIDE) as Key
+				if code & RIGHT_SIDE:
+					key.location = KEY_LOCATION_RIGHT
+				elif used.has(code | RIGHT_SIDE):
+					key.location = KEY_LOCATION_LEFT # Celle de droite sert à autre chose.
 				InputMap.action_add_event(action, key)
 			else:
 				var click := InputEventMouseButton.new()
@@ -155,6 +195,7 @@ static func apply() -> void:
 
 
 static func save_to(settings: ConfigFile) -> void:
+	settings.set_value("controls", "version", VERSION)
 	for action: String in keys:
 		settings.set_value("controls", action, keys[action])
 
@@ -163,13 +204,16 @@ static func save_to(settings: ConfigFile) -> void:
 static func load_from(settings: ConfigFile) -> void:
 	var used: Array = []
 	var fresh: Array[String] = []
+	var recent: bool = settings.get_value("controls", "version", 1) is int and settings.get_value("controls", "version", 1) >= VERSION
 	for action: String in DEFAULTS:
 		var saved: Variant = settings.get_value("controls", action, [])
 		if saved is Array and not saved.is_empty() and saved.all(func(code: Variant) -> bool: return code is int and code != 0):
-			keys[action] = saved.duplicate()
-			used.append_array(saved)
+			keys[action] = saved.duplicate() if recent else _without_old(action, saved)
 		else:
+			keys[action] = []
+		if keys[action].is_empty():
 			fresh.append(action)
+		used.append_array(keys[action])
 	# Une action ajoutée par une mise à jour ne vole pas une touche déjà choisie.
 	for action in fresh:
 		keys[action] = DEFAULTS[action].filter(func(code: int) -> bool: return code not in used)

@@ -1,6 +1,6 @@
 class_name BlockCloud
 extends Node3D
-## Le ciel de nuages en blocs : cumulus volumineux faits de cubes, à base plate,
+## Le ciel de nuages en blocs : de larges nappes faites de cubes, à base plate,
 ## éclairés bloc par bloc. Ils dérivent avec le vent, leurs contours changent
 ## lentement, et leur ombre glisse sur la neige.
 ## Les formes sont calculées d'avance par tools/clouds.gd (assets/clouds).
@@ -12,10 +12,10 @@ const WIND := 1.5
 const MAX_SHADOWS := 14
 const MESHES: Array[String] = ["cloud_0", "cloud_1", "cloud_2", "cloud_3", "cloud_4", "cloud_5"]
 ## Rayon approximatif de chaque forme, en blocs, pour les ombres.
-const RADIUS: Array[float] = [27.0, 22.0, 17.0, 13.0, 8.0, 6.5]
+const RADIUS: Array[float] = [37.0, 31.0, 23.5, 18.0, 12.0, 9.0]
 ## Ordre d'apparition : de gros nuages espacés, des petits autour.
-const ORDER: Array[int] = [1, 4, 2, 0, 5, 3, 2, 4, 1, 3, 5, 0, 4, 2]
-const ORDER_LOW: Array[int] = [2, 4, 3, 2, 5, 3, 4, 2]
+const ORDER: Array[int] = [2, 4, 3, 0, 5, 3, 2, 4, 5, 3, 1, 5, 4, 2]
+const ORDER_LOW: Array[int] = [2, 4, 3, 2, 5, 3, 4, 5]
 
 const SHADER := "
 shader_type spatial;

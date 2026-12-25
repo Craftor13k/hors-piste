@@ -6,7 +6,7 @@ godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
 suites=(maze puzzles story chalet descent sleds touch pads escape crash aim catch screen controls doors view hotbar loot fight life chat look creative clouds)
-nets=(accounts host join online_host online_join)
+nets=(accounts host join online_host online_join wifi_1 wifi_2 wifi_3 relais_1 relais_2 relais_3)
 declare -A pids
 
 if [ -z "$RELAY" ]; then

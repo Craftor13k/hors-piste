@@ -48,6 +48,7 @@ var _traps: Array[Dictionary] = []
 var _lock_nodes: Dictionary[String, Node3D] = {}
 var _lights: Array[OmniLight3D] = []
 var _catching := false
+var _quiet := false ## Ouvertures déjà faites avant notre arrivée.
 var _tick := 0
 
 
@@ -517,8 +518,9 @@ func _try_open(what: String) -> void:
 ## Ouvre une porte ou une cachette, chez tous les joueurs.
 func _open(what: String) -> void:
 	opened[what] = true
-	Sfx.play("slam", -8.0, 1.3)
-	Game.say(OPENED[what])
+	if not _quiet:
+		Sfx.play("slam", -8.0, 1.3)
+		Game.say(OPENED[what])
 	var turn := {"attic": Vector3(0, 1.5, 0), "chest": Vector3(-1.9, 0, 0), "safe": Vector3(0, -1.9, 0), "levers": Vector3(0, -1.9, 0)}[what] as Vector3
 	var leaf := _leaves[what]
 	leaf.basis = leaf.basis * Basis.from_euler(turn)
@@ -528,7 +530,7 @@ func _open(what: String) -> void:
 	if what == "attic":
 		_attic_wall.queue_free()
 		maze.block(Maze.find("g")[0], false)
-	elif Net.is_host():
+	elif Net.is_host() and not _quiet:
 		loot.reveal(LOCKS.keys().find(GIVES[what]))
 
 
@@ -557,6 +559,32 @@ func _exit() -> void:
 		_lock_nodes[item] = lp.node(self, at + specs[item])
 	exit_door = Interactable.create(self, at + Vector3(-0.25, 1.3, 0), "Ouvrir la porte du garage", _try_exit, 3.0, Vector3(0.4, 2.6, 2.4))
 	exit_door.auto = true
+
+
+func snapshot() -> Dictionary:
+	return super().merged({"opened": opened.keys(), "dials": dials, "pulled": pulled, "remaining": remaining})
+
+
+func restore(sender: int, what: String, args: Array) -> void:
+	var now: Dictionary = args[0]
+	if not now.is_empty():
+		_quiet = true
+		for name: String in now.opened:
+			if not opened.has(name):
+				_open(name)
+		_show_dials(now.dials)
+		_show_levers(now.pulled)
+		for item: String in remaining.duplicate():
+			if item not in now.remaining:
+				remaining.erase(item)
+				_lock_nodes[item].visible = false
+		_quiet = false
+	super(sender, what, args)
+
+
+## Nouvel hôte : le Père Noël obéit maintenant à cet ordinateur.
+func take_over() -> void:
+	santa.puppet = false
 
 
 # --- Règles -------------------------------------------------------------------------
@@ -620,22 +648,17 @@ func on_event(sender: int, what: String, args: Array) -> void:
 			Game.say("Tu te réveilles dans l'entrée. Tes objets sont restés là où tu es tombé.")
 		"santa":
 			santa.follow_host(args[0], args[1], args[2])
+			santa.active = args[3]
 		"spotted":
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
 		"opened":
 			_open(args[0])
 		"dials":
-			dials.assign(args[0])
-			for i in 3:
-				_digits[i].text = str(dials[i])
+			_show_dials(args[0])
 			Sfx.play("step", -8.0, 1.8)
 		"levers":
 			var wrong: bool = args[0].is_empty()
-			pulled.assign(args[0])
-			for i in 4:
-				_handles[i].rotation.x = 0.0
-				if pulled.has(i):
-					_handles[i].rotate_object_local(Vector3.RIGHT, 1.7)
+			_show_levers(args[0])
 			Sfx.play("bell" if wrong else "slam", 0.0 if wrong else -12.0, 1.0 if wrong else 1.6)
 			if wrong:
 				Game.say("Mauvais ordre ! Les leviers remontent… et ça fait du bruit.")
@@ -643,6 +666,20 @@ func on_event(sender: int, what: String, args: Array) -> void:
 			_unlocked(args[0], args[1])
 		"caught":
 			_caught(args[0])
+
+
+func _show_dials(values: Array) -> void:
+	dials.assign(values)
+	for i in 3:
+		_digits[i].text = str(dials[i])
+
+
+func _show_levers(down: Array) -> void:
+	pulled.assign(down)
+	for i in 4:
+		_handles[i].rotation.x = 0.0
+		if pulled.has(i):
+			_handles[i].rotate_object_local(Vector3.RIGHT, 1.7)
 
 
 func _unlocked(item: String, peer: int) -> void:
@@ -705,7 +742,7 @@ func _physics_process(dt: float) -> void:
 	if _tick % 10 == 1:
 		_show_storeys()
 	if _tick % SYNC_EVERY == 0:
-		Net.stream("santa", [santa.global_position, santa.rotation.y, santa.state])
+		Net.stream("santa", [santa.global_position, santa.rotation.y, santa.state, santa.active or _catching])
 	# Les ampoules vacillent, surtout quand il approche.
 	for i in _lights.size():
 		var near := clampf(1.0 - _lights[i].position.distance_to(santa.position) / 9.0, 0.0, 1.0)

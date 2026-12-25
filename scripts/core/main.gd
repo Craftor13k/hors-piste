@@ -42,12 +42,16 @@ func _ready() -> void:
 	Net.commands = _commands.run
 	Net.own_commands = _commands.run_own
 	Game.item_wanted.connect(_on_item_wanted)
+	Game.item_thrown.connect(func(slot: int) -> void:
+		if level:
+			level.throw_away(slot))
 	Net.shared.connect(_on_shared)
 	Net.effected.connect(_on_effect)
 	Net.travelling.connect(go)
 	Net.lost.connect(_on_lost)
 	Net.roster_changed.connect(_update_lobby)
-	Net.hosts_changed.connect(func() -> void: hud.show_hosts(Net.hosts.keys()))
+	Net.roster_changed.connect(_meet)
+	Net.hosts_changed.connect(func() -> void: hud.show_hosts(Net.hosts))
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--smoke":
 			_smoke()
@@ -427,14 +431,29 @@ func _load(next: String) -> void:
 		var start := level.spawn()
 		start.origin += start.basis * level.spawn_offset(Net.slot(Net.me()))
 		player.place(start)
-		for id in Net.peers():
-			if id != Net.me():
-				var avatar := Avatar.create(id, level.skiing)
-				avatar.cold = player.cold
-				avatar.add_to_group("avatars")
-				add_child(avatar)
 	level.begin()
+	_meet()
 	Net.attach(level)
+
+
+## Chaque autre joueur a son personnage, même s'il arrive en cours de partie.
+func _meet() -> void:
+	if level and level.has_method("add_others"):
+		level.call("add_others")
+	if player == null or level == null:
+		return
+	for id in Net.peers():
+		if id != Net.me() and Net.known(id) and level.body_of(id) == null:
+			var avatar := Avatar.create(id, level.skiing)
+			avatar.cold = player.cold
+			avatar.add_to_group("avatars")
+			add_child(avatar)
+	# Un numéro provisoire, pendant un changement d'hôte, ne laisse pas de double.
+	for avatar: Avatar in get_tree().get_nodes_in_group("avatars"):
+		if avatar.peer not in Net.peers() and Net.online:
+			avatar.remove_from_group("players")
+			avatar.remove_from_group("avatars")
+			avatar.queue_free()
 
 
 func _process(dt: float) -> void:
@@ -486,4 +505,7 @@ func _pause() -> void:
 	_pause_asked = busy
 	if phase != "menu" and phase != "" and not busy and not hud.menu_open():
 		get_tree().paused = not Net.online
-		hud.show_menu("PAUSE", "La partie continue pour les autres joueurs." if Net.online else "", "Reprendre", false)
+		var text := "La partie continue pour les autres joueurs." if Net.online else ""
+		if not Net.room.is_empty():
+			text += "\nCode pour les rejoindre :   " + Hud.spaced(Net.room)
+		hud.show_menu("PAUSE", text, "Reprendre", false)

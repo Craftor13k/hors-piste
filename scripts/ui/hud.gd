@@ -30,7 +30,7 @@ var _join: Button
 var _connect: Button
 var _back: Button
 var _quit: Button
-var _screen: Button
+
 var _exit: Button
 var _together: Button
 var _online: Button
@@ -53,6 +53,8 @@ var _quake := 0.0 ## Tremblement de l'interface après un coup.
 var _friends: Button
 var _pads: Button
 var friends := FriendsPanel.new()
+var _games: Button ## Visible seulement par les admins.
+var games := GamesPanel.new()
 var editor := TouchEditor.new()
 var _code := ""
 var _paused := false
@@ -163,8 +165,8 @@ func _build_menu() -> void:
 	_together = _button("Jouer à plusieurs")
 	_online = _button("Créer une partie en ligne")
 	_with_code = _button("Rejoindre avec un code")
-	_host = _button("Même Wi-Fi : héberger", 20)
-	_join = _button("Même Wi-Fi : rejoindre", 20)
+	_join = _button("Chercher sur mon Wi-Fi")
+	_host = _button("Créer une partie sur mon Wi-Fi", 20)
 	_controls = _button("Contrôles", 20)
 	_together.pressed.connect(show_together)
 	_online.pressed.connect(func() -> void: online_pressed.emit())
@@ -183,6 +185,11 @@ func _build_menu() -> void:
 	friends.note.connect(note)
 	friends.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
 	Friends.changed.connect(_name_friends)
+	_games = _button("Parties en cours", 20)
+	_games.pressed.connect(show_games)
+	games.setup(_button)
+	games.note.connect(note)
+	games.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
 	_pads = _button("Boutons tactiles", 20)
 	_pads.pressed.connect(_enter_editor)
 	Account.changed.connect(_name_profile)
@@ -191,17 +198,12 @@ func _build_menu() -> void:
 	_connect = _button("Se connecter")
 	_back = _button("Retour")
 	_quit = _button("Menu principal")
-	_screen = _button("", 20)
+
 	_exit = _button("Quitter le jeu", 20)
-	_screen.pressed.connect(func() -> void:
-		if Game.can_fullscreen:
-			Game.set_fullscreen(not Game.fullscreen)
-		else:
-			note("Sur iPhone : bouton Partager de Safari, puis « Sur l'écran d'accueil ». Lance le jeu depuis cette icône : il prend tout l'écran."))
+
 	_exit.pressed.connect(func() -> void: get_tree().quit())
-	Game.fullscreen_changed.connect(_update_screen_button)
-	_update_screen_button()
-	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, account, friends, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads, _screen]), _back, _quit, _exit, _note]:
+
+	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _join, _host, _panel, account, friends, games, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads]), _games, _back, _quit, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 	_host.pressed.connect(func() -> void: host_pressed.emit())
@@ -246,15 +248,13 @@ func go_back() -> bool:
 	return true
 
 
-func _update_screen_button() -> void:
-	_screen.text = ("Quitter le plein écran" if Game.fullscreen else "Plein écran") + ("" if Game.touch else "  (F11)")
-
-
-func _screen_buttons() -> Array:
-	return [_screen] if Game.can_fullscreen or Game.needs_install() else []
-
 
 func _name_profile() -> void:
+	# Les droits arrivent du serveur, et peuvent changer pendant qu'on est au menu.
+	if _games and at_home():
+		_games.visible = Account.admin
+	elif games.is_visible_in_tree() and not Account.admin:
+		show_home()
 	_profile.text = "Profil : " + (Account.title if not Account.title.is_empty() else "choisir un pseudo")
 
 
@@ -266,6 +266,11 @@ func _name_friends() -> void:
 func show_friends() -> void:
 	_show_only([friends, _back])
 	friends.open()
+
+
+func show_games() -> void:
+	_show_only([games, _back])
+	games.open()
 
 
 func show_account() -> void:
@@ -293,11 +298,11 @@ func player_changed(player: Player) -> void:
 
 
 func _home_buttons() -> Array:
-	return [_subtitle, _play, _together, _profile, _friends, _pads if Game.touch else _controls] + _screen_buttons() + ([] if Game.on_web or Game.touch else [_exit])
+	return [_subtitle, _play, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_games] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit])
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _play, _quit, _pads if Game.touch else _controls] + _screen_buttons()
+	return [_subtitle, _play, _quit, _controls] + ([_pads] if Game.touch else [])
 
 
 func _build_keypad() -> void:
@@ -338,13 +343,13 @@ func show_code() -> void:
 
 
 func show_together() -> void:
-	_show_only([_online, _with_code, _back] if Game.on_web else [_online, _with_code, _host, _join, _back])
+	_show_only([_online, _with_code, _back] if Game.on_web else [_online, _with_code, _join, _host, _back])
 
 
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, account, friends, wardrobe, _profile, _friends, _controls, _pads, _back, _quit, _screen, _exit]:
+	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, account, friends, games, wardrobe, _profile, _friends, _games, _controls, _pads, _back, _quit, _exit]:
 		node.visible = node in nodes
-	for row: Array in [[_profile, _friends], [_controls, _pads, _screen]]:
+	for row: Array in [[_profile, _friends], [_controls, _pads]]:
 		(row[0].get_parent() as Control).visible = row.any(func(button: Button) -> bool: return button.visible)
 	_note.text = ""
 	_hint.visible = at_home()
@@ -396,14 +401,17 @@ func show_lobby(text: String, can_start: bool) -> void:
 func show_join() -> void:
 	_roster.text = "Recherche de parties sur le Wi-Fi…"
 	_show_only([_roster, _found, _address, _connect, _back])
-	show_hosts([])
+	show_hosts({})
 
 
-func show_hosts(hosts: Array) -> void:
+func show_hosts(hosts: Dictionary) -> void:
 	for child in _found.get_children():
 		child.queue_free()
+	_roster.text = "Recherche de parties sur le Wi-Fi…" if hosts.is_empty() else "Parties sur ton Wi-Fi :"
 	for address: String in hosts:
-		var button := _button("Rejoindre " + address)
+		var game: Dictionary = hosts[address]
+		var button := _button("%s   %d/%d   %s" % [game.name, game.count, Net.MAX_PLAYERS, "en cours" if game.playing else "au salon"], 21)
+		button.custom_minimum_size.x = 420
 		button.pressed.connect(func() -> void: join_pressed.emit(address))
 		_found.add_child(button)
 
@@ -494,12 +502,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("chat"):
 		_open_chat("")
-	elif typing and key.unicode == 47:
+	elif typing and _is_slash(key):
 		_open_chat("/")
 	elif hotbar.player == null:
 		return
 	elif event.is_action_pressed("inventory"):
 		hotbar.open()
+	elif event.is_action_pressed("slot_before") or event.is_action_pressed("slot_after"):
+		hotbar.select(Game.selected + (1 if event.is_action_pressed("slot_after") else -1))
 	else:
 		for i in 9:
 			if event.is_action_pressed("slot_%d" % (i + 1)):
@@ -507,6 +517,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		var wheel := event as InputEventMouseButton
 		if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			hotbar.select(Game.selected + (1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
+
+
+## « / » selon la disposition du clavier, sur sa touche ou au pavé numérique.
+## Sur un clavier français, la touche « : / » suffit, avec ou sans Maj.
+func _is_slash(key: InputEventKey) -> bool:
+	return key.unicode == 47 or key.keycode in [KEY_SLASH, KEY_KP_DIVIDE] or (key.physical_keycode == KEY_PERIOD and Controls.azerty())
 
 
 ## Différé : la lettre qui ouvre le chat ne doit pas s'y écrire.

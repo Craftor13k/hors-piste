@@ -5,6 +5,7 @@ extends Control
 
 const CELL := 58.0
 const GAP := 6.0
+const YELLOW := Color("ffd52e") ## Barre de sprint.
 
 var player: Player
 var opened := false
@@ -48,6 +49,15 @@ func cell_at(point: Vector2) -> int:
 		if cell(i).grow(GAP / 2).has_point(point):
 			return i
 	return -1
+
+
+## Le cadre du sac et la barre. Lâcher un objet ailleurs le jette.
+func panel() -> Rect2:
+	return cell(9).merge(cell(26)).grow(16).merge(Rect2(cell(9).position + Vector2(-16, -86), Vector2.ONE))
+
+
+func outside(point: Vector2) -> bool:
+	return not panel().has_point(point) and not cell(0).merge(cell(8)).grow(10).has_point(point)
 
 
 func select(index: int) -> void:
@@ -97,6 +107,9 @@ func _gui_input(event: InputEvent) -> void:
 	elif _held >= 0 and index >= 0 and index != _held:
 		Game.swap_slots(_held, index)
 		_held = -1
+	elif _held >= 0 and outside(click.position):
+		Game.item_thrown.emit(_held)
+		_held = -1
 	elif click.pressed or index < 0 or not get_meta("fresh", false):
 		_held = -1
 	else:
@@ -120,9 +133,11 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	if opened:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.08, 0.6))
+		draw_rect(panel(), Color(0.05, 0.08, 0.18, 0.75))
+		draw_rect(panel(), Color("8fb4f0", 0.5), false, 1.5)
 		var top := cell(9).position
 		draw_string(font, top + Vector2(0, -44), "Créatif" if catalog_open() else "Inventaire", HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
-		draw_string(font, top + Vector2(0, -16), "Touche un objet pour le recevoir." if catalog_open() else "Glisse les objets d'une case à l'autre. La rangée du bas est ta barre.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("c9d8f4"))
+		draw_string(font, top + Vector2(0, -16), "Touche un objet pour le recevoir." if catalog_open() else "Range tes objets en les glissant. Hors du cadre, ils sont jetés.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("c9d8f4"))
 		if Net.is_creative(Net.me()):
 			var button := creative_button()
 			draw_rect(button, Color("2f6fd0"))
@@ -139,15 +154,17 @@ func _draw() -> void:
 		draw_rect(box, Color.WHITE if chosen else Color("8fb4f0", 0.55), false, 3.0 if chosen else 1.5)
 		if i != _held:
 			_icon(Game.slots[i], box)
-		if i < 9 and not Game.touch:
-			draw_string(font, box.position + Vector2(5, 15), Controls.short_name("slot_%d" % (i + 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
+
 	if _held >= 0:
 		_icon(Game.slots[_held], Rect2(get_local_mouse_position() - Vector2.ONE * CELL / 2, Vector2.ONE * CELL))
 	var bar := Rect2(cell(0).position + Vector2(0, -20), Vector2(9 * CELL + 8 * GAP, 10))
 	if player and is_instance_valid(player):
-		var color := Color("e2483d") if player.winded else Color("ffb13c").lerp(Color("6fdc7f"), player.stamina)
 		draw_rect(bar.grow(2), Color(0.03, 0.05, 0.1, 0.75))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * player.stamina, bar.size.y)), color)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * player.stamina, bar.size.y)), YELLOW)
+		if player.invisible and not opened:
+			var spot := bar.position + Vector2(0, -36)
+			draw_string_outline(font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, 6, Color(0.03, 0.05, 0.1, 0.9))
+			draw_string(font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Color("b9aeff"))
 	var item: String = Game.slots[Game.selected]
 	if _name_left > 0.0 and not item.is_empty() and not opened:
 		var at := bar.position + Vector2(0, -12)
@@ -162,7 +179,10 @@ func _draw_catalog(font: Font) -> void:
 		draw_rect(box, Color(0.07, 0.11, 0.23, 0.85) if not over else Color(0.16, 0.26, 0.5, 0.9))
 		draw_rect(box, Color.WHITE if over else Color("8fb4f0", 0.55), false, 1.5)
 		_icon(Game.ITEMS[i], Rect2(box.position, Vector2.ONE * CELL))
-		draw_string(font, box.position + Vector2(CELL + 4, 35), Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - CELL - 8, 17)
+		var letters := 17
+		while letters > 10 and font.get_string_size(Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > box.size.x - CELL - 8:
+			letters -= 1
+		draw_string(font, box.position + Vector2(CELL + 4, 35), Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, letters)
 
 
 func _icon(item: String, box: Rect2) -> void:
@@ -181,5 +201,9 @@ func _icon(item: String, box: Rect2) -> void:
 			draw_arc(c + Vector2(-10, 0), 7, 0, TAU, 20, metal, 4.0, true)
 			draw_line(c + Vector2(-3, 0), c + Vector2(18, 0), metal, 4.0)
 			draw_line(c + Vector2(13, 0), c + Vector2(13, 8), metal, 4.0)
+		Game.CAPE:
+			draw_colored_polygon([c + Vector2(-6, -17), c + Vector2(6, -17), c + Vector2(17, 15), c + Vector2(6, 11), c + Vector2(0, 16), c + Vector2(-6, 11), c + Vector2(-17, 15)], Color("7f6fe0"))
+			draw_colored_polygon([c + Vector2(-3, -12), c + Vector2(3, -12), c + Vector2(6, 9), c + Vector2(-6, 9)], Color("b9aeff"))
+			draw_circle(c + Vector2(0, -15), 3.5, Color("e3e0ff"))
 		_:
 			draw_string(get_theme_default_font(), box.position + Vector2(0, 38), item.left(3), HORIZONTAL_ALIGNMENT_CENTER, CELL, 18)

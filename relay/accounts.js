@@ -14,6 +14,7 @@ const TICKET_LIFE = 60_000;
 const ITERATIONS = 100_000; // Maximum accepté par Cloudflare.
 const MAX_SESSIONS = 10;
 const MAX_FRIENDS = 100;
+const ROOM_LIFE = 60_000; // Un salon se signale toutes les 20 s.
 const HERE = 75_000; // Le jeu se signale toutes les 30 s ; au-delà, il est fermé.
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -48,6 +49,8 @@ export class Accounts extends DurableObject {
 			CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, accepted INTEGER, created INTEGER, PRIMARY KEY (a, b));
 			CREATE INDEX IF NOT EXISTS friends_b ON friends (b);
 			CREATE TABLE IF NOT EXISTS presence (key TEXT PRIMARY KEY, room TEXT, seen INTEGER);
+			CREATE TABLE IF NOT EXISTS rooms (room TEXT PRIMARY KEY, players TEXT, phase TEXT, seen INTEGER);
+			CREATE TABLE IF NOT EXISTS doing (key TEXT PRIMARY KEY, kind TEXT, phase TEXT);
 		`);
 	}
 
@@ -97,8 +100,10 @@ export class Accounts extends DurableObject {
 				return this.setRights(token, keyOf(text("name", 40)), ask.op === "op");
 			case "ops":
 				return this.listAdmins(token);
+			case "rooms":
+				return this.listGames(this.owner(token));
 			case "friends":
-				return this.friends(this.owner(token), text("room", 6));
+				return this.friends(this.owner(token), text("room", 6), text("doing", 20));
 			case "friend":
 				return this.befriend(this.owner(token), keyOf(text("name", 40)), text("room", 6));
 			case "unfriend":
@@ -160,10 +165,46 @@ export class Accounts extends DurableObject {
 		return names.map((name) => this.isAdmin(this.one("SELECT * FROM players WHERE key = ?", keyOf(name))));
 	}
 
+	/** Appelé par un salon à chaque changement, puis toutes les 20 s. */
+	room(room, now) {
+		if (now) {
+			this.sql.exec(
+				"INSERT INTO rooms VALUES (?, ?, ?, ?) ON CONFLICT (room) DO UPDATE SET players = excluded.players, phase = excluded.phase, seen = excluded.seen",
+				room, JSON.stringify(now.players), now.phase, Date.now(),
+			);
+		} else this.sql.exec("DELETE FROM rooms WHERE room = ?", room);
+	}
+
+	/** Toutes les parties : salons par internet, puis parties en solo ou en Wi-Fi. */
+	listGames(mine) {
+		if (!mine) return { error: "session" };
+		if (!this.isAdmin(mine)) return { error: "admin" };
+		const now = Date.now();
+		this.sql.exec("DELETE FROM rooms WHERE seen < ?", now - ROOM_LIFE);
+		const rooms = [...this.sql.exec("SELECT * FROM rooms ORDER BY room LIMIT 100")];
+		const alone = [...this.sql.exec(
+			`SELECT p.name, d.kind, d.phase FROM doing d JOIN players p ON p.key = d.key
+			JOIN presence s ON s.key = d.key WHERE s.seen > ? ORDER BY p.key LIMIT 100`,
+			now - HERE,
+		)];
+		return {
+			ok: true,
+			list: [
+				...rooms.map((r) => ({ kind: "net", room: r.room, players: JSON.parse(r.players), phase: r.phase })),
+				...alone.map((d) => ({ kind: d.kind, room: "", players: [d.name], phase: d.phase })),
+			],
+		};
+	}
+
 	/** Note que le joueur est là, puis renvoie ses amis. Le salon n'est dit qu'à eux. */
-	friends(mine, room) {
+	friends(mine, room, doing = null) {
 		if (!mine) return { error: "session" };
 		const now = Date.now();
+		if (doing !== null) {
+			const game = doing.match(/^(solo|wifi):([a-z]{1,10})$/);
+			if (game) this.sql.exec("INSERT INTO doing VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET kind = excluded.kind, phase = excluded.phase", mine.key, game[1], game[2]);
+			else this.sql.exec("DELETE FROM doing WHERE key = ?", mine.key);
+		}
 		this.sql.exec(
 			"INSERT INTO presence VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET room = excluded.room, seen = excluded.seen",
 			mine.key, /^\d{6}$/.test(room) ? room : "", now,
@@ -215,7 +256,7 @@ export class Accounts extends DurableObject {
 	}
 
 	forget(key) {
-		for (const table of ["players", "sessions", "tickets", "presence"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
+		for (const table of ["players", "sessions", "tickets", "presence", "doing"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
 		this.sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", key, key);
 	}
 

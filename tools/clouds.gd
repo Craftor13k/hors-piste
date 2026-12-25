@@ -16,7 +16,7 @@ const SUN := Vector3(0, 0.5592, 0.829) ## Vers le soleil : +Z, à 34° de hauteu
 const DIRS: Array[Vector3i] = [Vector3i.RIGHT, Vector3i.LEFT, Vector3i.UP, Vector3i.DOWN, Vector3i.BACK, Vector3i.FORWARD]
 
 ## Rayon et hauteur du dôme principal, en blocs, puis graine.
-const SHAPES: Array[Vector3] = [Vector3(21, 27, 3), Vector3(17, 17, 8), Vector3(13, 15, 21), Vector3(10, 9, 34), Vector3(6, 6, 55), Vector3(5, 4, 89)]
+const SHAPES: Array[Vector3] = [Vector3(29, 11, 3), Vector3(24, 9, 8), Vector3(18, 8, 21), Vector3(14, 6, 34), Vector3(9, 4.5, 55), Vector3(7, 3.5, 89)]
 
 var _size := Vector3i.ZERO
 var _depth := PackedFloat32Array()
@@ -76,7 +76,8 @@ func _bake(shape: Vector3) -> ArrayMesh:
 	puffs.fractal_octaves = 3
 	puffs.fractal_gain = 0.45
 	var lobes := _lobes(shape)
-	var swell := clampf(shape.x * 0.42, 2.6, 7.5)
+	# Des nuages étalés : les bosses restent plus petites que leur épaisseur.
+	var swell := clampf(minf(shape.x * 0.42, shape.y * 0.5), 2.2, 7.5)
 	for y in _size.y:
 		for z in _size.z:
 			for x in _size.x:

@@ -15,6 +15,7 @@ signal taken(index: int, peer: int)
 var level: Level
 var things: Array[Dictionary] = [] ## {item, holder, node, home}
 var _asked: Dictionary[int, int] = {} ## Dernière demande, pour ne pas la répéter.
+var _left: Dictionary[int, bool] = {} ## Jetés par moi : je dois m'en écarter avant de les reprendre en passant.
 var _tick := 0
 
 
@@ -31,6 +32,27 @@ func _refresh(index: int) -> void:
 	var it: Interactable = things[index].node
 	it.enabled = things[index].holder == LYING
 	it.visible = it.enabled
+
+
+func snapshot() -> Array:
+	return things.map(func(thing: Dictionary) -> Array: return [thing.item, thing.holder, thing.node.position])
+
+
+## Met la liste d'accord avec celle de l'hôte, y compris ce que je porte.
+func restore(list: Array) -> void:
+	for i in list.size():
+		if i >= things.size():
+			add(list[i][0], list[i][2], HIDDEN)
+		var before: int = things[i].holder
+		if before == list[i][1] and before != LYING:
+			continue
+		if before == Net.me() and list[i][1] != before:
+			Game.use_item(things[i].item)
+		elif list[i][1] == Net.me() and before != Net.me():
+			Game.add_item(things[i].item)
+		things[i].holder = list[i][1]
+		(things[i].node as Interactable).position = list[i][2]
+		_refresh(i)
 
 
 func carried(peer: int) -> Array[int]:
@@ -73,6 +95,12 @@ func request(sender: int, what: String, args: Array) -> bool:
 			var index: Variant = args[0] if args.size() == 1 else null
 			if index is int and index >= 0 and index < things.size() and things[index].holder == LYING and not level.downed.has(sender):
 				Net.event("taken", [index, sender])
+		"throw":
+			if args.size() != 2 or not args[0] is int or not args[1] is Vector3 or not args[1].is_finite() or args[0] < 0 or args[0] >= things.size():
+				return true
+			var body := level.body_of(sender)
+			if things[args[0]].holder == sender and not level.downed.has(sender) and body and body.global_position.distance_to(args[1]) < 7.0:
+				Net.event("thrown", [args[0], args[1], body.global_position + Vector3.UP * 1.1])
 		"conjure":
 			var kind: Variant = args[0] if args.size() == 1 else null
 			if Net.is_creative(sender) and kind is int and kind >= 0 and kind < Game.ITEMS.size() and things.size() < MAX_CONJURED:
@@ -97,6 +125,16 @@ func event(what: String, args: Array) -> bool:
 				Game.use_item(things[args[0]].item)
 			things[args[0]].holder = USED
 			_refresh(args[0])
+		"thrown":
+			var by: int = things[args[0]].holder
+			_lay(args[0], args[1], by)
+			if by == Net.me():
+				_left[args[0]] = true
+			Sfx.play("thump", -14.0, 1.5)
+			# L'objet vole de la main au sol.
+			var it: Interactable = things[args[0]].node
+			it.position = args[2]
+			create_tween().tween_property(it, "position", args[1], 0.28).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		"dropped":
 			var fallen := carried(args[0])
 			for k in fallen.size():
@@ -120,6 +158,7 @@ func _lay(index: int, at: Vector3, from: int) -> void:
 
 
 func _taken(index: int, peer: int) -> void:
+	_left.erase(index)
 	things[index].holder = peer
 	_refresh(index)
 	taken.emit(index, peer)
@@ -142,6 +181,10 @@ func _physics_process(_dt: float) -> void:
 			continue
 		var to := it.global_position - player.global_position
 		if absf(to.y) > 1.6 or Vector2(to.x, to.z).length() > REACH:
+			if to.length() > REACH + 0.35:
+				_left.erase(i)
+			continue
+		if _left.has(i):
 			continue
 		var ray := PhysicsRayQueryParameters3D.create(player.global_position + Vector3.UP * 1.0, it.global_position + Vector3.UP * 0.1, 1)
 		if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
@@ -160,6 +203,10 @@ static func model(item: String) -> LowPoly:
 			lp.cyl(0.07, 0.07, 0.28, Vector3.ZERO, Color("dfe8ea"), 8, Vector3(0, 0, PI / 2))
 			for x: float in [-0.14, 0.14]:
 				lp.cyl(0.08, 0.08, 0.07, Vector3(x, 0, 0), Color("e0ad45"), 8, Vector3(0, 0, PI / 2))
+		Game.CAPE:
+			lp.box(Vector3(0.42, 0.05, 0.34), Vector3.ZERO, Color("7f6fe0"))
+			lp.box(Vector3(0.36, 0.05, 0.28), Vector3(0.02, 0.05, 0), Color("9a8cf0"))
+			lp.box(Vector3(0.1, 0.04, 0.1), Vector3(0.05, 0.09, 0), Color("e3e0ff"))
 		_:
 			var metal := key_color(item)
 			lp.box(Vector3(0.3, 0.05, 0.05), Vector3.ZERO, metal)

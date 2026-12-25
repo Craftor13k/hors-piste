@@ -6,6 +6,7 @@ extends Node3D
 var peer := 0
 var mode := Player.Mode.WALK
 var crouching := false
+var invisible := false
 var carving := 0.0
 var _lit := false
 var _goal := Vector3.ZERO
@@ -79,7 +80,7 @@ func _ready() -> void:
 
 
 func _apply(id: int, state: Array) -> void:
-	if id != peer or state.size() != 7:
+	if id != peer or state.size() != 8:
 		return
 	_goal = state[0]
 	_yaw = state[1]
@@ -90,6 +91,7 @@ func _apply(id: int, state: Array) -> void:
 	crouching = state[4]
 	_lit = state[5]
 	_speed = state[6]
+	invisible = state[7]
 	if not _known or global_position.distance_to(_goal) > 6.0:
 		global_position = _goal
 		rotation.y = _yaw
@@ -111,7 +113,7 @@ func lit() -> bool:
 func _process(dt: float) -> void:
 	if not _known:
 		return
-	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD]
+	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and not invisible
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
 	if not _figure.down:

@@ -34,6 +34,21 @@ export class Room extends DurableObject {
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
 
+	accounts() {
+		return this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("all"));
+	}
+
+	/** Ce que voient les admins dans « Parties en cours ». Null si le salon est vide. */
+	summary() {
+		const all = this.players().map((ws) => ws.deserializeAttachment()).sort((a, b) => a.since - b.since);
+		const host = all.find((o) => o.host);
+		return host ? { players: all.map((o) => o.name), phase: host.phase ?? "" } : null;
+	}
+
+	report(room) {
+		this.ctx.waitUntil(this.accounts().room(room, this.summary()).catch(() => {}));
+	}
+
 	players() {
 		return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN && ws.deserializeAttachment()?.id);
 	}
@@ -43,12 +58,13 @@ export class Room extends DurableObject {
 		const { 0: client, 1: server } = new WebSocketPair();
 		const ticket = params.get("ticket");
 		// Pseudo et droits garantis par le serveur, jamais par le joueur.
-		const who = ticket ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("all")).redeem(ticket) : null;
+		const who = ticket ? await this.accounts().redeem(ticket) : null;
 		const name = who?.name ?? "";
 		const admin = who?.admin ?? false;
 		const account = who?.kind === "account";
 		const players = this.players();
-		const host = players.find((ws) => ws.deserializeAttachment().id === 1);
+		const host = players.find((ws) => ws.deserializeAttachment().host);
+		const room = new URL(request.url).pathname.slice(-6);
 		const hosting = params.get("host") === "1";
 		const version = (params.get("v") ?? "").slice(0, 40);
 		let refusal = "";
@@ -67,11 +83,13 @@ export class Room extends DurableObject {
 		}
 		const id = hosting ? 1 : 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2_000_000_000);
 		this.ctx.acceptWebSocket(server);
-		server.serializeAttachment({ id, name, admin, account, version, locked: false, since: Date.now() });
+		// heir : ce jeu sait devenir l'hôte si celui-ci part (depuis la version 0.7).
+		server.serializeAttachment({ id, name, admin, account, version, room, host: hosting, heir: params.get("heir") === "1", locked: false, since: Date.now() });
 		const others = players.map((ws) => ws.deserializeAttachment());
-		server.send(JSON.stringify({ t: "hi", id, name, admin, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin })) }));
+		server.send(JSON.stringify({ t: "hi", id, name, admin, host: hosting ? id : host.deserializeAttachment().id, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin })) }));
 		for (const ws of players) ws.send(JSON.stringify({ t: "join", id, name, admin }));
 		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
+		this.report(room);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -81,12 +99,17 @@ export class Room extends DurableObject {
 		if (typeof message === "string") {
 			if (message === "rights") return this.refreshRights(true);
 			// Seul l'hôte peut expulser, fermer ou rouvrir son salon.
-			if (me.id === 1 && message.startsWith("kick:")) {
+			if (me.host && message.startsWith("kick:")) {
 				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(5)));
 				if (out) this.drop(out);
 			}
-			if (me.id === 1 && (message === "lock" || message === "unlock")) {
+			// Versions 0.6 et avant : personne n'entre quand la partie est commencée.
+			if (me.host && (message === "lock" || message === "unlock")) {
 				ws.serializeAttachment({ ...me, locked: message === "lock" });
+			}
+			if (me.host && /^phase:[a-z]{0,10}$/.test(message)) {
+				ws.serializeAttachment({ ...me, phase: message.slice(6) });
+				this.report(me.room);
 			}
 			return;
 		}
@@ -119,7 +142,7 @@ export class Room extends DurableObject {
 		this.lastRights = Date.now();
 		const names = this.players().map((ws) => ws.deserializeAttachment()).filter((o) => o.account).map((o) => o.name);
 		if (names.length === 0) return;
-		const admins = await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("all")).rights(names);
+		const admins = await this.accounts().rights(names);
 		let changed = false;
 		for (const ws of this.players()) {
 			const who = ws.deserializeAttachment();
@@ -161,7 +184,10 @@ export class Room extends DurableObject {
 		try {
 			await this.refreshRights(false);
 		} catch {}
-		if (this.players().length > 0) await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
+		const left = this.players();
+		if (left.length === 0) return;
+		this.report(left[0].deserializeAttachment().room);
+		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
 	}
 
 	drop(ws) {
@@ -172,14 +198,22 @@ export class Room extends DurableObject {
 		try {
 			ws.close(1000, "bye");
 		} catch {}
-		for (const other of this.players()) {
-			if (me.id === 1) {
-				// Sans hôte, le salon ferme.
+		const others = this.players().sort((a, b) => a.deserializeAttachment().since - b.deserializeAttachment().since);
+		// L'hôte part : le plus ancien joueur prend sa place, annoncé avant le départ.
+		const heir = me.host && others[0]?.deserializeAttachment().heir ? others[0] : null;
+		if (heir) heir.serializeAttachment({ ...heir.deserializeAttachment(), host: true, phase: me.phase });
+		for (const other of others) {
+			if (me.host && !heir) {
+				// Une ancienne version ne sait pas continuer sans son hôte.
 				other.serializeAttachment({ id: 0 });
 				other.close(4001, "host");
-			} else {
-				other.send(JSON.stringify({ t: "leave", id: me.id }));
+				continue;
 			}
+			try {
+				if (heir) other.send(JSON.stringify({ t: "host", id: heir.deserializeAttachment().id }));
+				other.send(JSON.stringify({ t: "leave", id: me.id }));
+			} catch {}
 		}
+		this.report(me.room);
 	}
 }

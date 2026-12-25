@@ -12,6 +12,9 @@ class Client:
 	var room := ""
 	var version := ""
 	var locked := false
+	var host := false
+	var heir := false
+	var phase := ""
 	var name := ""
 	var admin := false
 	var kind := ""
@@ -28,6 +31,7 @@ var _tickets := {}
 var _ops := {} ## pseudo en minuscules -> encore admin ?
 var _bonds := {} ## [demandeur, invité] -> accepté ?
 var _presence := {} ## pseudo en minuscules -> [salon, instant]
+var _doing := {} ## pseudo en minuscules -> « solo:ski », « wifi:chalet »
 
 
 func _initialize() -> void:
@@ -89,7 +93,7 @@ func _welcome(client: Client) -> void:
 	client.room = url.get_slice("/room/", 1).get_slice("?", 0)
 	client.version = url.get_slice("v=", 1).get_slice("&", 0)
 	var others := _room(client.room)
-	var hosts := others.filter(func(c: Client) -> bool: return c.id == 1)
+	var hosts := others.filter(func(c: Client) -> bool: return c.host)
 	var hosting := url.contains("host=1")
 	var refusal := ""
 	if hosting:
@@ -108,7 +112,9 @@ func _welcome(client: Client) -> void:
 		client.ws.close(4000, refusal)
 		return
 	client.id = 1 if hosting else randi_range(2, 2000000000)
-	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "name": client.name, "admin": client.admin, "peers": others.map(func(c: Client) -> int: return c.id),
+	client.host = hosting
+	client.heir = url.contains("heir=1")
+	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "host": client.id if hosting else hosts[0].id, "name": client.name, "admin": client.admin, "peers": others.map(func(c: Client) -> int: return c.id),
 		"who": others.map(func(c: Client) -> Dictionary: return {"id": c.id, "name": c.name, "admin": c.admin})}))
 	for other in others:
 		other.ws.send_text(JSON.stringify({"t": "join", "id": client.id, "name": client.name, "admin": client.admin}))
@@ -123,14 +129,16 @@ func _text(client: Client, text: String) -> void:
 			other.admin = other.kind == "account" and _is_admin(other.name.to_lower())
 		for other in players:
 			other.ws.send_text(JSON.stringify({"t": "rights", "who": players.map(func(c: Client) -> Dictionary: return {"id": c.id, "admin": c.admin})}))
-	elif client.id == 1 and text.begins_with("kick:"):
+	elif client.host and text.begins_with("kick:"):
 		for other in _room(client.room):
 			if other.id == int(text.trim_prefix("kick:")) and other != client:
 				_leave(other)
 	elif text == "ping":
 		client.ws.send_text("pong")
-	elif client.id == 1 and text in ["lock", "unlock"]:
+	elif client.host and text in ["lock", "unlock"]:
 		client.locked = text == "lock"
+	elif client.host and text.begins_with("phase:"):
+		client.phase = text.trim_prefix("phase:")
 
 
 func _forward(client: Client, packet: PackedByteArray) -> void:
@@ -146,15 +154,23 @@ func _forward(client: Client, packet: PackedByteArray) -> void:
 func _leave(client: Client) -> void:
 	if client.id == 0:
 		return
-	var was_host := client.id == 1
+	var was_host := client.host
 	var gone := client.id
 	client.id = 0
+	client.host = false
 	client.ws.close()
-	for other in _room(client.room):
-		if was_host:
+	var others := _room(client.room) # Dans l'ordre d'arrivée.
+	var heir: Client = others[0] if was_host and not others.is_empty() and others[0].heir else null
+	if heir:
+		heir.host = true
+		heir.phase = client.phase
+	for other in others:
+		if was_host and heir == null:
 			other.id = 0
 			other.ws.close(4001, "host")
 		else:
+			if heir:
+				other.ws.send_text(JSON.stringify({"t": "host", "id": heir.id}))
 			other.ws.send_text(JSON.stringify({"t": "leave", "id": gone}))
 
 
@@ -196,6 +212,21 @@ func _friends(mine: String, room: String) -> Dictionary:
 			var seen: Array = _presence.get(other, ["", -999999])
 			var online: bool = state == "friend" and Time.get_ticks_msec() - seen[1] < 75000
 			list.append({"name": _players[other].name, "state": state, "online": online, "room": seen[0] if online else ""})
+	return {"ok": true, "list": list}
+
+
+func _games(mine: String) -> Dictionary:
+	if not _players.has(mine):
+		return {"error": "session"}
+	if not _is_admin(mine):
+		return {"error": "admin"}
+	var list := []
+	for client in _clients:
+		if client.host:
+			list.append({"kind": "net", "room": client.room, "players": _room(client.room).map(func(c: Client) -> String: return c.name), "phase": client.phase})
+	for key: String in _doing:
+		if _players.has(key) and _doing[key].contains(":"):
+			list.append({"kind": _doing[key].get_slice(":", 0), "room": "", "players": [_players[key].name], "phase": _doing[key].get_slice(":", 1)})
 	return {"ok": true, "list": list}
 
 
@@ -278,7 +309,11 @@ func _answer(ask: Dictionary) -> Dictionary:
 			for op: String in _ops:
 				all.append({"name": _players[op].name, "active": _ops[op]})
 			return {"ok": true, "list": all}
+		"rooms":
+			return _games(mine)
 		"friends":
+			if _players.has(mine):
+				_doing[mine] = ask.get("doing", "")
 			return _friends(mine, ask.get("room", ""))
 		"friend":
 			return _befriend(mine, key, ask.get("room", ""))
