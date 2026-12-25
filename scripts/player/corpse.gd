@@ -1,12 +1,16 @@
 class_name Corpse
 extends Node3D
-## Cadavre d'un joueur : un ragdoll qui ne se relève pas, et son sang.
-## On peut le traîner ; le sang laisse alors une traînée. Chaque joueur simule
-## son exemplaire ; celui qui traîne envoie où il l'emmène.
+## Corps d'un joueur à terre ou mort : un ragdoll, et son sang.
+## On peut le traîner, ou le pousser en marchant dessus ; le sang laisse alors
+## une traînée. Chaque joueur simule son exemplaire ; celui qui le déplace
+## envoie où il l'emmène.
 
 const MAX_STAINS := 220
 
-var id := 0
+var id := ""
+var peer := 0
+var level: Level
+var _age := 0.0
 var figure: Figure
 var handle: Interactable
 var _goal := Vector3.ZERO
@@ -24,11 +28,14 @@ var _blood := 1.0 ## Le sang s'épuise à force de traîner le corps.
 static var _blob: ArrayMesh
 
 
-static func drop(level: Node3D, number: int, look: Array[int], skis: bool, at: Transform3D, impulse: Vector3) -> Corpse:
+static func drop(where: Level, name_id: String, owner_peer: int, skis: bool, at: Transform3D, impulse: Vector3) -> Corpse:
 	var corpse := Corpse.new()
-	corpse.id = number
-	level.add_child(corpse)
-	corpse.figure = Figure.dressed(look, skis)
+	corpse.id = name_id
+	corpse.peer = owner_peer
+	corpse.level = where
+	corpse.add_to_group("corpses")
+	where.add_child(corpse)
+	corpse.figure = Figure.dressed(Net.look(owner_peer), skis)
 	corpse.figure.dead = true
 	corpse.add_child(corpse.figure)
 	corpse.figure.global_transform = at
@@ -71,7 +78,40 @@ static func _blob_mesh() -> ArrayMesh:
 
 
 func torso() -> RigidBody3D:
-	return figure.body()
+	return figure.body() if figure else null
+
+
+## Le joueur est encore à réanimer.
+func waiting() -> bool:
+	return figure != null and level.downed.get(peer) == self
+
+
+## Le joueur s'est relevé : il ne reste que son sang.
+func vacate() -> void:
+	remove_from_group("corpses")
+	figure.queue_free()
+	figure = null
+	handle.enabled = false
+
+
+## Poussé du pied, sans le tenir. Renvoie vrai s'il a été touché.
+func shove(from: Vector3, push: Vector3) -> bool:
+	if figure == null:
+		return false
+	var touched := false
+	for part in figure.bodies():
+		var to := part.global_position - from
+		var flat := Vector3(to.x, 0, to.z)
+		if absf(to.y) > 1.1 or flat.length() > 0.7 or flat.dot(push) < -0.15:
+			continue
+		touched = true
+		part.sleeping = false
+		part.linear_velocity = (push * 1.2 + flat.normalized() * 0.7).limit_length(6.0) + Vector3.UP * 0.25
+	if touched:
+		var body := torso()
+		body.sleeping = false
+		body.linear_velocity = body.linear_velocity.lerp(push * 1.1, 0.5)
+	return touched
 
 
 ## Appelé en continu par le joueur qui traîne le corps, ou depuis le réseau.
@@ -84,6 +124,16 @@ func _physics_process(dt: float) -> void:
 	var body := torso()
 	if body == null:
 		return
+	_age += dt
+	if waiting():
+		handle.prompt = "Réanimer %s (maintenir)" % Net.title(peer)
+		# Un message a pu se croiser : s'il est debout chez lui, il l'est ici.
+		var other := level.body_of(peer)
+		if other is Avatar and _age > 2.0 and other.mode != Player.Mode.DEAD:
+			level.revive(peer)
+			return
+	else:
+		handle.prompt = "Traîner le corps"
 	handle.global_position = body.global_position
 	if _pull_left > 0.0:
 		_pull_left -= dt

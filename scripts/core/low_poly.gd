@@ -14,8 +14,7 @@ var xf := Transform3D.IDENTITY ## Repère appliqué aux formes suivantes.
 var tone := 0.13 ## Amplitude de la variation de teinte par facette.
 
 
-## kind : "lit", "glow" (non éclairé), "sky" (non éclairé, sans brouillard),
-## "beam" (additif, pour les rayons de lumière).
+## kind : "lit", "glow" (non éclairé) ou "sky" (non éclairé, sans brouillard).
 static func material(kind := "lit") -> StandardMaterial3D:
 	if _materials.has(kind):
 		return _materials[kind]
@@ -25,12 +24,8 @@ static func material(kind := "lit") -> StandardMaterial3D:
 	m.roughness = 0.92
 	if kind != "lit":
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if kind == "sky" or kind == "beam":
+	if kind == "sky":
 		m.disable_fog = true
-	if kind == "beam":
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_materials[kind] = m
 	return m
 

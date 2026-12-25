@@ -73,6 +73,7 @@ func _ready() -> void:
 	Net.state_received.connect(_apply)
 	Net.peer_left.connect(func(id: int) -> void:
 		if id == peer:
+			remove_from_group("players")
 			queue_free())
 	visible = false
 

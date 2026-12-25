@@ -1,88 +1,220 @@
 class_name Maze
 extends RefCounted
-## Plan du chalet et recherche de chemin.
+## Plan du chalet (trois niveaux) et recherche de chemin.
 ## #=mur .=sol P=entrée X=sortie S=Père Noël i=objet possible h=armoire b=grelots
+## /=escalier qui monte _=trémie au-dessus d'un escalier g=porte du grenier
+## c=coffre k=coffre-fort l=leviers o=tableau de l'ordre 123=chiffres du code
+##
+## Une case est un Vector2i(x, z). Celles du premier étage commencent à x = 100,
+## celles du grenier à x = 200 : le reste du jeu n'a pas à connaître les étages.
 
 const CELL := 2.6
+const STOREY := 3.2 ## Hauteur d'un niveau, plancher compris.
+const SHIFT := 100
 const PLAN: Array[String] = [
-	"###################",
-	"#i....#....h#....i#",
-	"#.##..#.##..#.##..#",
-	"#.#h..b..#....#...#",
-	"#.####.#.####.#.###",
-	"#......#....#.b...#",
-	"###.####.##.####..#",
-	"#i..#h.S.#....i#..#",
-	"#.#.#.####.###.#.h#",
-	"#.#...#....#h..b..#",
-	"#.###.#.##.###.##.#",
-	"#...b...#i...#...i#",
-	"#.##.##.####.#.##.#",
-	"#h...#..P........X#",
-	"###################",
+	"#########################",
+	"#i....#....h#....i#.....#",
+	"#.##..#.##..#.##..#.###.#",
+	"#.#h..b..#....#...#.#c..#",
+	"#.####.#.####.#.###.#####",
+	"#......#....#.b.........#",
+	"###.####.##.####..#.###.#",
+	"#i..#h.S.#....i#..#.//#.#",
+	"#.#.#.####.###.#.h#.###.#",
+	"#.#...#....#h..b..#.....#",
+	"#.###.#.##.###.##.#.###.#",
+	"#...b...#i...#...i#i.1o.#",
+	"#.##.##.####.#.##.#######",
+	"#h...#..P........X#######",
+	"#########################",
 ]
+const FIRST: Array[String] = [
+	"#########################",
+	"#i....#....h#.....#....i#",
+	"#.###.#.##..#.###.#.##..#",
+	"#.#2..l..#....#k..#..#..#",
+	"#.####.#.####.#.###.##.##",
+	"#......#....#.........h.#",
+	"#.######.##.#####.#####.#",
+	"#.#//.g...#h....#.##__..#",
+	"#.#####.#.##.##.#.#####.#",
+	"#.......#...b......i....#",
+	"#.###.#.###.###.#.###.#.#",
+	"#h.......#....#....#....#",
+	"#.##.#.####.##.#.##.##.##",
+	"#i...#.......#.....h....#",
+	"#########################",
+]
+const ATTIC: Array[String] = [
+	"#########################",
+	"#########################",
+	"#########################",
+	"#.....#....i#############",
+	"#.###.#.###.#############",
+	"#i..#...#..h#############",
+	"#.#####.#.###############",
+	"#..__##...3.#############",
+	"#.#####.###.#############",
+	"#...b....h..#############",
+	"#.###.###.#.#############",
+	"#i..#.....#i#############",
+	"#########################",
+	"#########################",
+	"#########################",
+]
+const PLANS: Array[Array] = [PLAN, FIRST, ATTIC]
+## Escaliers : première marche, sens de la montée. Deux cases de long.
+const STAIRS: Array[Array] = [[Vector2i(20, 7), Vector2i.RIGHT], [Vector2i(104, 7), Vector2i.LEFT]]
 
-var grid := AStarGrid2D.new()
+var graph := AStar3D.new()
 var floors: Array[Vector2i] = []
 
 
 func _init() -> void:
-	grid.region = Rect2i(0, 0, PLAN[0].length(), PLAN.size())
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
-	grid.update()
-	for z in PLAN.size():
-		for x in PLAN[z].length():
-			var cell := Vector2i(x, z)
-			if PLAN[z][x] in "#h":
-				grid.set_point_solid(cell)
-			else:
-				floors.append(cell)
+	for f in PLANS.size():
+		for z in PLANS[f].size():
+			for x in PLANS[f][z].length():
+				var cell := Vector2i(f * SHIFT + x, z)
+				if symbol(cell) not in "#h_":
+					floors.append(cell)
+					graph.add_point(_id(cell), world(cell))
+	for cell in floors:
+		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+			if graph.has_point(_id(cell + step)):
+				graph.connect_points(_id(cell), _id(cell + step))
+	for stair in STAIRS:
+		graph.connect_points(_id(stair[0] + stair[1]), _id(top_of(stair)))
+
+
+static func _id(cell: Vector2i) -> int:
+	return cell.x * 64 + cell.y
+
+
+## Case du niveau supérieur où l'on arrive.
+static func top_of(stair: Array) -> Vector2i:
+	return stair[0] + stair[1] * 2 + Vector2i(SHIFT, 0)
+
+
+static func storey(cell: Vector2i) -> int:
+	return floori(float(cell.x) / SHIFT)
+
+
+static func symbol(cell: Vector2i) -> String:
+	var f := storey(cell)
+	var x := posmod(cell.x, SHIFT)
+	if f < 0 or f >= PLANS.size() or cell.y < 0 or cell.y >= PLANS[f].size() or x >= PLANS[f][cell.y].length():
+		return "#"
+	return PLANS[f][cell.y][x]
 
 
 static func world(cell: Vector2i) -> Vector3:
-	return Vector3(cell.x * CELL, 0, cell.y * CELL)
+	var f := storey(cell)
+	var at := Vector3(posmod(cell.x, SHIFT) * CELL, f * STOREY, cell.y * CELL)
+	if symbol(cell) == "/":
+		at.y = ground(at + Vector3.UP * 0.5)
+	return at
+
+
+## Niveau d'un point, d'après la hauteur des pieds.
+static func storey_at(y: float) -> int:
+	return clampi(floori((y + 0.4) / STOREY), 0, PLANS.size() - 1)
+
+
+## Escalier où se trouve ce point, [] sinon ; avancée de 0 (bas) à 1 (haut).
+static func _stair(point: Vector3) -> Array:
+	for stair in STAIRS:
+		var f := storey(stair[0])
+		if point.y < f * STOREY - 0.6 or point.y > (f + 1) * STOREY + 0.9:
+			continue
+		var dir := Vector3(stair[1].x, 0, stair[1].y)
+		var from := Vector3(posmod(stair[0].x, SHIFT) * CELL, 0, stair[0].y * CELL)
+		var away := Vector3(point.x, 0, point.z) - from
+		var along := (away.dot(dir) + CELL / 2) / (CELL * 2)
+		if along >= 0.0 and along <= 1.0 and absf(away.cross(dir).y) <= CELL / 2:
+			return [stair, along]
+	return []
+
+
+## Hauteur du sol sous un point : marches comprises.
+static func ground(point: Vector3) -> float:
+	var on := _stair(point)
+	if on.is_empty():
+		return storey_at(point.y) * STOREY
+	return (storey(on[0][0]) + on[1]) * STOREY
 
 
 static func cell_of(point: Vector3) -> Vector2i:
-	return Vector2i(roundi(point.x / CELL), roundi(point.z / CELL))
+	var on := _stair(point)
+	if not on.is_empty():
+		return on[0][0] + (on[0][1] if on[1] > 0.5 else Vector2i.ZERO)
+	return Vector2i(roundi(point.x / CELL) + storey_at(point.y) * SHIFT, roundi(point.z / CELL))
 
 
-static func find(symbol: String) -> Array[Vector2i]:
+## Toutes les cases portant ce symbole, du rez-de-chaussée au grenier.
+static func find(wanted: String) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	for z in PLAN.size():
-		for x in PLAN[z].length():
-			if PLAN[z][x] == symbol:
-				cells.append(Vector2i(x, z))
+	for f in PLANS.size():
+		for z in PLANS[f].size():
+			for x in PLANS[f][z].length():
+				if PLANS[f][z][x] == wanted:
+					cells.append(Vector2i(f * SHIFT + x, z))
 	return cells
+
+
+func walkable(cell: Vector2i) -> bool:
+	return graph.has_point(_id(cell)) and not graph.is_point_disabled(_id(cell))
+
+
+## Une porte fermée coupe le chemin, y compris pour le Père Noël.
+func block(cell: Vector2i, closed: bool) -> void:
+	graph.set_point_disabled(_id(cell), closed)
 
 
 func path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var result := PackedVector3Array()
 	var start := cell_of(from)
 	var end := cell_of(to)
-	if not grid.is_in_boundsv(start) or not grid.is_in_boundsv(end) or grid.is_point_solid(start):
+	if not walkable(start):
 		return result
-	var cells := grid.get_id_path(start, end, true)
-	for i in cells.size():
+	if not walkable(end):
+		end = beside(end) # Une armoire : la case devant ses portes.
+	var goal := _id(end) if walkable(end) else graph.get_closest_point(to)
+	var points := graph.get_point_path(_id(start), goal, true)
+	for i in points.size():
 		# La case de départ est sautée pour éviter un demi-tour à chaque recalcul.
-		if i > 0 or cells.size() == 1:
-			result.append(world(cells[i]))
+		if i > 0 or points.size() == 1:
+			result.append(points[i])
 	return result
 
 
-func random_floor() -> Vector3:
-	return world(floors.pick_random())
+## Un chemin complet existe-t-il, portes fermées comprises ?
+func linked(from: Vector3, to: Vector3) -> bool:
+	return walkable(cell_of(from)) and walkable(cell_of(to)) and not graph.get_id_path(_id(cell_of(from)), _id(cell_of(to))).is_empty()
+
+
+## level_wanted : reste sur ce niveau ; -1 pour tout le chalet.
+func random_floor(level_wanted := -1) -> Vector3:
+	var cells := floors.filter(func(c: Vector2i) -> bool: return walkable(c) and (level_wanted < 0 or storey(c) == level_wanted))
+	return world(cells.pick_random())
 
 
 func random_near(point: Vector3, cells: int) -> Vector3:
 	var center := cell_of(point)
-	var near := floors.filter(func(c: Vector2i) -> bool: return absi(c.x - center.x) + absi(c.y - center.y) <= cells)
+	var near := floors.filter(func(c: Vector2i) -> bool: return walkable(c) and absi(c.x - center.x) + absi(c.y - center.y) <= cells)
 	return world(near.pick_random()) if not near.is_empty() else random_floor()
 
 
 ## Case praticable devant une armoire.
 func beside(cell: Vector2i) -> Vector2i:
 	for step: Vector2i in [Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP]:
-		if not grid.is_point_solid(cell + step):
+		if graph.has_point(_id(cell + step)):
 			return cell + step
 	return cell
+
+
+## Côté d'un mur contre lequel poser un meuble.
+static func wall_side(cell: Vector2i) -> Vector2i:
+	for step: Vector2i in [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]:
+		if symbol(cell + step) == "#":
+			return step
+	return Vector2i.ZERO

@@ -16,7 +16,7 @@ signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
-const VERSION := "hors-piste-0.5"
+const VERSION := "hors-piste-0.6"
 const JOIN_TIMEOUT := 10.0
 const CHAT_LENGTH := 160
 const SYSTEM := Color("ffc25c")

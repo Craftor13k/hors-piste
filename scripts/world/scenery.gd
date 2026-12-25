@@ -76,30 +76,8 @@ static func night_sky(parent: Node3D, direction: Vector3) -> void:
 static func clouds(parent: Node3D, center: Vector3, sun_dir: Vector3, count := 12, beams := true, tint := Color("fffdf6"), haze := Color("c4def5")) -> BlockCloud:
 	var sky := BlockCloud.create(parent, center, sun_dir, count, tint, haze)
 	if beams:
-		for i in range(0, sky.get_child_count(), 2):
-			_beams(sky.get_child(i), 7.0, sun_dir, i)
+		sky.shafts = SunShafts.create(sky, center, sun_dir.normalized())
 	return sky
-
-
-static func _beams(parent: Node3D, size: float, sun_dir: Vector3, variant: int) -> void:
-	var lp := LowPoly.new()
-	lp.tone = 0.0
-	var fall := -sun_dir.normalized() * 170.0
-	for k in 4:
-		var x := (k - 1.5) * size * 0.75 + (LowPoly.rand(variant, k) - 0.5) * 6.0
-		var width := size * (0.12 + 0.14 * LowPoly.rand(k, variant))
-		var top := Color(1.0, 0.9, 0.66, 0.12)
-		var low := Color(1.0, 0.9, 0.66, 0.0)
-		for axis: Vector3 in [Vector3.RIGHT, Vector3(0.5, 0, 0.86)]:
-			var a := Vector3(x, 0, 0) - axis * width * 0.5
-			var b := Vector3(x, 0, 0) + axis * width * 0.5
-			var c := b + fall + axis * width
-			var d := a + fall - axis * width
-			for v: Array in [[a, top], [b, top], [c, low], [a, top], [c, low], [d, low]]:
-				lp.verts.append(v[0])
-				lp.norms.append(Vector3.UP)
-				lp.colors.append(v[1])
-	lp.node(parent, Vector3.ZERO, "beam")
 
 
 ## Chaîne de montagnes autour de la zone de jeu.
@@ -117,7 +95,7 @@ static func mountains(parent: Node3D, center: Vector3, radius: float, count := 1
 # --- Bâtiments --------------------------------------------------------------
 
 ## Chalet en rondins, façade vers +Z. Renvoie la position de la cheminée.
-static func cabin(parent: Node3D, at: Vector3, size: Vector3, wall: Color, lit: bool, yaw := 0.0) -> void:
+static func cabin(parent: Node3D, at: Vector3, size: Vector3, wall: Color, lit: bool, yaw := 0.0, storeys := 1) -> void:
 	var lp := LowPoly.new().at(at, yaw)
 	var glow := LowPoly.new().at(at, yaw)
 	var rows := int(size.y / 0.42)
@@ -131,7 +109,7 @@ static func cabin(parent: Node3D, at: Vector3, size: Vector3, wall: Color, lit: 
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
 			lp.box(Vector3(0.34, size.y, 0.34), Vector3(sx * size.x / 2, size.y / 2, sz * size.z / 2), DARK.lightened(0.08))
-	var rise := size.y * 0.75
+	var rise := size.y * 0.75 / sqrt(storeys)
 	lp.roof(size.x + 2.4, rise, size.z + 2.0, Vector3(0, size.y + rise / 2, 0), Color("5c3b2c"))
 	lp.roof(size.x + 2.7, rise, size.z + 1.7, Vector3(0, size.y + rise / 2 + 0.38, 0), SNOW)
 	for i in 12:
@@ -148,6 +126,15 @@ static func cabin(parent: Node3D, at: Vector3, size: Vector3, wall: Color, lit: 
 	lp.ball(0.07, Vector3(0.52, 1.15, size.z / 2 + 0.24), Color("d8b45a"))
 	lp.box(Vector3(2.6, 0.2, 1.1), Vector3(0, 0.1, size.z / 2 + 0.6), STONE)
 	var pane := Color("ffc65c") if lit else Color("55758f")
+	# Étages : un balcon, trois fenêtres, et une lucarne au grenier.
+	for f in range(1, storeys):
+		var y := f * 3.7 + 2.1
+		lp.box(Vector3(size.x + 0.5, 0.22, size.z + 0.5), Vector3(0, y - 1.55, 0), DARK)
+		for x: float in [-0.32, 0.0, 0.32]:
+			glow.box(Vector3(1.2, 1.2, 0.06), Vector3(x * size.x, y, size.z / 2 + 0.12), pane)
+			lp.box(Vector3(0.07, 1.2, 0.12), Vector3(x * size.x, y, size.z / 2 + 0.12), DARK)
+			lp.box(Vector3(1.4, 0.1, 0.2), Vector3(x * size.x, y - 0.65, size.z / 2 + 0.12), SNOW)
+		glow.ball(0.55, Vector3(0, size.y + rise * 0.36, size.z / 2 + 0.95), pane, Vector3(1, 1, 0.12))
 	for side: float in [-1.0, 1.0]:
 		var x := side * size.x * 0.32
 		var z := size.z / 2 + 0.08

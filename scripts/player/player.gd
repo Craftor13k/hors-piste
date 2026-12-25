@@ -18,6 +18,9 @@ const MAX_SKI_SPEED := 17.0
 const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
 const PUNCH_REACH := 2.1
 const PUNCH_EVERY := 0.55
+const DAMAGE := 10.0 ## Vie retirée par un coup.
+const REVIVE_TIME := 3.0
+const TAP := 0.35 ## Plus court, « Agir » traîne le corps au lieu de le réanimer.
 const STATE_EVERY := 3 ## Envoi réseau toutes les 3 images physiques (20 Hz).
 
 var mode := Mode.WALK
@@ -25,6 +28,8 @@ var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les 
 var outer := Camera3D.new() ## Vue à la troisième personne.
 var figure: Figure
 var dragging: Corpse
+var reviving: Corpse
+var _help := 0.0
 var speed_factor := 1.0
 var winded: bool:
 	get:
@@ -142,6 +147,7 @@ func set_mode(value: Mode) -> void:
 		_dress(value == Mode.SKI)
 	if value != Mode.WALK:
 		dragging = null
+	reviving = null
 	if value != Mode.DEAD:
 		_watched = null
 	if value not in [Mode.WALK, Mode.SKI]:
@@ -171,10 +177,32 @@ func knock(impulse: Vector3) -> bool:
 	return true
 
 
-## Mort : la caméra reste sur le corps jusqu'à la réapparition.
+## À terre : on voit son propre corps, de l'extérieur, jusqu'à être réanimé.
 func die(corpse: Corpse) -> void:
+	Game.health = 0.0
 	set_mode(Mode.DEAD)
+	_pitch = 0.0
+	camera.rotation = Vector3.ZERO
 	_watched = corpse
+
+
+func rise(at: Vector3, skis := false) -> void:
+	set_mode(Mode.SKI if skis else Mode.WALK)
+	global_position = at + Vector3.UP * 0.05
+	Game.health = Game.MAX_HEALTH / 2.0
+	_grace = 2.0
+
+
+## Un coup reçu : il fait mal et repousse, mais ne renverse qu'à 0 % de vie.
+func hurt(impulse: Vector3) -> void:
+	if mode not in [Mode.WALK, Mode.SKI, Mode.DOWN] or _grace > 0.0 or Net.is_creative(Net.me()):
+		return
+	Game.hurt(DAMAGE)
+	shake(0.8)
+	if Game.health <= 0.0:
+		Net.share("fell", [impulse], true)
+	elif mode != Mode.DOWN:
+		velocity += Vector3(impulse.x, 0, impulse.z)
 
 
 func punch() -> void:
@@ -246,7 +274,10 @@ func interact() -> void:
 	elif mode == Mode.HIDDEN and hide_spot:
 		hide_spot.use()
 	elif mode in [Mode.WALK, Mode.SKI] and target and is_instance_valid(target):
-		if target.get_parent() is Corpse:
+		if target.get_parent() is Corpse and (target.get_parent() as Corpse).waiting():
+			reviving = target.get_parent()
+			_help = 0.0
+		elif target.get_parent() is Corpse:
 			dragging = target.get_parent() if mode == Mode.WALK else null
 		else:
 			target.use()
@@ -279,6 +310,10 @@ func _physics_process(dt: float) -> void:
 			if figure.body():
 				global_position = _floor(figure.body().global_position)
 	_drag()
+	_shove()
+	_revive(dt)
+	if mode != Mode.DEAD:
+		Game.rest(dt)
 	_shake = move_toward(_shake, 0.0, 1.6 * dt)
 	camera.h_offset = sin(Time.get_ticks_msec() * 0.05) * _shake * 0.12
 	camera.v_offset = cos(Time.get_ticks_msec() * 0.063) * _shake * 0.12
@@ -304,6 +339,34 @@ func _drag() -> void:
 	dragging.pull(goal)
 	if _tick % 6 == 0:
 		Net.share("drag", [dragging.id, goal])
+
+
+## Marcher sur un corps le pousse.
+func _shove() -> void:
+	var push := Vector3(velocity.x, 0, velocity.z)
+	if mode not in [Mode.WALK, Mode.SKI] or flying or push.length() < 0.6:
+		return
+	for node in get_tree().get_nodes_in_group("corpses"):
+		var corpse := node as Corpse
+		if corpse != dragging and corpse != reviving and corpse.shove(global_position, push) and _tick % 6 == 0:
+			Net.share("drag", [corpse.id, corpse.torso().global_position + push * 0.1])
+
+
+## Garder « Agir » enfoncé réanime ; une pression courte traîne le corps.
+func _revive(dt: float) -> void:
+	if reviving == null:
+		return
+	if not is_instance_valid(reviving) or not reviving.waiting() or reviving.torso().global_position.distance_to(global_position) > 3.2:
+		reviving = null
+	elif not Game.held("interact"):
+		if _help < TAP and mode == Mode.WALK:
+			dragging = reviving
+		reviving = null
+	else:
+		_help += dt
+		if _help >= REVIVE_TIME:
+			Net.share("revive", [reviving.peer], true)
+			reviving = null
 
 
 func third_person() -> bool:
@@ -503,6 +566,8 @@ func _find_target() -> void:
 				best = it
 	target = best
 	var text := "Lâcher le corps" if dragging else (best.prompt if best else "")
+	if reviving:
+		text = "Réanimation…  %d %%" % (int(_help / REVIVE_TIME * 20.0) * 5)
 	if text != _shown:
 		_shown = text
 		Game.prompt_changed.emit(text)

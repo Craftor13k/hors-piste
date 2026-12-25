@@ -23,6 +23,8 @@ func _ready() -> void:
 	streams["slam"] = _synth(1.3, _slam)
 	streams["step"] = _synth(0.12, func(t: float) -> float: return randf_range(-1, 1) * exp(-45.0 * t) * 0.35)
 	streams["thump"] = _synth(0.4, func(t: float) -> float: return sin(TAU * (120.0 - 130.0 * t) * t) * exp(-11.0 * t) * 0.8 + randf_range(-1, 1) * exp(-20.0 * t) * 0.4)
+	streams["heart"] = _synth(0.5, _heart)
+	streams["boom"] = _synth(1.4, func(t: float) -> float: return randf_range(-1, 1) * exp(-5.0 * t) * 0.7 + sin(TAU * (70.0 - 25.0 * t) * t) * exp(-3.5 * t) * 0.9)
 	streams["bell"] = _synth(0.6, func(t: float) -> float: return (sin(TAU * 2150 * t) + 0.6 * sin(TAU * 3370 * t)) * exp(-9.0 * t) * 0.25)
 	streams["pickup"] = _synth(0.35, func(t: float) -> float: return sin(TAU * (520.0 if t < 0.12 else 780.0) * t) * exp(-7.0 * t) * 0.4)
 	streams["caught"] = _synth(1.2, func(t: float) -> float: return (fposmod(t * (190.0 - 90.0 * t), 1.0) - 0.5 + randf_range(-0.3, 0.3)) * exp(-2.0 * t) * 0.8)
@@ -72,6 +74,16 @@ func _chase(t: float) -> float:
 	var low := sin(TAU * 55.0 * beat) * exp(-14.0 * beat) * 0.8
 	var stab := signf(sin(TAU * (220.0 if fmod(t, 1.0) < 0.5 else 233.0) * t)) * 0.06
 	return low + stab
+
+
+## Deux coups sourds : « boum-boum ».
+func _heart(t: float) -> float:
+	var out := 0.0
+	for beat: Array in [[0.0, 1.0], [0.17, 0.7]]:
+		var u: float = t - beat[0]
+		if u > 0.0:
+			out += sin(TAU * (78.0 - 90.0 * u) * u) * exp(-17.0 * u) * beat[1]
+	return out
 
 
 func _engine(t: float) -> float:

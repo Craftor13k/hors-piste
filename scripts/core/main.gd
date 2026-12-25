@@ -24,6 +24,8 @@ var hero: Figure ## Le personnage du menu : cliquer dessus ouvre le vestiaire.
 var _hero_home := Transform3D.IDENTITY
 var _camera: Camera3D
 var _hovered := false
+var _pause_asked := false ## Échap appuyé pendant un fondu.
+var _held_mouse := false ## La souris était capturée à l'image précédente.
 
 
 func _ready() -> void:
@@ -88,7 +90,7 @@ func _nameless() -> bool:
 	return true
 
 
-## Coups et corps déplacés par un joueur (sender), dans toutes les phases.
+## Coups, réanimations et corps déplacés par un joueur (sender), dans toutes les phases.
 func _on_shared(sender: int, what: String, args: Array) -> void:
 	if player == null or level == null:
 		return
@@ -97,16 +99,29 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 		"punch":
 			if from is Avatar:
 				from.punch()
-		"hit":
+		"hit", "bump":
 			if args.size() != 2 or not args[0] is int or not args[1] is Vector3 or not args[1].is_finite():
 				return
 			var victim := level.body_of(args[0])
 			# On ne peut frapper que de près : 6 m tolèrent le retard du réseau.
 			if from == null or victim == null or from.global_position.distance_to(victim.global_position) > 6.0:
 				return
-			_knock(victim, (args[1] as Vector3).limit_length(20.0))
+			if what == "bump":
+				_knock(victim, (args[1] as Vector3).limit_length(20.0))
+				return
+			Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
+			if victim is Player:
+				victim.hurt((args[1] as Vector3).limit_length(8.0))
+		"fell":
+			if args.size() == 1 and args[0] is Vector3 and args[0].is_finite():
+				level.death(sender, (args[0] as Vector3).limit_length(12.0))
+		"revive":
+			if args.size() != 1 or not args[0] is int or from == null or level.downed.has(sender) or not level.downed.has(args[0]):
+				return
+			if from.global_position.distance_to(level.downed[args[0]].torso().global_position) < 6.0:
+				level.revive(args[0])
 		"drag":
-			if args.size() == 2 and args[0] is int and args[1] is Vector3 and level.corpses.has(args[0]):
+			if args.size() == 2 and args[0] is String and args[1] is Vector3 and level.corpses.has(args[0]):
 				var corpse := level.corpses[args[0]]
 				if corpse.torso() and corpse.torso().global_position.distance_to(args[1]) < 8.0:
 					corpse.pull(args[1])
@@ -165,6 +180,8 @@ func _on_play() -> void:
 	if phase != "menu":
 		get_tree().paused = false
 		hud.hide_menu(phase != "descent")
+		if Game.on_web and not Game.touch and level.needs_player:
+			_remind_mouse()
 		return
 	if busy or _nameless():
 		return
@@ -174,8 +191,16 @@ func _on_play() -> void:
 	Net.travel("ski")
 
 
+## Les navigateurs refusent parfois de reprendre la souris juste après Échap.
+func _remind_mouse() -> void:
+	await get_tree().create_timer(0.3).timeout
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not hud.menu_open():
+		Game.say("Clique dans le jeu pour reprendre la souris.")
+
+
 func _on_quit() -> void:
 	get_tree().paused = false
+	_pause_asked = false
 	Net.leave()
 	busy = false
 	_title()
@@ -232,6 +257,7 @@ func _on_leave_lobby() -> void:
 
 func _on_lost(reason: String) -> void:
 	get_tree().paused = false
+	_pause_asked = false
 	busy = false
 	_title()
 	hud.note(reason)
@@ -375,12 +401,16 @@ func go(next: String, _seed := 0) -> void:
 		var again := _pending
 		_pending = []
 		go(again[0], again[1])
+	elif _pause_asked:
+		_pause()
 
 
 func _load(next: String) -> void:
 	_clear()
 	if next == "ski":
 		Game.reset()
+	Game.clear_items()
+	Game.health = Game.MAX_HEALTH
 	phase = next
 	level = PHASES[next].new()
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -412,6 +442,18 @@ func _process(dt: float) -> void:
 		_menu_hero(dt)
 	if level and level.has_method("status"):
 		hud.set_status(level.call("status"))
+	_watch_mouse()
+
+
+## Navigateur : le premier Échap libère la souris sans prévenir le jeu. On met
+## donc en pause dès qu'elle s'échappe, au lieu d'attendre un second appui.
+func _watch_mouse() -> void:
+	var held := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if Game.on_web and not Game.touch and _held_mouse and not held and not Game.ui_open and not hud.menu_open():
+		_pause()
+	elif Game.on_web and _held_mouse and not held and hud.chat.opened:
+		hud.chat.close()
+	_held_mouse = held
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -429,8 +471,9 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Bouton Retour d'Android, ou application mise en arrière-plan.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if phase == "menu" or hud.menu_open():
-			get_tree().quit()
+		if hud.menu_open():
+			if not hud.go_back():
+				get_tree().quit()
 		else:
 			_pause()
 	elif what == NOTIFICATION_APPLICATION_PAUSED and is_inside_tree():
@@ -439,6 +482,8 @@ func _notification(what: int) -> void:
 
 ## À plusieurs, le menu s'ouvre mais la partie continue pour les autres.
 func _pause() -> void:
+	# Pendant un fondu, l'appui n'est pas perdu : la pause s'ouvre à la fin.
+	_pause_asked = busy
 	if phase != "menu" and phase != "" and not busy and not hud.menu_open():
 		get_tree().paused = not Net.online
 		hud.show_menu("PAUSE", "La partie continue pour les autres joueurs." if Net.online else "", "Reprendre", false)

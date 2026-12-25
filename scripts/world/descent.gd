@@ -2,8 +2,18 @@ extends Level
 ## Final : fuite en motoneige jusqu'à la falaise, puis vol en deltaplane.
 ## Vue à la troisième personne, physique simplifiée et déterministe.
 ## À plusieurs, chacun pilote son engin et voit ceux des autres.
+## Une motoneige explose contre un sapin, sous une boule de neige, ou percutée
+## par un autre joueur. Chacun décide pour la sienne et l'annonce aux autres.
 
-enum Stage { SLED, GLIDE, DONE }
+enum Stage { SLED, GLIDE, DONE, WRECK }
+
+const SANTA_SPEED := 35.0 ## Plus rapide que nous en ligne droite…
+const SANTA_SIDE := 5.0 ## … mais très lent sur les côtés : on l'esquive.
+const SANTA_COMMIT := 11.0 ## Plus près, il ne corrige plus : la ligne rouge ne ment pas.
+const SANTA_START := 40.0
+const RAM_SPEED := 3.5 ## Vitesse de rapprochement à partir de laquelle un choc fait exploser.
+const WRECK_TIME := 2.0
+const BALL_FLIGHT := 3.2 ## Secondes avant qu'une boule de neige croise notre route.
 
 const CLIFF := -800.0
 const LANDING := -1500.0
@@ -13,13 +23,26 @@ const HALF_WIDTH := 24.0
 var stage := Stage.SLED
 var pos := Vector3.ZERO
 var speed := 14.0
-var gap := 32.0 ## Avance sur le traîneau du Père Noël, en mètres.
+var gap := SANTA_START ## Avance sur le traîneau du Père Noël ; négative s'il est devant.
+var charging := true ## Faux quand il freine pour repasser derrière.
+var balls: Array[Dictionary] = [] ## {node, vel, radius}
+var blasts := 0 ## Nombre d'explosions de notre motoneige.
+var _santa_at := Vector2.ZERO ## x et z.
+var _warned := false
+var _safe := 0.0 ## Répit après un départ.
+var _wreck := 0.0
+var _restart := false ## Rattrapé : la descente reprend du début.
+var _ball_in := 4.0
+var _ram_wait := 0.0
+var _drift := 0.0 ## Vitesse latérale, pour les chocs.
+var _flying: Array[Dictionary] = [] ## Pilotes projetés : {node, vel, left}
+var _lane: Array[MeshInstance3D] = [] ## Balises rouges devant le traîneau.
 var trees: Array[Vector3] = []
 var pillars: Array[Vector3] = []
 var drafts: Array[Vector3] = []
 var others: Dictionary[int, Node3D] = {}
-var _stun := 0.0
 var _bank := 0.0
+var _ball_mesh: ArrayMesh
 var _tick := 0
 var _rig: Node3D
 var _spray: CPUParticles3D
@@ -47,8 +70,8 @@ func _init() -> void:
 
 
 func status() -> String:
-	if stage == Stage.SLED:
-		return "Père Noël : %d m\nFalaise : %d m" % [int(gap), int(maxf(0.0, pos.z - CLIFF))]
+	if stage in [Stage.SLED, Stage.WRECK]:
+		return "Père Noël : %d m%s\nFalaise : %d m" % [int(absf(gap)), " devant" if gap < -3.0 else "", int(maxf(0.0, pos.z - CLIFF))]
 	if stage == Stage.GLIDE:
 		return "Altitude : %d m\nVallée : %d m" % [int(pos.y - height(pos.x, pos.z)), int(maxf(0.0, pos.z - LANDING))]
 	return ""
@@ -87,6 +110,13 @@ func _ready() -> void:
 			other.visible = false
 			others[id] = other
 	Net.state_received.connect(_on_state)
+	Net.shared.connect(_on_shared)
+	var mark := LowPoly.new()
+	mark.box(Vector3(1.5, 0.08, 0.5), Vector3.ZERO, Color("ff3b2a"))
+	for i in 9:
+		var light := mark.node(self, Vector3.ZERO, "glow")
+		light.visible = false
+		_lane.append(light)
 
 
 func begin() -> void:
@@ -273,19 +303,28 @@ func _start_sled() -> void:
 	var x := Vector3([0.0, 3.0, -3.0, 6.0][Net.slot(Net.me())], 0, 0).x
 	pos = Vector3(x, snow(x, 0), 0)
 	speed = 14.0
-	gap = 32.0
-	_stun = 0.0
+	_place_santa(SANTA_START)
+	_safe = 2.0
+	_ball_in = 3.0
+	_rig.visible = true
 	_show_vehicle(_rig, false)
 	_camera.position = pos + Vector3(0, 3.6, 8.0)
 	_engine.stream = Sfx.streams["engine"]
 	_engine.play()
 	Game.objective("Fuir en motoneige jusqu'à la falaise")
-	Game.say("Avant : accélérer.  Gauche/droite : éviter les sapins !")
+	Game.say("Gauche/droite : évite les sapins et les boules de neige. Écarte-toi quand le Père Noël charge !")
 
 
 func _start_glide() -> void:
 	stage = Stage.GLIDE
+	_santa.visible = true
 	_summits.visible = false
+	_rig.visible = true
+	for light in _lane:
+		light.visible = false
+	for ball in balls:
+		ball.node.queue_free()
+	balls.clear()
 	pos = Vector3(clampf(pos.x, -20, 20), height(0, CLIFF) + 6.0, CLIFF - 2.0)
 	speed = 20.0
 	_spray.emitting = false
@@ -297,15 +336,32 @@ func _start_glide() -> void:
 
 
 func _on_state(peer: int, state: Array) -> void:
-	if not others.has(peer) or state.size() != 3:
+	if not others.has(peer) or state.size() != 4:
 		return
 	var rig := others[peer]
 	rig.set_meta("goal", state[0])
+	rig.set_meta("vel", state[3])
+	rig.set_meta("sled", state[2] == Stage.SLED)
 	rig.rotation = state[1]
 	if not rig.visible or rig.position.distance_to(state[0]) > 25.0:
 		rig.position = state[0]
-	rig.visible = true
+	rig.visible = state[2] != Stage.WRECK
 	_show_vehicle(rig, state[2] != Stage.SLED)
+
+
+## Messages des autres joueurs, vérifiés : chocs, explosions, boules de neige.
+func _on_shared(sender: int, what: String, args: Array) -> void:
+	match what:
+		"ram":
+			if args.size() == 1 and args[0] == Net.me() and stage == Stage.SLED and _safe <= 0.0 and others.has(sender) and others[sender].position.distance_to(pos) < 9.0:
+				explode("%s t'a percuté !" % Net.title(sender))
+		"boom":
+			if args.size() == 1 and args[0] is Vector3 and args[0].is_finite() and others.has(sender):
+				others[sender].visible = false
+				_blast(args[0], Net.look(sender))
+		"ball":
+			if args.size() == 3 and args[0] is Vector3 and args[0].is_finite() and args[1] is Vector3 and args[1].is_finite() and args[2] is float and balls.size() < 24:
+				_add_ball(args[0], (args[1] as Vector3).limit_length(30.0), clampf(args[2], 0.5, 2.0))
 
 
 func on_peer_left(peer: int) -> void:
@@ -317,16 +373,21 @@ func on_peer_left(peer: int) -> void:
 func _physics_process(dt: float) -> void:
 	for rig: Node3D in others.values():
 		if rig.has_meta("goal"):
+			# Il avance pendant le trajet du message : on prolonge sa course.
+			rig.set_meta("goal", rig.get_meta("goal") + rig.get_meta("vel") * dt)
 			rig.position = rig.position.lerp(rig.get_meta("goal"), minf(1.0, 12.0 * dt))
 	_tick += 1
 	if _tick % 3 == 0:
-		Net.send_state([_rig.position, _rig.rotation, stage])
+		Net.send_state([_rig.position, _rig.rotation, stage, Vector3(_drift, 0, -speed) if stage == Stage.SLED else Vector3.ZERO])
 	var input := Game.move_vector()
 	match stage:
 		Stage.SLED:
 			_sled_step(dt, input)
 		Stage.GLIDE:
 			_glide_step(dt, input)
+		Stage.WRECK:
+			_wreck_step(dt)
+	_tumble(dt)
 	if stage == Stage.DONE or not is_inside_tree():
 		return
 	_bank = lerpf(_bank, -input.x * (0.25 if stage == Stage.SLED else 0.6), 5.0 * dt)
@@ -344,31 +405,227 @@ func _pitch(input: Vector2) -> float:
 
 
 func _sled_step(dt: float, input: Vector2) -> void:
-	_stun -= dt
+	_safe -= dt
+	_ram_wait -= dt
+	var before := pos.x
 	var top := 28.0 if input.y < -0.1 else (12.0 if input.y > 0.1 else 21.0)
 	speed = move_toward(speed, top, 11.0 * dt)
 	pos.x = clampf(pos.x + input.x * 15.0 * dt, -HALF_WIDTH, HALF_WIDTH)
 	pos.z -= speed * dt
 	pos.y = snow(pos.x, pos.z)
+	_drift = lerpf(_drift, (pos.x - before) / dt, minf(1.0, 20.0 * dt))
+	# Elle clignote tant qu'elle ne risque rien.
+	_rig.visible = _safe <= 0.0 or fmod(_safe, 0.2) > 0.07
 	_engine.pitch_scale = 0.7 + speed / 30.0
 	_spray.emitting = true
 	_spray.initial_velocity_max = 2.0 + speed * 0.22
 	_tracks.follow("me", pos)
-	if _stun <= 0.0 and hits(trees, 1.35):
-		_stun = 1.0
-		speed = 5.0
-		Fx.burst(self, pos)
-		Sfx.play("slam", -4.0, 1.3)
-	gap = minf(gap + (speed - 24.0) * dt, 45.0)
-	var behind := pos.z + gap
-	var sx := pos.x * 0.8
-	_santa.position = Vector3(sx, height(sx, behind), behind)
-	if gap < 2.5:
-		Sfx.play("caught")
-		Game.say("Rattrapé ! On recommence la descente.")
+	_chase(dt)
+	_roll(dt)
+	if _safe <= 0.0 and stage == Stage.SLED:
+		if hits(trees, 1.35):
+			explode("En plein dans le sapin !")
+		elif absf(gap) < 2.6 and absf(_santa_at.x - pos.x) < 1.9:
+			Sfx.play("caught")
+			_restart = true
+			explode("Rattrapé ! On recommence la descente.")
+	if stage == Stage.SLED:
+		_ram(dt)
+		if pos.z <= CLIFF:
+			_start_glide()
+
+
+func _place_santa(behind: float) -> void:
+	charging = true
+	_warned = false
+	gap = behind
+	_santa_at = Vector2(clampf(-pos.x, -12, 12), pos.z + behind)
+
+
+## Il fonce tout droit, plus vite que nous, mais tourne à peine. Esquivé, il nous
+## dépasse, se range sur le côté, freine, et revient à la charge.
+func _chase(dt: float) -> void:
+	gap = _santa_at.y - pos.z
+	if charging:
+		if gap > SANTA_COMMIT:
+			_santa_at.x = move_toward(_santa_at.x, pos.x, SANTA_SIDE * dt)
+		_santa_at.y -= SANTA_SPEED * dt
+		if gap < 24.0 and not _warned:
+			_warned = true
+			Sfx.play("bell", 4.0)
+			Game.say("Il charge ! Sors de la ligne rouge !")
+		if gap < -16.0:
+			charging = false
+	else:
+		_santa_at.x = move_toward(_santa_at.x, (HALF_WIDTH - 3.0) * (-1.0 if pos.x > 0.0 else 1.0), 9.0 * dt)
+		_santa_at.y -= 9.0 * dt
+		if gap > SANTA_START - 4.0:
+			_place_santa(SANTA_START)
+	gap = _santa_at.y - pos.z
+	_santa.position = Vector3(_santa_at.x, height(_santa_at.x, _santa_at.y), _santa_at.y)
+	# Il ne doit pas boucher la vue en traversant la caméra.
+	_santa.visible = _santa.position.distance_to(_camera.position - Vector3.UP * 2.5) > 3.6
+	# On ne voit pas derrière soi : des balises rouges montrent sa trajectoire.
+	for i in _lane.size():
+		var z := pos.z + 3.0 - i * 3.2
+		_lane[i].visible = charging and gap > -1.0 and gap < 26.0 and z < _santa_at.y and (_tick / 6 + i) % 3 != 0
+		_lane[i].position = Vector3(_santa_at.x, snow(_santa_at.x, z) + 0.12, z)
+
+
+## Deux motoneiges qui se touchent se repoussent ; un vrai choc détruit celle qui
+## le subit. La plus rapide vers l'autre est celle qui frappe : les deux joueurs
+## arrivent au même résultat.
+func _ram(dt: float) -> void:
+	for peer: int in others:
+		var rig := others[peer]
+		if not rig.visible or not rig.get_meta("sled", false):
+			continue
+		var away := Vector2(rig.position.x - pos.x, rig.position.z - pos.z)
+		if absf(away.x) > 1.5 or absf(away.y) > 2.7:
+			continue
+		var dir := Vector2(away.x, away.y * 0.55).normalized()
+		var theirs: Vector3 = rig.get_meta("vel")
+		var push := Vector2(_drift, -speed).dot(dir)
+		var closing := push - Vector2(theirs.x, theirs.z).dot(dir)
+		if closing > RAM_SPEED and push > -Vector2(theirs.x, theirs.z).dot(dir) and _ram_wait <= 0.0:
+			_ram_wait = 0.8
+			speed *= 0.75
+			Net.share("ram", [peer])
+			Game.say("Tu as percuté %s !" % Net.title(peer))
+		pos.x = clampf(pos.x - (signf(away.x) if away.x != 0.0 else 1.0) * 6.0 * dt, -HALF_WIDTH, HALF_WIDTH)
+
+
+## Notre motoneige explose ; on repart un peu plus haut, le Père Noël plus près.
+func explode(why: String) -> void:
+	if stage != Stage.SLED:
+		return
+	stage = Stage.WRECK
+	blasts += 1
+	_wreck = WRECK_TIME
+	_rig.visible = false
+	_spray.emitting = false
+	_engine.stop()
+	Game.say(why)
+	Net.share("boom", [pos])
+	_blast(pos, Game.look)
+
+
+## L'explosion, la même pour tous, et le pilote projeté en l'air.
+func _blast(at: Vector3, look: Array[int]) -> void:
+	Fx.explosion(self, at)
+	Sfx.play("boom", -2.0 if at.distance_to(pos) < 5.0 else -10.0, randf_range(0.9, 1.1))
+	var rider := Figure.dressed(look)
+	add_child(rider)
+	rider.position = at + Vector3.UP * 0.5
+	_flying.append({"node": rider, "vel": Vector3(randf_range(-4, 4), 11.0, -9.0), "left": 2.6})
+
+
+func _tumble(dt: float) -> void:
+	for flight: Dictionary in _flying.duplicate():
+		var node: Node3D = flight.node
+		flight.left -= dt
+		var ground := snow(node.position.x, node.position.z)
+		if node.position.y > ground + 0.2 or flight.vel.y > 0.0:
+			flight.vel += Vector3.DOWN * 18.0 * dt
+			node.position += flight.vel * dt
+			node.rotate_object_local(Vector3.RIGHT, -7.0 * dt)
+		else:
+			node.position.y = ground + 0.2
+			node.rotation = Vector3(-PI / 2, node.rotation.y, 0)
+		if flight.left <= 0.0:
+			node.queue_free()
+			_flying.erase(flight)
+
+
+func _wreck_step(dt: float) -> void:
+	_wreck -= dt
+	speed = 0.0
+	_drift = 0.0
+	_roll(dt)
+	if _wreck > 0.0:
+		return
+	if _restart:
+		_restart = false
 		_start_sled()
-	elif pos.z <= CLIFF:
-		_start_glide()
+		return
+	stage = Stage.SLED
+	pos.z = minf(pos.z + 14.0, 0.0)
+	pos.x = _clear_lane()
+	pos.y = snow(pos.x, pos.z)
+	speed = 14.0
+	_safe = 2.4
+	_ball_in = 2.0
+	_place_santa(SANTA_START - 6.0)
+	_engine.play()
+
+
+## L'endroit de la piste où l'on a le plus de champ libre devant soi.
+func _clear_lane() -> float:
+	var best := 0.0
+	var room := -1.0
+	for i in 15:
+		var x := (i - 7) * 2.8
+		var free := 60.0
+		for tree in trees:
+			var ahead := pos.z - tree.z
+			if ahead > -3.0 and absf(tree.x - x) < 2.6:
+				free = minf(free, ahead)
+		if free - absf(x) * 0.2 > room:
+			room = free - absf(x) * 0.2
+			best = x
+	return best
+
+
+## Les boules de neige dévalent les pentes de chaque côté et coupent la piste.
+func _roll(dt: float) -> void:
+	_ball_in -= dt
+	if _ball_in <= 0.0 and stage == Stage.SLED:
+		# Chaque joueur en lâche, et tous voient les mêmes.
+		_ball_in = randf_range(1.8, 3.0) * Net.peers().size()
+		var side := -1.0 if randf() < 0.5 else 1.0
+		var z := pos.z - (speed - 7.0) * BALL_FLIGHT
+		if z - 7.0 * BALL_FLIGHT > CLIFF + 20.0:
+			var from := Vector3(side * (HALF_WIDTH + 22.0), 0, z)
+			var goal := clampf(pos.x + randf_range(-6, 6), -HALF_WIDTH, HALF_WIDTH)
+			var vel := Vector3((goal - from.x) / BALL_FLIGHT, 0, -7.0)
+			var radius := randf_range(0.9, 1.7)
+			_add_ball(from, vel, radius)
+			Net.share("ball", [from, vel, radius])
+	for ball: Dictionary in balls.duplicate():
+		var node: Node3D = ball.node
+		var radius: float = ball.radius
+		node.position += ball.vel * dt
+		node.position.y = snow(node.position.x, node.position.z) + radius * 0.85
+		node.rotate(Vector3.UP.cross(ball.vel).normalized(), ball.vel.length() / radius * dt)
+		var at := Vector2(node.position.x, node.position.z)
+		if stage == Stage.SLED and _safe <= 0.0 and at.distance_to(Vector2(pos.x, pos.z)) < radius + 0.7:
+			explode("Écrasé par une boule de neige !")
+			_pop(ball)
+		elif trees.any(func(tree: Vector3) -> bool: return at.distance_to(Vector2(tree.x, tree.z)) < radius * 0.7 + 0.3):
+			_pop(ball)
+		elif absf(at.x) > 58.0 or at.y < CLIFF + 6.0 or at.y > pos.z + 60.0:
+			node.queue_free()
+			balls.erase(ball)
+
+
+func _add_ball(from: Vector3, vel: Vector3, radius: float) -> void:
+	if _ball_mesh == null:
+		var lp := LowPoly.new()
+		lp.tone = 0.1
+		lp.rock(1.0, Vector3.ZERO, Color("e9f2fc"), 3)
+		_ball_mesh = lp.commit()
+	var node := MeshInstance3D.new()
+	node.mesh = _ball_mesh
+	node.scale = Vector3.ONE * radius
+	add_child(node)
+	node.position = Vector3(from.x, snow(from.x, from.z) + radius, from.z)
+	balls.append({"node": node, "vel": vel, "radius": radius})
+
+
+func _pop(ball: Dictionary) -> void:
+	Fx.burst(self, ball.node.position)
+	ball.node.queue_free()
+	balls.erase(ball)
 
 
 func hits(obstacles: Array[Vector3], radius: float) -> bool:

@@ -77,6 +77,7 @@ void fragment() {
 static var _shader: Shader
 static var _shadow_shader: Shader
 
+var shafts: SunShafts ## Rayons de soleil, le jour seulement.
 var _clouds: Array[Dictionary] = []
 var _center := Vector3.ZERO
 var _sun := Vector3.UP
@@ -160,3 +161,5 @@ func _process(dt: float) -> void:
 		spots[i] = Vector4(fall.x, fall.z, RADIUS[cloud.kind] * BLOCK * life, 1.0)
 	if _shadow:
 		_shadow.set_shader_parameter("spots", spots)
+	if shafts:
+		shafts.update(spots)

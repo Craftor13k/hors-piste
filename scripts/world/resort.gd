@@ -308,7 +308,7 @@ func _people() -> void:
 
 func _chalet_outside() -> void:
 	var at := ground(CHALET)
-	Scenery.cabin(self, at, Vector3(12, 4.5, 10), Color("5e3f2c"), night)
+	Scenery.cabin(self, at, Vector3(12, 8.6, 10), Color("5e3f2c"), night, 0.0, 2)
 	if not night:
 		return
 	bulb(at + Vector3(0, 2.4, 7), Color("ffb347"), 3.0, 18)
@@ -325,12 +325,14 @@ func _chalet_outside() -> void:
 
 # --- Déroulement ----------------------------------------------------------------
 
-func on_request(_sender: int, what: String, _args: Array) -> void:
+func on_request(sender: int, what: String, args: Array) -> void:
+	super(sender, what, args)
 	if what == "close" and not closed:
 		Net.event("close")
 
 
-func on_event(_sender: int, what: String, _args: Array) -> void:
+func on_event(sender: int, what: String, args: Array) -> void:
+	super(sender, what, args)
 	if what == "close" and not closed:
 		closed = true
 		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
@@ -362,7 +364,7 @@ func _bump() -> void:
 		var away := other.global_position - p
 		if not other.can_fall() or absf(away.y) > 1.6 or Vector2(away.x, away.z).length() > 1.0:
 			continue
-		Net.share("hit", [other.peer, player.velocity * 0.8 + Vector3(away.x, 0, away.z).normalized() * 1.5 + Vector3.UP * (1.6 + player.ski_speed * 0.16)], true)
+		Net.share("bump", [other.peer, player.velocity * 0.8 + Vector3(away.x, 0, away.z).normalized() * 1.5 + Vector3.UP * (1.6 + player.ski_speed * 0.16)], true)
 		player.ski_speed *= 0.72
 		player.shake(0.8)
 	for skiers: bool in [true, false]:

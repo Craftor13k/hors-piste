@@ -106,6 +106,45 @@ static func burst(parent: Node3D, pos: Vector3) -> void:
 	p.finished.connect(p.queue_free)
 
 
+## Explosion d'une motoneige : éclair, flammes, fumée noire et neige.
+static func explosion(parent: Node3D, pos: Vector3) -> void:
+	burst(parent, pos)
+	for spec: Array in [[44, 0.9, 0.24, Color("ff9a2e"), 13.0], [26, 1.3, 0.2, Color("2a2e36"), 9.0]]:
+		var bits := _particles(parent, spec[0], spec[1], spec[2], spec[3])
+		bits.position = pos + Vector3.UP * 0.6
+		bits.one_shot = true
+		bits.explosiveness = 1.0
+		bits.direction = Vector3.UP
+		bits.spread = 85
+		bits.initial_velocity_min = 3.0
+		bits.initial_velocity_max = spec[4]
+		bits.gravity = Vector3(0, -11, 0)
+		bits.scale_amount_curve = _shrink()
+		bits.emitting = true
+		bits.finished.connect(bits.queue_free)
+	var cloud := _particles(parent, 18, 2.2, 2.6, Color("3c3f49"), true)
+	cloud.position = pos + Vector3.UP
+	cloud.one_shot = true
+	cloud.explosiveness = 0.9
+	cloud.direction = Vector3.UP
+	cloud.spread = 60
+	cloud.initial_velocity_min = 1.0
+	cloud.initial_velocity_max = 3.5
+	cloud.gravity = Vector3(0, 1.2, 0)
+	cloud.color_ramp = _fade(0.8)
+	cloud.emitting = true
+	cloud.finished.connect(cloud.queue_free)
+	var flash := OmniLight3D.new()
+	flash.light_color = Color("ffab4a")
+	flash.light_energy = 14.0
+	flash.omni_range = 26
+	flash.position = pos + Vector3.UP * 2.0
+	parent.add_child(flash)
+	var tween := flash.create_tween()
+	tween.tween_property(flash, "light_energy", 0.0, 0.7)
+	tween.tween_callback(flash.queue_free)
+
+
 ## Buée d'une expiration ; relancer avec restart().
 static func breath(parent: Node3D, pos: Vector3) -> CPUParticles3D:
 	var p := _particles(parent, 14, 1.7, 0.34, Color(0.86, 0.92, 1.0, 1.0), true)

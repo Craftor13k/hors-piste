@@ -15,8 +15,36 @@ var skiing := false ## Les autres joueurs portent des skis.
 
 const MAX_CORPSES := 8
 
-var corpses: Dictionary[int, Corpse] = {}
-var _deaths := 0
+var corpses: Dictionary[String, Corpse] = {}
+var downed: Dictionary[int, Corpse] = {} ## Joueurs à terre, à réanimer.
+var loot := Loot.new()
+var _deaths: Dictionary[int, int] = {}
+var _dying: Dictionary[int, bool] = {}
+var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
+var _wiping := false
+
+
+func _init() -> void:
+	loot.level = self
+	add_child(loot)
+
+
+func on_request(sender: int, what: String, args: Array) -> void:
+	loot.request(sender, what, args)
+
+
+func on_event(_sender: int, what: String, args: Array) -> void:
+	if what == "wipe":
+		_wake_all(args[0])
+	else:
+		loot.event(what, args)
+
+
+func on_peer_left(peer: int) -> void:
+	if Net.is_host() and not loot.carried(peer).is_empty():
+		Net.event("returned", [peer])
+	downed.erase(peer)
+	_check_wipe()
 
 
 func spawn() -> Transform3D:
@@ -34,7 +62,7 @@ func spawn_offset(slot: int) -> Vector3:
 
 ## Objet demandé dans l'inventaire créatif.
 func conjure(item: String) -> void:
-	Game.add_item(item)
+	Net.request("conjure", [Game.ITEMS.find(item)])
 
 
 func peer_of(node: Node3D) -> int:
@@ -48,36 +76,95 @@ func body_of(peer: int) -> Node3D:
 	return null
 
 
-## Quelqu'un meurt : son cadavre reste au sol, et il réapparaît au départ.
-## Appelé chez tous les joueurs, dans le même ordre : les numéros concordent.
+## Quelqu'un meurt : il reste à terre, ses objets autour de lui, jusqu'à ce
+## qu'un autre joueur le réanime. Appelé chez tous les joueurs.
 func death(peer: int, push: Vector3, delay := 0.0) -> void:
-	_deaths += 1
-	var number := _deaths
+	if downed.has(peer) or _dying.has(peer):
+		return
 	if delay > 0.0 and not Game.fast:
+		_dying[peer] = true
 		await get_tree().create_timer(delay, false).timeout
+		_dying.erase(peer)
 		if not is_inside_tree():
 			return
 	var body := body_of(peer)
 	if body == null:
 		return
+	_deaths[peer] = _deaths.get(peer, 0) + 1
+	var id := "%d:%d" % [peer, _deaths[peer]]
 	var at := Transform3D(Basis(Vector3.UP, body.rotation.y), body.feet())
-	corpses[number] = Corpse.drop(self, number, Net.look(peer), skiing, at, push)
-	if corpses.size() > MAX_CORPSES:
-		var oldest: int = corpses.keys().min()
-		corpses[oldest].queue_free()
-		corpses.erase(oldest)
+	var corpse := Corpse.drop(self, id, peer, skiing, at, push)
+	corpses[id] = corpse
+	downed[peer] = corpse
+	for old: String in corpses.keys():
+		if corpses.size() > MAX_CORPSES and not downed.values().has(corpses[old]):
+			corpses[old].queue_free()
+			corpses.erase(old)
 	Sfx.play("thump", -2.0, 0.7)
-	if peer != Net.me():
+	if peer == Net.me():
+		player.die(corpse)
+	else:
+		(body as Avatar).mode = Player.Mode.DEAD
+		Game.say("%s est à terre ! Va le réanimer." % Net.title(peer))
+	if Net.is_host():
+		loot.drop(peer, _floor_below(at.origin))
+		_check_wipe()
+
+
+func _floor_below(at: Vector3) -> Vector3:
+	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 400.0, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return at if hit.is_empty() else hit.position
+
+
+## Réanimé par un autre joueur, à l'endroit où se trouve son corps.
+func revive(peer: int) -> void:
+	if not downed.has(peer):
 		return
-	player.die(corpses[number])
+	var corpse := downed[peer]
+	downed.erase(peer)
+	corpses.erase(corpse.id)
+	var at := _floor_below(corpse.torso().global_position)
+	corpse.vacate()
+	_stains.append(corpse)
+	if _stains.size() > MAX_CORPSES:
+		_stains.pop_front().queue_free()
+	Sfx.play("pickup", -4.0, 0.7)
+	if peer == Net.me():
+		player.rise(at, skiing)
+
+
+func all_down() -> bool:
+	return Net.peers().all(func(peer: int) -> bool: return downed.has(peer))
+
+
+## Hôte : quand plus personne n'est debout, tout le monde repart du départ.
+func _check_wipe() -> void:
+	if not Net.is_host() or _wiping or not needs_player or not all_down():
+		return
+	_wiping = true
 	if not Game.fast:
-		await get_tree().create_timer(1.8, false).timeout
-		if not is_inside_tree():
-			return
-	var back := spawn()
-	back.origin += back.basis * spawn_offset(Net.slot(peer))
-	player.set_mode(Player.Mode.SKI if skiing else Player.Mode.WALK)
-	player.place(back)
+		await get_tree().create_timer(3.5, false).timeout
+	_wiping = false
+	if is_inside_tree() and all_down():
+		wiped()
+
+
+## À surcharger pour faire payer cette défaite.
+func wiped() -> void:
+	Net.event("wipe", [Game.chances])
+
+
+func _wake_all(chances: int) -> void:
+	Game.chances = chances
+	var mine := downed.has(Net.me())
+	downed.clear()
+	if mine:
+		var back := spawn()
+		back.origin += back.basis * spawn_offset(Net.slot(Net.me()))
+		player.rise(back.origin, skiing)
+		player.place(back)
+		Game.health = Game.MAX_HEALTH
 
 
 func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: float) -> Environment:
