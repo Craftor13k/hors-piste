@@ -330,6 +330,8 @@ func _slide(index: int, at: Vector2, by: Vector2) -> void:
 func _test_touch() -> void:
 	await _open("chalet")
 	main.level.santa.active = false
+	var pads: Array = main.hud._touch.get_children().filter(func(node: Node) -> bool: return node is TouchScreenButton)
+	check(pads.any(func(pad: TouchScreenButton) -> bool: return pad.action == "pause"), "un bouton Pause existe au doigt")
 	main.hud.hide_menu()
 	main.hud._touch.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

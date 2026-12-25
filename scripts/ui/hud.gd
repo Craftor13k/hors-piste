@@ -17,6 +17,7 @@ var _prompt := Label.new()
 var _items := Label.new()
 var _status := Label.new()
 var _black := ColorRect.new()
+var _loading := Label.new()
 var _menu := VBoxContainer.new()
 var _title := Label.new()
 var _subtitle := Label.new()
@@ -68,6 +69,9 @@ func _ready() -> void:
 	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_black)
+	_label(_loading, Control.PRESET_CENTER, Vector2(-200, -20), 26, HORIZONTAL_ALIGNMENT_CENTER)
+	_loading.text = "Chargement…"
+	_loading.visible = false
 	_build_menu()
 	Game.objective_changed.connect(func(text: String) -> void: _objective.text = text)
 	Game.prompt_changed.connect(func(text: String) -> void:
@@ -306,9 +310,15 @@ func fade(to: float, seconds := 0.7) -> void:
 	if Game.fast:
 		_black.color.a = to
 		return
+	_loading.visible = false
 	var tween := create_tween()
 	tween.tween_property(_black, "color:a", to, seconds)
 	await tween.finished
+	if to == 1.0:
+		_loading.visible = true
+		# Deux images pour que le texte soit affiché avant le chargement.
+		await get_tree().process_frame
+		await get_tree().process_frame
 
 
 func _show_items() -> void:
@@ -332,7 +342,7 @@ func _build_touch() -> void:
 	_knob.texture = _disc(110)
 	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
 	_touch.add_child(_knob)
-	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)]]:
+	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)]]:
 		var button := TouchScreenButton.new()
 		button.texture_normal = _disc(110)
 		button.action = spec[0]
