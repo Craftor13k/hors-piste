@@ -176,11 +176,11 @@ func _draw() -> void:
 		elif Game.items.is_empty():
 			draw_string(font, top + Vector2(0, 2 * (CELL + GAP) + 24), "Ton sac est vide pour l'instant.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("ffc25c"))
 		var side := cell(Game.GEAR)
-		draw_string_outline(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0.03, 0.05, 0.1, 0.9))
+		Fonts.halo(self, font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Fonts.DARK, 1.6)
 		draw_string(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c9d8f4"))
 		var second := cell(Game.OFFHAND)
 		var name := "2e main" if Game.touch else "2e main (%s)" % Controls.name_of("swap")
-		draw_string_outline(font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, 6, Color(0.03, 0.05, 0.1, 0.9))
+		Fonts.halo(self, font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, Fonts.DARK, 1.6)
 		draw_string(font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, Color("c9d8f4"))
 	for i in Game.slots.size():
 		# Fermé, l'armure et la seconde main ne se montrent qu'occupées.
@@ -205,12 +205,12 @@ func _draw() -> void:
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x * player.stamina, bar.size.y)), YELLOW)
 		if player.invisible and not opened:
 			var spot := bar.position + Vector2(0, -36)
-			draw_string_outline(font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, 6, Color(0.03, 0.05, 0.1, 0.9))
+			Fonts.halo(self, font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Fonts.DARK, 1.6)
 			draw_string(font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Color("b9aeff"))
 	var item: String = Game.slots[Game.selected]
 	if _name_left > 0.0 and not item.is_empty() and not opened:
 		var at := bar.position + Vector2(0, -12)
-		draw_string_outline(font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, 6, Color(0.03, 0.05, 0.1, clampf(_name_left, 0, 1)))
+		Fonts.halo(self, font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, Fonts.DARK, 1.6 * clampf(_name_left, 0, 1))
 		draw_string(font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, Color(1, 1, 1, clampf(_name_left, 0, 1)))
 
 

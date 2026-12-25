@@ -13,8 +13,7 @@ var _grid: GridContainer
 func setup(make_button: Callable) -> void:
 	add_theme_constant_override("separation", 10)
 	_help.add_theme_font_size_override("font_size", 20)
-	_help.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	_help.add_theme_constant_override("outline_size", 10)
+	Fonts.glow(_help)
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_help.custom_minimum_size.x = 640
 	add_child(_help)
@@ -76,8 +75,7 @@ func _label(text: String, width: float) -> Label:
 	label.text = text
 	label.custom_minimum_size.x = width
 	label.add_theme_font_size_override("font_size", 19)
-	label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	label.add_theme_constant_override("outline_size", 8)
+	Fonts.glow(label)
 	return label
 
 

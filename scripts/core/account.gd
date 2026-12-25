@@ -36,7 +36,9 @@ var renew := false ## Un admin a enlevé le mot de passe : il faut en choisir un
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var saved := ConfigFile.new()
-	if DisplayServer.get_name() == "headless" or saved.load(FILE) != OK:
+	# Les tests et leurs captures d'écran ne se servent jamais du compte du joueur.
+	var testing := Array(OS.get_cmdline_user_args()).any(func(arg: String) -> bool: return arg.begins_with("--shots="))
+	if testing or DisplayServer.get_name() == "headless" or saved.load(FILE) != OK:
 		return
 	title = str(saved.get_value("compte", "pseudo", ""))
 	kind = str(saved.get_value("compte", "type", ""))

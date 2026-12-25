@@ -52,6 +52,39 @@ static func apply() -> void:
 		theme.set_stylebox(part, "HSlider", rail)
 
 
+const LIGHT := Color("8fb8ff") ## Lueur des textes du menu.
+const DARK := Color("050a18") ## En jeu : sur la neige, une lueur claire serait invisible.
+## Halos superposés, du plus serré au plus large, pour des lettres de 32.
+const HALO: Array[float] = [3.0, 6.0, 9.0, 12.0, 16.0, 20.0, 25.0, 30.0]
+
+
+## Lueur douce autour d'un texte dessiné à la main, à appeler avant lui.
+static func halo(on: CanvasItem, font: Font, at: Vector2, text: String, align: HorizontalAlignment, width: float, letters: int, color: Color, strength := 1.0) -> void:
+	for i in range(HALO.size() - 1, -1, -1):
+		on.draw_string_outline(font, at, text, align, width, letters, _reach(i, letters), Color(color, _soft(i, strength)))
+
+
+## La même autour d'une étiquette, dont la taille et la couleur sont déjà choisies.
+static func glow(label: Label, dark := false) -> void:
+	var look := LabelSettings.new()
+	look.font = label.get_theme_font("font")
+	look.font_size = label.get_theme_font_size("font_size")
+	look.font_color = label.get_theme_color("font_color")
+	look.stacked_outline_count = HALO.size()
+	for i in HALO.size():
+		look.set_stacked_outline_size(i, _reach(i, look.font_size))
+		look.set_stacked_outline_color(i, Color(DARK, _soft(i, 1.3)) if dark else Color(LIGHT, _soft(i, 0.6)))
+	label.label_settings = look
+
+
+static func _soft(i: int, strength: float) -> float:
+	return minf(1.0, 0.13 * strength * pow(1.0 - 0.1 * i, 2.0))
+
+
+static func _reach(i: int, letters: int) -> int:
+	return maxi(i + 1, roundi(HALO[i] * minf(letters / 32.0, 1.4)))
+
+
 ## La police des textes pour les champs HTML du navigateur, en base64.
 static func encoded() -> String:
 	var font := body() as FontFile
