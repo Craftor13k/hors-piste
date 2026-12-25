@@ -2,6 +2,12 @@ extends Node
 ## Multijoueur, en réseau local (ENet) ou par internet (RelayPeer). L'hôte fait autorité sur les phases,
 ## le Père Noël, les objets et les captures. En solo, tout passe par le même
 ## chemin : l'unique joueur est son propre hôte.
+##
+## N'importe qui peut devenir l'hôte : si celui-ci part, un autre joueur prend sa
+## place (host_id) et la partie continue. Par internet, le relais le désigne. En
+## Wi-Fi, le plus ancien invité rouvre la partie et les autres s'y reconnectent ;
+## Godot leur donne alors de nouveaux numéros, que _alias traduit pour que chacun
+## garde le sien dans le jeu.
 
 signal roster_changed
 signal hosts_changed
@@ -16,17 +22,20 @@ signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
-const VERSION := "hors-piste-0.6"
+const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
+const VERSION := "hors-piste-0.7"
 const JOIN_TIMEOUT := 10.0
+const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
 const SYSTEM := Color("ffc25c")
 const REFUSALS := {
 	"none": "Aucune partie avec ce code.",
 	"version": "Les joueurs n'ont pas la même version du jeu.",
-	"playing": "Cette partie a déjà commencé.",
+	"playing": "Cette partie a déjà commencé, avec une ancienne version du jeu.",
 	"full": "Cette partie est complète.",
 	"identity": "Ton pseudo n'est plus reconnu. Reconnecte-toi dans Profil.",
 	"twin": "Ce pseudo est déjà dans la partie.",
+	"kicked": "Un admin t'a retiré de la partie.",
 }
 
 var online := false
@@ -35,7 +44,20 @@ var epoch := 0 ## Numéro de phase : les messages d'une phase passée sont ignor
 var level_seed := 0
 var room := "" ## Code de la partie par internet, vide en réseau local.
 var relay_url: String = ProjectSettings.get_setting("hors_piste/relais", "")
-var hosts: Dictionary[String, int] = {}
+var hosts: Dictionary[String, Dictionary] = {} ## Adresse -> {seen, name, count, playing}
+var host_id := 1
+var phase := "" ## Phase en cours, vide au salon.
+var _my_id := 0 ## Mon numéro dans le jeu s'il n'est plus celui de Godot.
+var _alias: Dictionary[int, int] = {} ## Numéro de Godot -> numéro dans le jeu.
+var _heirs: Array = [] ## Wi-Fi : [numéro, adresse] des prochains hôtes, dans l'ordre.
+var _awaiting: Array[int] = [] ## Joueurs qui rejoignent le nouvel hôte.
+var _moving := 0.0
+var _retry := 0.0
+var _heir: Array = []
+var _port := PORT
+var _greeted := false ## L'hôte nous a dit où en est la partie.
+var _my_ready := "" ## Phase demandée, à redire à un nouvel hôte.
+var _banned: Dictionary[String, bool] = {} ## Pseudos expulsés de cette partie.
 var _level: Node
 var _queue: Array[Array] = []
 var _ready_peers: Array[int] = []
@@ -65,29 +87,83 @@ func _ready() -> void:
 		if arg.begins_with("--relay="):
 			relay_url = arg.trim_prefix("--relay=")
 	multiplayer.peer_connected.connect(func(id: int) -> void:
+		_watch(id)
 		_profile.rpc_id(id, Game.look, Account.title)
 		roster_changed.emit())
-	multiplayer.peer_disconnected.connect(_on_peer_left)
-	multiplayer.connected_to_server.connect(_on_connected)
+	multiplayer.peer_disconnected.connect(_on_wire_left)
+	multiplayer.connected_to_server.connect(func() -> void:
+		if _relay == null:
+			_on_connected())
 	multiplayer.connection_failed.connect(_on_refused)
-	multiplayer.server_disconnected.connect(func() -> void: _fail("Connexion perdue." if is_relay_host() else "L'hôte a quitté la partie."))
+	multiplayer.server_disconnected.connect(_on_server_lost)
+
+
+## Wi-Fi : un joueur coupé net est remarqué en une dizaine de secondes, au lieu
+## de trente. Moins, et un téléphone lent à charger une phase serait éjecté.
+func _watch(wire: int) -> void:
+	var lan := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if lan and (is_host() or wire == 1):
+		var link := lan.get_peer(wire)
+		if link:
+			link.set_timeout(32, 8000, 12000)
+
+
+## Fermer le jeu prévient les autres tout de suite, au lieu d'une longue attente.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and online:
+		leave()
 
 
 func me() -> int:
-	return multiplayer.get_unique_id()
+	return _my_id if _my_id != 0 else multiplayer.get_unique_id()
 
 
 func is_host() -> bool:
-	return multiplayer.is_server()
+	return me() == host_id
+
+
+func _id_of(wire: int) -> int:
+	return _alias.get(wire, wire)
+
+
+func _wire_of(id: int) -> int:
+	var wire: Variant = _alias.find_key(id)
+	return wire if wire != null else id
+
+
+## Auteur du message en cours de lecture.
+func _sender() -> int:
+	return _id_of(multiplayer.get_remote_sender_id())
+
+
+func _from_host() -> bool:
+	return _sender() == host_id
+
+
+func _connected() -> bool:
+	return multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
+## Faux pendant un changement d'hôte : rien ne peut lui être envoyé.
+func _linked() -> bool:
+	return not online or (_connected() and (is_host() or _wire_of(host_id) in multiplayer.get_peers()))
 
 
 func peers() -> Array[int]:
 	var ids: Array[int] = [me()]
 	if online:
-		for id in multiplayer.get_peers():
-			ids.append(id)
+		for wire in multiplayer.get_peers():
+			ids.append(_id_of(wire))
+		for id in _awaiting:
+			if id not in ids:
+				ids.append(id)
 	ids.sort()
 	return ids
+
+
+## Le jeu a reçu la tenue et le pseudo de ce joueur.
+func known(peer: int) -> bool:
+	return _looks.has(peer)
 
 
 ## Numéro de joueur stable, de 0 à 3 (couleur et nom).
@@ -96,14 +172,14 @@ func slot(peer: int) -> int:
 
 
 func title(peer: int) -> String:
-	var name := ""
-	if _relay:
-		name = _relay.names.get(peer, "")
-	elif peer == me():
-		name = Account.title
-	else:
-		name = _names.get(peer, "")
+	var name := _name(peer)
 	return "Joueur %d" % (slot(peer) + 1) if name.is_empty() else name
+
+
+func _name(peer: int) -> String:
+	if _relay:
+		return _relay.names.get(peer, "")
+	return Account.title if peer == me() else _names.get(peer, "")
 
 
 func look(peer: int) -> Array[int]:
@@ -125,7 +201,7 @@ func is_creative(peer: int) -> bool:
 func refresh_rights() -> void:
 	if _relay:
 		_relay.refresh_rights()
-	elif online:
+	elif online and _linked():
 		_rights.rpc()
 	Account.refresh()
 
@@ -154,13 +230,13 @@ func _rights() -> void:
 
 func _send_proof() -> void:
 	var proof := await Account.ticket()
-	if online and not is_host() and room.is_empty() and not proof.is_empty():
-		_prove.rpc_id(1, proof)
+	if online and not is_host() and room.is_empty() and not proof.is_empty() and _linked():
+		_prove.rpc_id(_wire_of(host_id), proof)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _profile(new_look: Array, name: String) -> void:
-	var sender := multiplayer.get_remote_sender_id()
+	var sender := _sender()
 	_looks[sender] = Look.clean(new_look)
 	_names[sender] = clean_text(name).left(16)
 	roster_changed.emit()
@@ -169,7 +245,7 @@ func _profile(new_look: Array, name: String) -> void:
 ## Wi-Fi : un joueur prouve son identité à l'hôte, qui la vérifie sur le serveur.
 @rpc("any_peer", "call_remote", "reliable")
 func _prove(ticket: String) -> void:
-	var sender := multiplayer.get_remote_sender_id()
+	var sender := _sender()
 	if not is_host() or _relay or ticket.length() > 128:
 		return
 	var who := await Account.ask({"op": "redeem", "ticket": ticket})
@@ -188,11 +264,20 @@ func host(port := PORT) -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	online = true
-	_udp = PacketPeerUDP.new()
-	_udp.set_broadcast_enabled(true)
-	_announcing = true
+	_port = port
+	_greeted = true
+	_announce()
 	roster_changed.emit()
 	return true
+
+
+func _announce() -> void:
+	stop_search()
+	_udp = PacketPeerUDP.new()
+	if _udp.bind(PROBE_PORT) != OK:
+		_udp = PacketPeerUDP.new() # Une autre partie sur le même ordinateur.
+	_udp.set_broadcast_enabled(true)
+	_announcing = true
 
 
 func join(address: String, port := PORT) -> bool:
@@ -202,6 +287,7 @@ func join(address: String, port := PORT) -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	online = true
+	_port = port
 	_joining = JOIN_TIMEOUT
 	return true
 
@@ -217,7 +303,7 @@ func join_online(code: String) -> bool:
 
 
 func is_relay_host() -> bool:
-	return _relay != null and _relay._is_server()
+	return _relay != null and is_host()
 
 
 func _open_room(code: String, hosting: bool) -> bool:
@@ -228,13 +314,22 @@ func _open_room(code: String, hosting: bool) -> bool:
 	multiplayer.multiplayer_peer = peer
 	_relay = peer
 	peer.rights_changed.connect(Account.refresh)
+	peer.host_changed.connect(_change_host)
+	# Différé : pendant la lecture, Godot ne connaît pas encore les autres joueurs.
+	peer.joined.connect(func() -> void:
+		if _relay == peer:
+			host_id = peer.host
+			_on_connected(), CONNECT_DEFERRED)
 	online = true
+	_greeted = hosting
 	room = code
 	_joining = JOIN_TIMEOUT
 	return true
 
 
 func _on_refused() -> void:
+	if _moving > 0.0:
+		return # Le nouvel hôte n'est pas encore prêt : on réessaie.
 	var refusal := _relay.refusal if _relay else ""
 	if refusal == "taken" and _room_tries < 5:
 		_room_tries += 1
@@ -251,6 +346,17 @@ func leave() -> void:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	online = false
 	playing = false
+	phase = ""
+	epoch = 0
+	host_id = 1
+	_my_id = 0
+	_alias.clear()
+	_heirs.clear()
+	_awaiting.clear()
+	_banned.clear()
+	_moving = 0.0
+	_greeted = false
+	_my_ready = ""
 	room = ""
 	_relay = null
 	_joining = 0.0
@@ -268,22 +374,209 @@ func _fail(reason: String) -> void:
 
 
 func _on_connected() -> void:
-	_joining = 0.0
-	_hello.rpc_id(1, VERSION)
+	if _moving > 0.0:
+		# Le nouvel hôte a répondu : il reprend là où était l'ancien.
+		_moving = 0.0
+		_joining = JOIN_TIMEOUT
+		_alias = {1: int(_heir[0]), multiplayer.get_unique_id(): _my_id}
+		var old := host_id
+		_change_host(_heir[0])
+		_on_peer_left(old)
+	elif _relay == null:
+		_my_id = multiplayer.get_unique_id() # Illisible une fois l'hôte parti.
+	_say_hello()
 	roster_changed.emit()
 	if room.is_empty():
 		_send_proof()
 
 
+func _say_hello() -> void:
+	if _linked():
+		_hello.rpc_id(_wire_of(host_id), VERSION, _my_id, epoch)
+
+
+## Un joueur arrive, ou revient chez le nouvel hôte avec son ancien numéro.
 @rpc("any_peer", "call_remote", "reliable")
-func _hello(version: String) -> void:
-	if is_host() and version != VERSION:
-		_refused.rpc_id(multiplayer.get_remote_sender_id())
+func _hello(version: String, old_id: int, _their_epoch: int) -> void:
+	if not is_host():
+		return
+	var wire := multiplayer.get_remote_sender_id()
+	if version != VERSION:
+		_refused.rpc_id(wire)
+		return
+	if _relay == null:
+		if old_id in _awaiting:
+			_alias[wire] = old_id
+			_awaiting.erase(old_id)
+		_aliases.rpc(_alias, host_id)
+		_share_heirs()
+	var id := _id_of(wire)
+	if not _name(id).is_empty() and _banned.has(_name(id).to_lower()):
+		kick(id)
+		return
+	var now := {"playing": playing, "phase": phase, "seed": level_seed, "epoch": epoch, "creative": creative, "snap": {}}
+	if playing and _level and _level.has_method("snapshot"):
+		now.snap = _level.call("snapshot")
+	_welcome.rpc_id(wire, now)
 
 
-@rpc("authority", "call_remote", "reliable")
+## Réponse de l'hôte : où en est la partie. On rejoint la phase en cours, ou,
+## si on y est déjà, on se met d'accord avec le nouvel hôte.
+@rpc("any_peer", "call_remote", "reliable")
+func _welcome(now: Dictionary) -> void:
+	if not _from_host():
+		return
+	_joining = 0.0
+	_greeted = true
+	creative.clear()
+	for id: int in now.creative:
+		creative[id] = now.creative[id] == true
+	if now.playing:
+		var restore := ["restore", host_id, "", [now.snap]]
+		if now.epoch != epoch or not playing:
+			_move_to(now.phase, now.seed, now.epoch, [restore])
+		else:
+			_deliver(restore[0], restore[1], restore[2], restore[3])
+	roster_changed.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
 func _refused() -> void:
-	_fail("Les deux joueurs n'ont pas la même version du jeu.")
+	if _from_host():
+		_fail("Les deux joueurs n'ont pas la même version du jeu.")
+
+
+# --- Changement d'hôte ------------------------------------------------------------
+
+## Appelé chez tous : ce joueur fait maintenant autorité.
+func _change_host(id: int) -> void:
+	if id == host_id:
+		return
+	host_id = id
+	_ready_peers.clear()
+	_ready_next = ""
+	if is_host():
+		_greeted = true
+		_joining = 0.0
+		_tell_relay()
+		if _level and _level.has_method("take_over"):
+			_level.call("take_over")
+	elif not _greeted and _relay:
+		_say_hello() # L'ancien hôte est parti avant de nous répondre.
+	_notice_here("Tu es maintenant l'hôte de la partie." if is_host() else "%s est maintenant l'hôte de la partie." % title(id))
+	roster_changed.emit()
+	if not _my_ready.is_empty():
+		ready_for(_my_ready)
+
+
+## Wi-Fi : la correspondance des numéros, donnée par l'hôte.
+@rpc("any_peer", "call_remote", "reliable")
+func _aliases(all: Dictionary, host: int) -> void:
+	if _relay or multiplayer.get_remote_sender_id() != 1:
+		return
+	host_id = host
+	for wire: int in all:
+		_alias[wire] = all[wire]
+		_awaiting.erase(all[wire])
+		if wire != all[wire] and _looks.has(wire):
+			_looks[all[wire]] = _looks[wire]
+			_names[all[wire]] = _names.get(wire, "")
+			_looks.erase(wire)
+			_names.erase(wire)
+	roster_changed.emit()
+
+
+## Hôte en Wi-Fi : qui prendra la suite, et à quelle adresse.
+func _share_heirs() -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null or not is_host():
+		return
+	var list := []
+	for wire in multiplayer.get_peers():
+		var link := peer.get_peer(wire)
+		if link:
+			list.append([_id_of(wire), link.get_remote_address()])
+	_heirs_are.rpc(list)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _heirs_are(list: Array) -> void:
+	if _from_host() and _relay == null:
+		_heirs = list
+
+
+func _on_server_lost() -> void:
+	if _relay:
+		# Expulsé pendant un chargement : le message de l'hôte n'a pas pu être lu.
+		_fail(REFUSALS.get(_relay.refusal, "Connexion perdue."))
+	elif _moving > 0.0:
+		return
+	elif _heirs.is_empty() or not _greeted:
+		_fail("L'hôte a quitté la partie.")
+	else:
+		_next_heir.call_deferred()
+
+
+## Wi-Fi : le premier de la liste rouvre la partie, les autres le rejoignent.
+func _next_heir() -> void:
+	if not online:
+		return
+	if _heirs.is_empty():
+		_fail("L'hôte a quitté la partie.")
+		return
+	_heir = _heirs.pop_front()
+	_awaiting.clear()
+	for other: Array in [_heir] + _heirs:
+		if other[0] != _my_id:
+			_awaiting.append(int(other[0]))
+	_moving = MOVE_TIMEOUT
+	_retry = 0.0
+	Game.say("L'hôte est parti. Un autre joueur prend sa place…")
+
+
+func _try_move() -> void:
+	_retry = 0.8
+	multiplayer.multiplayer_peer.close()
+	_alias.clear()
+	var peer := ENetMultiplayerPeer.new()
+	if _heir[0] != _my_id:
+		if peer.create_client(_heir[1], _port) == OK:
+			_retry = 4.0
+			multiplayer.multiplayer_peer = peer
+		return
+	if peer.create_server(_port, MAX_PLAYERS - 1) != OK:
+		return
+	multiplayer.multiplayer_peer = peer
+	_alias = {1: _my_id}
+	_moving = 0.0
+	_admins.clear()
+	var old := host_id
+	_change_host(_my_id)
+	_on_peer_left(old)
+	_announce()
+	# Ceux qui ne reviennent pas ont vraiment quitté la partie.
+	await get_tree().create_timer(MOVE_TIMEOUT).timeout
+	if online and multiplayer.multiplayer_peer == peer:
+		for id: int in _awaiting.duplicate():
+			_gone.rpc(id)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _gone(id: int) -> void:
+	if _from_host():
+		_awaiting.erase(id)
+		_on_peer_left(id)
+
+
+func _on_wire_left(wire: int) -> void:
+	# Wi-Fi : le départ de l'hôte est traité par _on_server_lost().
+	if _relay == null and (_moving > 0.0 or (wire == 1 and not is_host())):
+		return
+	var id := _id_of(wire)
+	_alias.erase(wire)
+	_on_peer_left(id)
+	if _relay == null:
+		_share_heirs()
 
 
 func _on_peer_left(peer: int) -> void:
@@ -308,7 +601,9 @@ func addresses() -> Array[String]:
 func search() -> void:
 	stop_search()
 	hosts.clear()
+	_beat = 0.0
 	_udp = PacketPeerUDP.new()
+	_udp.set_broadcast_enabled(true)
 	if _udp.bind(DISCOVERY_PORT) != OK:
 		_udp = null
 
@@ -324,59 +619,103 @@ func _process(dt: float) -> void:
 	if _joining > 0.0 and is_relay_host() and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_joining = 0.0
 		roster_changed.emit()
+	if _moving > 0.0:
+		_moving -= dt
+		_retry -= dt
+		if _moving <= 0.0:
+			_next_heir()
+		elif _retry <= 0.0:
+			_try_move()
 	if _joining > 0.0:
 		_joining -= dt
 		if _joining <= 0.0:
 			_fail("Aucune réponse. Vérifiez que vous êtes sur le même Wi-Fi." if room.is_empty() else "Le serveur ne répond pas. Vérifiez votre connexion internet.")
 	if _udp == null:
 		return
+	# L'hôte se signale à tous, et répond à ceux qui cherchent : certaines box ne
+	# laissent passer que l'un des deux.
+	_beat -= dt
 	if _announcing:
-		_beat -= dt
-		if _beat <= 0.0 and not playing:
+		if _beat <= 0.0 and peers().size() < MAX_PLAYERS:
 			_beat = 1.0
-			var targets := ["255.255.255.255"]
-			for address in addresses():
-				targets.append(address.get_slice(".", 0) + "." + address.get_slice(".", 1) + "." + address.get_slice(".", 2) + ".255")
-			for target: String in targets:
-				_udp.set_dest_address(target, DISCOVERY_PORT)
-				_udp.put_packet(VERSION.to_utf8_buffer())
+			_shout(_card(), DISCOVERY_PORT)
+		while _udp.get_available_packet_count() > 0:
+			var asked := _udp.get_packet().get_string_from_utf8()
+			if asked == VERSION + "?" and peers().size() < MAX_PLAYERS:
+				_udp.set_dest_address(_udp.get_packet_ip(), DISCOVERY_PORT)
+				_udp.put_packet(_card().to_utf8_buffer())
 		return
+	if _beat <= 0.0:
+		_beat = 1.0
+		_shout(VERSION + "?", PROBE_PORT)
 	var changed := false
 	while _udp.get_available_packet_count() > 0:
 		var text := _udp.get_packet().get_string_from_utf8()
-		if text == VERSION:
-			changed = changed or not hosts.has(_udp.get_packet_ip())
-			hosts[_udp.get_packet_ip()] = Time.get_ticks_msec()
+		if not text.begins_with(VERSION + "\n") or text.length() > 400:
+			continue
+		var card: Variant = JSON.parse_string(text.get_slice("\n", 1))
+		if not card is Dictionary:
+			continue
+		var entry := {"name": clean_text(str(card.get("name", ""))).left(16), "count": clampi(int(str(card.get("count", 1))), 1, MAX_PLAYERS), "playing": card.get("playing") == true}
+		var before: Dictionary = hosts.get(_udp.get_packet_ip(), {})
+		changed = changed or entry.keys().any(func(key: String) -> bool: return before.get(key) != entry[key])
+		entry.seen = Time.get_ticks_msec()
+		hosts[_udp.get_packet_ip()] = entry
 	for address: String in hosts.keys():
-		if Time.get_ticks_msec() - hosts[address] > 4000:
+		if Time.get_ticks_msec() - hosts[address].seen > 4000:
 			hosts.erase(address)
 			changed = true
 	if changed:
 		hosts_changed.emit()
 
 
+## Ce que voient ceux qui cherchent une partie sur le Wi-Fi.
+func _card() -> String:
+	return VERSION + "\n" + JSON.stringify({"name": title(me()), "count": peers().size(), "playing": playing})
+
+
+func _shout(text: String, port: int) -> void:
+	var targets := ["255.255.255.255"]
+	for address in addresses():
+		targets.append(address.get_slice(".", 0) + "." + address.get_slice(".", 1) + "." + address.get_slice(".", 2) + ".255")
+	for target: String in targets:
+		_udp.set_dest_address(target, port)
+		_udp.put_packet(text.to_utf8_buffer())
+
+
 # --- Phases -----------------------------------------------------------------
 
 ## Hôte : emmène tout le monde dans une phase.
 func travel(next: String) -> void:
-	if not is_host():
-		return
-	playing = next not in ["win", "lose"]
-	if online:
-		multiplayer.multiplayer_peer.refuse_new_connections = playing
-	_travel.rpc(next, randi(), epoch + 1)
+	if is_host():
+		_travel.rpc(next, randi(), epoch + 1)
 
 
-@rpc("authority", "call_local", "reliable")
+@rpc("any_peer", "call_local", "reliable")
 func _travel(next: String, new_seed: int, id: int) -> void:
+	if _from_host():
+		_move_to(next, new_seed, id)
+
+
+## first : messages à livrer dès que le niveau est construit.
+func _move_to(next: String, new_seed: int, id: int, first: Array[Array] = []) -> void:
 	epoch = id
 	level_seed = new_seed
 	playing = next not in ["win", "lose"]
+	phase = next if playing else ""
 	_level = null
-	_queue.clear()
+	_queue = first
 	_ready_peers.clear()
 	_ready_next = ""
+	_my_ready = ""
+	_tell_relay()
 	travelling.emit(next, new_seed)
+
+
+## La liste des parties montrée aux admins indique la phase.
+func _tell_relay() -> void:
+	if is_relay_host():
+		_relay.tell_phase(phase)
 
 
 ## Appelé quand le niveau est construit : rejoue les messages arrivés avant.
@@ -394,7 +733,9 @@ func detach() -> void:
 
 ## Chacun se déclare prêt ; la phase change quand tout le monde l'est.
 func ready_for(next: String) -> void:
-	_ready_up.rpc_id(1, next, epoch)
+	_my_ready = next
+	if _linked():
+		_ready_up.rpc_id(_wire_of(host_id), next, epoch)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -404,7 +745,7 @@ func _ready_up(next: String, id: int) -> void:
 	if _ready_next != next:
 		_ready_next = next
 		_ready_peers.clear()
-	var peer := multiplayer.get_remote_sender_id()
+	var peer := _sender()
 	if not _ready_peers.has(peer):
 		_ready_peers.append(peer)
 	_check_ready()
@@ -419,9 +760,10 @@ func _check_ready() -> void:
 		_waiting.rpc(_ready_peers.size(), peers().size())
 
 
-@rpc("authority", "call_local", "reliable")
+@rpc("any_peer", "call_local", "reliable")
 func _waiting(count: int, total: int) -> void:
-	Game.say("En attente des autres joueurs (%d/%d)" % [count, total])
+	if _from_host():
+		Game.say("En attente des autres joueurs (%d/%d)" % [count, total])
 
 
 # --- Messages de jeu --------------------------------------------------------
@@ -434,18 +776,19 @@ func event(what: String, args := []) -> void:
 
 ## N'importe qui vers l'hôte.
 func request(what: String, args := []) -> void:
-	_request.rpc_id(1, epoch, what, args)
+	if _linked():
+		_request.rpc_id(_wire_of(host_id), epoch, what, args)
 
 
 ## N'importe qui vers les autres (effets sans enjeu : bousculades).
 func tell(what: String, args := []) -> void:
-	if online:
+	if online and _linked():
 		_tell.rpc(epoch, what, args)
 
 
 ## Vers les autres joueurs, dans toutes les phases : coups, corps traînés.
 func share(what: String, args := [], here := false) -> void:
-	if online:
+	if online and _linked():
 		_share.rpc(epoch, what, args)
 	if here:
 		shared.emit(me(), what, args)
@@ -454,7 +797,7 @@ func share(what: String, args := [], here := false) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _share(id: int, what: String, args: Array) -> void:
 	if id == epoch:
-		shared.emit(multiplayer.get_remote_sender_id(), what, args)
+		shared.emit(_sender(), what, args)
 
 
 # --- Chat et commandes --------------------------------------------------------
@@ -474,10 +817,9 @@ func chat(text: String) -> void:
 	if text.is_empty():
 		return
 	if text.begins_with("/"):
-		if own_commands.call(text):
-			return
-		_command.rpc_id(1, text)
-	else:
+		if not own_commands.call(text) and _linked():
+			_command.rpc_id(_wire_of(host_id), text)
+	elif _linked():
 		_chat.rpc(text)
 
 
@@ -491,7 +833,7 @@ func _too_fast(sender: int) -> bool:
 
 @rpc("any_peer", "call_local", "reliable")
 func _chat(text: String) -> void:
-	var sender := multiplayer.get_remote_sender_id()
+	var sender := _sender()
 	text = clean_text(text)
 	if not text.is_empty() and not _too_fast(sender):
 		chat_received.emit(title(sender), text, Look.coat(look(sender)).lightened(0.35))
@@ -500,19 +842,24 @@ func _chat(text: String) -> void:
 ## Reçu par l'hôte. Toutes les commandes, présentes et futures, passent ici.
 @rpc("any_peer", "call_local", "reliable")
 func _command(text: String) -> void:
-	var sender := multiplayer.get_remote_sender_id()
+	var sender := _sender()
 	if not is_host():
 		return
 	if not is_admin(sender):
-		_notice.rpc_id(sender, Commands.REFUSED)
+		_notice.rpc_id(_wire_of(sender), Commands.REFUSED)
 		return
 	var reply: String = commands.call(sender, clean_text(text))
 	if not reply.is_empty():
-		_notice.rpc_id(sender, reply)
+		_notice.rpc_id(_wire_of(sender), reply)
 
 
-@rpc("authority", "call_local", "reliable")
+@rpc("any_peer", "call_local", "reliable")
 func _notice(text: String) -> void:
+	if _from_host():
+		_notice_here(text)
+
+
+func _notice_here(text: String) -> void:
 	chat_received.emit("", text, SYSTEM)
 
 
@@ -522,26 +869,31 @@ func effect(what: String, args := []) -> void:
 		_effect.rpc(epoch, what, args)
 
 
-@rpc("authority", "call_local", "reliable")
+@rpc("any_peer", "call_local", "reliable")
 func _effect(id: int, what: String, args: Array) -> void:
-	if id == epoch:
+	if id == epoch and _from_host():
 		effected.emit(what, args)
 
 
 func kick(peer: int) -> void:
 	if not is_host() or peer == me():
 		return
-	_kicked.rpc_id(peer)
+	if not _name(peer).is_empty():
+		_banned[_name(peer).to_lower()] = true
+	var wire := _wire_of(peer)
+	_kicked.rpc_id(wire)
 	# S'il ne part pas de lui-même, on coupe sa connexion.
 	await get_tree().create_timer(1.0).timeout
-	if online and peer in peers():
-		multiplayer.multiplayer_peer.disconnect_peer(peer)
+	if online and wire in multiplayer.get_peers():
+		multiplayer.multiplayer_peer.disconnect_peer(wire)
 
 
-@rpc("authority", "call_remote", "reliable")
+@rpc("any_peer", "call_remote", "reliable")
 func _kicked() -> void:
+	if not _from_host():
+		return
 	# Pas pendant la lecture du message : la connexion serait détruite en pleine lecture.
-	_fail.call_deferred("Un admin t'a retiré de la partie.")
+	_fail.call_deferred(REFUSALS.kicked)
 
 
 ## Par internet, une position sur deux suffit : moins de données mobiles.
@@ -554,43 +906,43 @@ func _thin(key: String) -> bool:
 
 ## Hôte vers les autres, sans garantie : positions fréquentes.
 func stream(what: String, args := []) -> void:
-	if online and is_host() and not _thin(what):
+	if online and is_host() and _connected() and not _thin(what):
 		_stream.rpc(epoch, what, args)
 
 
 func send_state(state: Array) -> void:
-	if online and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED and not _thin("state"):
+	if online and _connected() and not _thin("state"):
 		_state.rpc(epoch, state)
 
 
-@rpc("authority", "call_local", "reliable")
+@rpc("any_peer", "call_local", "reliable")
 func _event(id: int, what: String, args: Array) -> void:
-	if id == epoch:
-		_deliver("on_event", 1, what, args)
+	if id == epoch and _from_host():
+		_deliver("on_event", host_id, what, args)
 
 
 @rpc("any_peer", "call_local", "reliable")
 func _request(id: int, what: String, args: Array) -> void:
 	if id == epoch and is_host():
-		_deliver("on_request", multiplayer.get_remote_sender_id(), what, args)
+		_deliver("on_request", _sender(), what, args)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _tell(id: int, what: String, args: Array) -> void:
 	if id == epoch:
-		_deliver("on_told", multiplayer.get_remote_sender_id(), what, args)
+		_deliver("on_told", _sender(), what, args)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
+@rpc("any_peer", "call_remote", "unreliable_ordered")
 func _stream(id: int, what: String, args: Array) -> void:
-	if id == epoch and _level:
-		_deliver("on_event", 1, what, args)
+	if id == epoch and _level and _from_host():
+		_deliver("on_event", host_id, what, args)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _state(id: int, state: Array) -> void:
 	if id == epoch:
-		state_received.emit(multiplayer.get_remote_sender_id(), state)
+		state_received.emit(_sender(), state)
 
 
 func _deliver(method: String, sender: int, what: String, args: Array) -> void:

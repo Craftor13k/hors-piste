@@ -1,18 +1,18 @@
-﻿# Lance toutes les suites en parallèle (Windows). Code de sortie 1 en cas d'échec.
+# Lance toutes les suites en parallèle (Windows). Code de sortie 1 en cas d'échec.
 #   powershell -File tests/run.ps1 -Godot chemin\vers\Godot_console.exe
 #   -Only crash,catch   n'en lance que certaines
 param([string]$Godot = "godot", [string]$Only = "", [int]$Seconds = 85)
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path ([IO.Path]::GetTempPath()) "hors-piste-tests"
 New-Item -ItemType Directory -Force $out | Out-Null
-$names = "maze", "puzzles", "story", "chalet", "descent", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "clouds", "accounts", "host", "join", "online_host", "online_join"
+$names = "maze", "puzzles", "story", "chalet", "descent", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "clouds", "accounts", "host", "join", "online_host", "online_join", "wifi_1", "wifi_2", "wifi_3", "relais_1", "relais_2", "relais_3"
 if ($Only) { $names = $Only -split "," }
 # Relais local pour les deux processus « online ».
 $relay = Start-Process $Godot -ArgumentList "--headless --path `"$root`" --script res://tests/relay.gd -- --port=8787" -PassThru -NoNewWindow -RedirectStandardOutput "$out\relay.log" -RedirectStandardError "$out\relay.err"
 $null = $relay.Handle
 $runs = foreach ($name in $names) {
     $arguments = "--headless --fixed-fps 60 --path `"$root`" res://tests/tests.tscn -- --suite=$name"
-    if ($name -match "host|join|accounts") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name --relay=ws://127.0.0.1:8787" }
+    if ($name -match "host|join|accounts|wifi_|relais_") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name --relay=ws://127.0.0.1:8787" }
     $process = Start-Process $Godot -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$out\$name.log" -RedirectStandardError "$out\$name.err"
     $null = $process.Handle
     @{ Name = $name; Process = $process }

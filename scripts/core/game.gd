@@ -7,6 +7,7 @@ signal message_shown(text: String)
 signal prompt_changed(text: String)
 signal inventory_changed
 signal item_wanted(item: String) ## Pris dans l'inventaire créatif.
+signal item_thrown(slot: int) ## Jeté hors de l'inventaire.
 signal fullscreen_changed
 signal hurt_taken(amount: float)
 signal noise_made(position: Vector3, radius: float)
@@ -15,7 +16,9 @@ const MAX_CHANCES := 3
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
-const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre"]
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE]
+## N'existe que dans l'inventaire créatif : aucune phase ne la pose sur la carte.
+const CAPE := "Cape d'invisibilité"
 const MAX_HEALTH := 100.0
 const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
 const REST := 10000 ## Millisecondes sans coup avant de récupérer.
@@ -44,6 +47,10 @@ var fullscreen := false
 var pads := {} ## Boutons tactiles déplacés : nom -> [x, y, taille].
 var joystick := Vector2.ZERO
 var look_delta := Vector2.ZERO
+var sensitivity := 1.0 ## Souris, toucher et manette.
+var fov := 75.0
+var last_rumble := 0.0
+var _pad := -1 ## Manette en cours d'utilisation, -1 si on joue autrement.
 
 
 func _ready() -> void:
@@ -51,6 +58,12 @@ func _ready() -> void:
 	_gamepad("right", JOY_AXIS_LEFT_X, 1.0)
 	_gamepad("forward", JOY_AXIS_LEFT_Y, -1.0)
 	_gamepad("back", JOY_AXIS_LEFT_Y, 1.0)
+	_gamepad("look_left", JOY_AXIS_RIGHT_X, -1.0)
+	_gamepad("look_right", JOY_AXIS_RIGHT_X, 1.0)
+	_gamepad("look_up", JOY_AXIS_RIGHT_Y, -1.0)
+	_gamepad("look_down", JOY_AXIS_RIGHT_Y, 1.0)
+	_gamepad("slot_before", -1, 0.0, JOY_BUTTON_DPAD_LEFT)
+	_gamepad("slot_after", -1, 0.0, JOY_BUTTON_DPAD_RIGHT)
 	_gamepad("run", -1, 0.0, JOY_BUTTON_LEFT_STICK)
 	_gamepad("crouch", -1, 0.0, JOY_BUTTON_B)
 	_gamepad("jump", -1, 0.0, JOY_BUTTON_RIGHT_SHOULDER)
@@ -65,15 +78,27 @@ func _ready() -> void:
 		# Un PC à écran tactile a aussi une souris : on regarde l'usage principal.
 		touch = _page("matchMedia('(pointer: coarse)').matches")
 		can_fullscreen = _page("!!(document.fullscreenEnabled || document.webkitFullscreenEnabled)")
+		# Les boutons 4 et 5 de la souris choisissent une case : ils ne doivent pas
+		# faire reculer le navigateur, ni le clic droit ouvrir son menu.
+		# Pas « pointerdown » : l'annuler supprimerait aussi le clic lui-même.
+		JavaScriptBridge.eval("""for (const type of ['mousedown', 'mouseup', 'auxclick'])
+			addEventListener(type, (e) => { if (e.button >= 3) e.preventDefault(); }, true);
+			addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });""", true)
 	Controls.apply()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var settings := ConfigFile.new()
 	if DisplayServer.get_name() != "headless" and settings.load(SETTINGS) == OK:
 		Controls.load_from(settings)
+		sensitivity = _number(settings.get_value("commandes", "sensibilité", 1.0), 0.1, 3.0, 1.0)
+		fov = _number(settings.get_value("commandes", "fov", 75.0), 50.0, 100.0, 75.0)
 		look = Look.clean(settings.get_value("joueur", "look", []))
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
 		if can_fullscreen and not on_web and settings.get_value("display", "fullscreen", false):
 			set_fullscreen(true)
+
+
+func _number(value: Variant, low: float, high: float, other: float) -> float:
+	return clampf(value, low, high) if (value is float or value is int) and is_finite(value) else other
 
 
 func _page(question: String) -> bool:
@@ -97,6 +122,10 @@ func _process(_dt: float) -> void:
 
 ## F11 ou Alt+Entrée. Traité avant l'interface, pour qu'Entrée n'active rien.
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4):
+		_pad = event.device
+	elif event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch:
+		_pad = -1
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or not can_fullscreen:
 		return
@@ -130,6 +159,8 @@ func save_settings() -> void:
 	settings.set_value("display", "fullscreen", fullscreen and not on_web)
 	settings.set_value("joueur", "look", look)
 	settings.set_value("tactile", "boutons", pads)
+	settings.set_value("commandes", "sensibilité", sensitivity)
+	settings.set_value("commandes", "fov", fov)
 	Controls.save_to(settings)
 	settings.save(SETTINGS)
 
@@ -156,6 +187,23 @@ func move_vector() -> Vector2:
 	return (Input.get_vector("left", "right", "forward", "back") + joystick).limit_length()
 
 
+## Stick droit de la manette, en radians par seconde. Doux près du centre.
+func stick_look() -> Vector2:
+	if ui_open:
+		return Vector2.ZERO
+	var stick := Input.get_vector("look_left", "look_right", "look_up", "look_down", 0.15)
+	return stick * stick.length() * Vector2(3.4, 2.4) * sensitivity
+
+
+## Fait vibrer la manette utilisée ou le téléphone, s'ils le permettent.
+func rumble(strength: float, seconds: float) -> void:
+	last_rumble = strength
+	if _pad >= 0:
+		Input.start_joy_vibration(_pad, strength * 0.7, strength, seconds)
+	elif touch:
+		Input.vibrate_handheld(int(seconds * 1000), strength)
+
+
 ## Touche maintenue, sauf si on est en train d'écrire ou de ranger.
 func held(action: String) -> bool:
 	return not ui_open and Input.is_action_pressed(action)
@@ -177,6 +225,7 @@ func hurt(amount: float) -> void:
 	health = maxf(0.0, health - amount)
 	_hurt_at = Time.get_ticks_msec()
 	hurt_taken.emit(amount)
+	rumble(0.6, 0.2)
 
 
 ## Au calme, la vie revient doucement.

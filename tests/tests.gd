@@ -3,6 +3,8 @@ extends Node
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
 ## Par internet : --net=online_host et --net=online_join, avec --relay=ws://…
+## Changement d'hôte et arrivée en cours de partie, à trois : --net=wifi_1 à wifi_3,
+## et --net=relais_1 à relais_3 par internet.
 ## Comptes : --net=accounts, avec le même relais.
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
@@ -34,6 +36,8 @@ func _ready() -> void:
 	elif not net.is_empty():
 		if net == "accounts":
 			await _test_accounts()
+		elif net.begins_with("wifi_") or net.begins_with("relais_"):
+			await _test_trio(int(net.right(1)), net.begins_with("relais_"))
 		else:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
@@ -133,7 +137,7 @@ func _test_puzzles() -> void:
 					while level.dials[i] != level.code[i] and not level.opened.has("safe"):
 						Net.request("dial", [i])
 			await _frames(1)
-		check(order.size() == Game.ITEMS.size() and near.call(spot.call("X")), "graine %d : tout s'obtient %s" % [seed_value, order])
+		check(order.size() == Game.ITEMS.size() - 1 and not order.has(Game.CAPE) and near.call(spot.call("X")), "graine %d : tout s'obtient %s" % [seed_value, order])
 		for i in 3:
 			level._try_exit()
 		check(level.remaining.is_empty(), "graine %d : la sortie s'ouvre" % seed_value)
@@ -497,6 +501,22 @@ func _menu_shots(folder: String) -> void:
 	Friends.list.clear()
 	main.hud._controls.pressed.emit()
 	await _shot(folder, "0_controles")
+	Game.touch = true
+	main.hud.show_home()
+	main.hud._controls.pressed.emit()
+	await _shot(folder, "0_controles_tactile")
+	Game.touch = false
+	main.hud.show_games()
+	main.hud.games.list = [{"kind": "net", "room": "123456", "players": ["Craftor", "Milo"], "phase": "chalet"}, {"kind": "net", "room": "777001", "players": ["Lila", "Noa_92", "", "Zoe"], "phase": ""}, {"kind": "solo", "room": "", "players": ["Max"], "phase": "descent"}]
+	main.hud.games._fill("")
+	await _shot(folder, "0_parties")
+	main.hud.show_join()
+	main.hud.show_hosts({"192.168.1.20": {"name": "Craftor", "count": 2, "playing": true}, "192.168.1.31": {"name": "Milo", "count": 1, "playing": false}})
+	await _shot(folder, "0_wifi")
+	Account.admin = true
+	main.hud.show_home()
+	await _shot(folder, "0_menu_admin")
+	Account.admin = false
 	main.hud.show_account()
 	await _shot(folder, "0_profil")
 	main.hud.show_wardrobe()
@@ -795,7 +815,7 @@ func _press(key: Key, alt := false) -> void:
 ## Plein écran sur PC. Le mode réel n'est vérifiable qu'avec une fenêtre.
 func _test_screen() -> void:
 	main._title()
-	check(main.hud._screen.visible, "le menu propose le plein écran")
+	check(main.hud._menu.find_children("*", "Button", true, false).all(func(button: Button) -> bool: return not button.text.contains("écran")), "plus de bouton Plein écran dans le menu")
 	for alt: bool in [false, true]:
 		var key := KEY_ENTER if alt else KEY_F11
 		var before := Game.fullscreen
@@ -806,10 +826,7 @@ func _test_screen() -> void:
 				await get_tree().create_timer(0.8).timeout
 				check((DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN) == Game.fullscreen, "la fenêtre suit (%s)" % DisplayServer.window_get_size())
 	check(main.phase == "menu" and not main.busy, "Alt+Entrée ne lance pas la partie")
-	var was := Game.fullscreen
-	main.hud._screen.pressed.emit()
-	check(Game.fullscreen != was, "le bouton bascule aussi")
-	main.hud._screen.pressed.emit()
+
 
 
 ## Il faut viser l'objet, et les murs bloquent.
@@ -928,7 +945,7 @@ func _test_controls() -> void:
 	event.physical_keycode = KEY_E
 	check(not event.is_action("interact"), "l'ancienne n'agit plus")
 	Controls.assign("lamp", KEY_G)
-	check(Controls.keys.lamp[0] == KEY_G and Controls.keys.interact[0] == KEY_F, "deux actions échangent leur touche")
+	check(Controls.keys.lamp[0] == KEY_G and Controls.keys.interact[0] == KEY_V, "deux actions échangent leur touche")
 	Controls.assign("run", -MOUSE_BUTTON_RIGHT)
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_RIGHT
@@ -946,7 +963,7 @@ func _test_controls() -> void:
 	saved.set_value("controls", "lamp", "n'importe quoi")
 	Controls.reset()
 	Controls.load_from(saved)
-	check(Controls.keys.lamp.is_empty() and Controls.keys.interact == [KEY_F], "un réglage illisible est ignoré, sans voler une touche prise")
+	check(Controls.keys.lamp.is_empty() and Controls.keys.interact == [KEY_V], "un réglage illisible est ignoré, sans voler une touche prise")
 	check(Controls.name_of("lamp") == "aucune", "l'absence de touche est affichée")
 	var stick := InputEventJoypadButton.new()
 	stick.button_index = JOY_BUTTON_A
@@ -954,6 +971,92 @@ func _test_controls() -> void:
 	main.hud._panel._wait_for("interact")
 	await _press(KEY_ESCAPE)
 	check(main.hud._panel.waiting.is_empty(), "Échap annule")
+	_test_new_keys()
+	# Sensibilité et champ de vision.
+	main.hud._panel._sliders.sensitivity.value = 2.0
+	main.hud._panel._sliders.fov.value = 90
+	check(Game.sensitivity == 2.0 and Game.fov == 90.0, "les réglettes changent la sensibilité et le FOV")
+	await _open("night")
+	var player: Player = main.player
+	await _frames(60)
+	check(absf(player.camera.fov - 90.0) < 1.0, "le champ de vision suit (%.0f°)" % player.camera.fov)
+	var turn := func(finger: float) -> float:
+		var from := player.rotation.y
+		Game.look_delta = Vector2(finger, 0)
+		await _frames(2)
+		return absf(angle_difference(from, player.rotation.y))
+	var fast: float = await turn.call(40.0)
+	Game.sensitivity = 1.0
+	Game.fov = 75.0
+	check(absf(fast - 2.0 * await turn.call(40.0)) < 0.01, "deux fois plus sensible, on tourne deux fois plus")
+	# Stick droit de la manette.
+	var yaw := player.rotation.y
+	var place := player.global_position
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	await _frames(20)
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	check(angle_difference(yaw, player.rotation.y) < -0.5 and player.global_position.distance_to(place) < 0.3, "le stick droit regarde, sans marcher")
+	_stick(JOY_AXIS_RIGHT_Y, -1.0)
+	await _frames(20)
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	check(player.camera.rotation.x > 0.3, "vers le haut aussi")
+	yaw = player.rotation.y
+	_stick(JOY_AXIS_LEFT_Y, -1.0)
+	await _frames(30)
+	_stick(JOY_AXIS_LEFT_Y, 0.0)
+	check(player.global_position.distance_to(place) > 0.5 and is_equal_approx(yaw, player.rotation.y), "le stick gauche marche, sans tourner")
+	Controls.reset()
+
+
+func _stick(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+
+
+## Touches de la version 0.7, et passage depuis les anciennes.
+func _test_new_keys() -> void:
+	Controls.reset()
+	var hit := func(action: String, code: int, location := KEY_LOCATION_UNSPECIFIED) -> bool:
+		if code < 0:
+			var click := InputEventMouseButton.new()
+			click.button_index = -code as MouseButton
+			return click.is_action(action)
+		var key := InputEventKey.new()
+		key.physical_keycode = code as Key
+		key.location = location
+		return key.is_action(action)
+	check(hit.call("run", KEY_X) and hit.call("forward", KEY_W) and hit.call("interact", -MOUSE_BUTTON_RIGHT), "W avance, X court, clic droit agit")
+	check(hit.call("crouch", KEY_SHIFT, KEY_LOCATION_RIGHT) and not hit.call("crouch", KEY_SHIFT, KEY_LOCATION_LEFT), "seule la touche Maj de droite accroupit")
+	var slots: Array[int] = [-MOUSE_BUTTON_XBUTTON2, KEY_SECTION, KEY_E, KEY_R, KEY_F, KEY_C, KEY_G, KEY_Q, -MOUSE_BUTTON_XBUTTON1]
+	check(range(9).all(func(i: int) -> bool: return hit.call("slot_%d" % (i + 1), slots[i])), "les neuf cases ont leurs touches")
+	check(Controls.name_of("slot_1") == "Souris 5" and Controls.name_of("slot_9") == "Souris 4" and Controls.name_of("slot_2") == "<" and Controls.name_of("crouch") == "Maj droite", "elles sont bien nommées")
+	var french := Controls._defaults(true)
+	check(french.forward == [KEY_Z, KEY_W, KEY_UP] and french.view == [KEY_4] and not french.slot_4.has(KEY_4), "clavier français : W et Z avancent, ' change la vue")
+	for table: Dictionary in [french, Controls._defaults(false)]:
+		var all := []
+		for list: Array in table.values():
+			all.append_array(list)
+		check(all.all(func(code: int) -> bool: return all.count(code) == 1), "aucune touche pour deux actions")
+	# Un joueur de la 0.6 : ses choix restent, les touches d'origine changent.
+	var old := ConfigFile.new()
+	for entry: Array in [["forward", [KEY_W, KEY_UP]], ["run", [KEY_SHIFT]], ["interact", [KEY_E]], ["lamp", [KEY_L]], ["slot_3", [KEY_3, KEY_KP_3]], ["chat", [KEY_Y]]]:
+		old.set_value("controls", entry[0], entry[1])
+	Controls.load_from(old)
+	check(Controls.keys.run == [KEY_X] and Controls.keys.interact == [-MOUSE_BUTTON_RIGHT] and Controls.keys.slot_3[0] == KEY_E, "les nouvelles touches remplacent les anciennes")
+	old.set_value("controls", "forward", [KEY_Z, KEY_UP])
+	old.set_value("controls", "crouch", [KEY_SHIFT, KEY_C])
+	Controls.load_from(old)
+	check(Controls.keys.forward == [KEY_Z, KEY_UP] and Controls.keys.crouch == [KEY_SHIFT | Controls.RIGHT_SIDE] and Controls.keys.slot_6[0] == KEY_C, "les anciens secours libèrent leur touche")
+	check(Controls.keys.lamp == [KEY_L] and Controls.keys.chat == [KEY_Y], "sauf celles que le joueur avait choisies")
+	Controls.assign("run", KEY_SHIFT)
+	var saved := ConfigFile.new()
+	Controls.save_to(saved)
+	Controls.reset()
+	Controls.load_from(saved)
+	check(Controls.keys.run[0] == KEY_SHIFT, "un choix fait depuis est gardé, même s'il ressemble à l'ancien")
+	check(hit.call("run", KEY_SHIFT, KEY_LOCATION_LEFT) and not hit.call("run", KEY_SHIFT, KEY_LOCATION_RIGHT), "les deux touches Maj ne se mélangent pas")
 	Controls.reset()
 
 
@@ -1022,11 +1125,26 @@ func _test_room(hosting: bool) -> void:
 		check(await _until(func() -> bool: return reasons.size() == 1, 600), "un code inconnu est refusé")
 		check(reasons == [Net.REFUSALS.none], "le motif est expliqué %s" % [reasons])
 		check(not Net.online, "on revient au menu")
-		await get_tree().create_timer(2.0).timeout
+		check(await _room_open(CODE), "l'hôte a ouvert le salon")
 		check(Net._open_room(CODE, true), "on demande un code déjà pris")
 		check(await _until(func() -> bool: return Net.room != CODE and Net._joining == 0.0 and Net.online, 600), "un autre code est tiré")
 		check(Net.join_online(CODE), "connexion avec le code")
 	Net.lost.disconnect(note)
+
+
+## Attend qu'un salon existe, sans y entrer : avec une fausse version, le relais
+## répond « version » s'il existe, « none » sinon.
+func _room_open(code: String) -> bool:
+	for i in 60:
+		var probe := RelayPeer.new()
+		probe.open(Net.relay_url, code, false, "sonde")
+		while probe._status != MultiplayerPeer.CONNECTION_DISCONNECTED:
+			probe._poll()
+			await get_tree().process_frame
+		if probe.refusal == "version":
+			return true
+		await get_tree().create_timer(0.3).timeout
+	return false
 
 
 # --- Deux processus ---------------------------------------------------------------
@@ -1047,6 +1165,8 @@ func _test_net(hosting: bool, online: bool) -> void:
 	print("== net ", "hôte" if hosting else "invité")
 	const TEST_PORT := 24599
 	Game.look[Look.COAT] = 2 if hosting else 4
+	if not hosting: # Appareil lent : il charge chaque phase après l'hôte.
+		Net.travelling.connect(func(_next: String, _seed: int) -> void: OS.delay_msec(1500))
 	var lines: Array[String] = []
 	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
 	if online:
@@ -1098,19 +1218,28 @@ func _test_net(hosting: bool, online: bool) -> void:
 		level.santa.reset_to(Maze.world(Vector2i(3, 5)))
 	var there := Maze.world(Vector2i(3, 5))
 	check(await _until(func() -> bool: return level.santa.global_position.distance_to(there) < 0.5, 600), "même position du Père Noël")
-	# Dix coups de l'hôte mettent l'invité à terre ; l'hôte le réanime.
-	await get_tree().create_timer(0.5).timeout
+	# Les coups de l'hôte mettent l'invité à terre ; l'hôte le réanime.
+	check(await _until(func() -> bool: return _other() != null and _other()._known, 60 * 20), "l'autre a fini de charger")
+	await get_tree().create_timer(1.0).timeout
 	if hosting:
 		main.player.look_at(Vector3(_other().global_position.x, main.player.global_position.y, _other().global_position.z))
+		var gap: float = main.player.global_position.distance_to(_other().global_position)
+		var shared := []
+		var spy := func(_sender: int, what: String, _args: Array) -> void: shared.append(what)
+		Net.shared.connect(spy)
 		main.player.punch()
+		check(shared.has("hit"), "le coup de poing touche (%.1f m, %s, mode %d, moi %d)" % [gap, _other().can_fall(), _other().mode, main.player.mode])
+		Net.shared.disconnect(spy)
 		await get_tree().create_timer(0.6).timeout
 		check(not level.downed.has(foe), "un coup ne renverse pas")
 		for i in 9:
 			await get_tree().create_timer(0.1).timeout
+			if i == 7:
+				check(not level.downed.has(foe), "huit coups non plus")
 			Net.share("hit", [foe, Vector3.ZERO])
 	else:
 		check(await _until(func() -> bool: return Game.health <= 90.0, 900), "un coup retire 10 %")
-	check(await _until(func() -> bool: return level.downed.size() == 1, 1200), "à 0 %, l'invité est à terre chez les deux")
+	check(await _until(func() -> bool: return level.downed.size() == 1, 1200), "à 0 %%, l'invité est à terre chez les deux (vie %.0f)" % Game.health)
 	await get_tree().create_timer(1.0).timeout
 	if hosting:
 		check(Game.chances == 4, "l'autre est debout : aucune chance perdue")
@@ -1244,6 +1373,8 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main.level._safe = 0.0
 		check(await _until(func() -> bool: return main.level.blasts > 0, 900), "percuté, j'explose")
 	await get_tree().create_timer(0.5).timeout
+	var reasons: Array[String] = []
+	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
 	if hosting:
 		main.level.stage = main.level.Stage.DONE
 		Net.ready_for("win")
@@ -1254,13 +1385,11 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main.level.stage = main.level.Stage.DONE
 		Net.ready_for("win")
 	check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
-	var reasons: Array[String] = []
-	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
 	if online and hosting:
 		await get_tree().create_timer(0.5).timeout
 		Net.kick(foe)
 	elif online:
-		check(await _until(func() -> bool: return reasons.size() == 1, 900) and reasons[0].contains("admin"), "expulsé avec une explication")
+		check(await _until(func() -> bool: return reasons.size() == 1, 900) and reasons[0].contains("admin"), "expulsé avec une explication %s" % [reasons])
 	if hosting:
 		check(await _until(func() -> bool: return Net.peers().size() == 1, 60 * 10), "le départ de l'invité est détecté")
 	else:
@@ -1368,13 +1497,47 @@ func _test_hotbar() -> void:
 	await _frames(60)
 	_release()
 	check(player.stamina < 0.95 and bar.player == player, "la barre de sprint se vide en courant")
+	# Jeter un objet : le lâcher hors du cadre de l'inventaire.
+	var loot: Loot = main.level.loot
+	var away := Vector2(30, bar.size.y / 2)
+	bar.open()
+	check(bar.outside(away) and not bar.outside(bar.cell(12).get_center()) and not bar.outside(bar.cell(3).get_center()), "le dehors est bien dehors")
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(9, 13)) + Vector3.UP * 0.05))
+	_click(bar.cell(2).get_center(), true)
+	_click(away, false)
+	await _frames(2)
+	check(loot.things[1].item == "Fusible" and loot.things[1].holder == Loot.LYING and Game.slots[2].is_empty(), "glissé dehors, l'objet est jeté")
+	bar.close()
+	await _frames(80)
+	var gap: Vector3 = loot.things[1].node.global_position - player.global_position
+	check(Vector2(gap.x, gap.z).length() > 1.4 and gap.x > 1.0 and absf(gap.y) < 0.4 and loot.things[1].holder == Loot.LYING, "il tombe devant soi, au sol, et y reste (%.1f m)" % gap.length())
+	bar.open()
+	for spot: Vector2 in [bar.cell(1).get_center(), away]:
+		for down: bool in [true, false]:
+			_click(spot, down)
+	bar.close()
+	await _frames(2)
+	check(loot.things[2].holder == Loot.LYING, "cliquer l'objet puis cliquer dehors le jette aussi")
+	player.place(Transform3D(Basis(Vector3.UP, PI / 2), player.global_position - Vector3(1.5, 0, 0)))
+	await _frames(20)
+	player.place(Transform3D(Basis.IDENTITY, loot.things[1].node.global_position + Vector3(0.4, 0, 0)))
+	check(await _until(func() -> bool: return loot.things[1].holder == 1 and loot.things[2].holder == 1, 90), "revenir dessus le ramasse")
+	# Contre un mur, il ne passe pas à travers.
+	player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(9, 13)) + Vector3.UP * 0.05))
+	var spot := player.throw_point()
+	check(main.level.maze.walkable(Maze.cell_of(spot)), "jamais dans un mur")
+	Net.event("thrown", [1, spot, player.eye()])
+	await _frames(60)
+	check(loot.things[1].holder == Loot.LYING, "tombé à ses pieds, il n'est pas repris aussitôt")
+	Game.item_thrown.emit(20)
+	check(loot.things.size() == 5, "une case vide ne jette rien")
 
 
 func _fake_player(at: Vector3) -> Avatar:
 	var other := Avatar.create(99, main.level.skiing)
 	other.add_to_group("avatars")
 	main.add_child(other)
-	other._apply(99, [at, 0.0, 0.0, Player.Mode.SKI if main.level.skiing else Player.Mode.WALK, false, false, 0.0])
+	other._apply(99, [at, 0.0, 0.0, Player.Mode.SKI if main.level.skiing else Player.Mode.WALK, false, false, 0.0, false])
 	return other
 
 
@@ -1437,7 +1600,10 @@ func _test_pads() -> void:
 	Game.touch = true
 	Game.pads.clear()
 	hud.show_home()
-	check(hud._pads.visible and not hud._controls.visible, "le réglage est proposé au doigt")
+	hud._controls.pressed.emit()
+	check(hud._panel._sliders.fov.is_visible_in_tree() and not hud._panel._grid.visible, "au doigt, les contrôles règlent la sensibilité et le FOV, sans touches")
+	main._title()
+	check(hud._pads.visible, "le réglage est proposé au doigt")
 	hud._pads.pressed.emit()
 	await _frames(3)
 	check(hud.editor.opened and hud._touch.visible and not hud._menu.visible, "l'écran de réglage s'ouvre")
@@ -1527,7 +1693,12 @@ func _test_life() -> void:
 	var other := _fake_player(here + Vector3(1.2, 0, 0))
 	await _frames(3)
 	check(Game.health == 100.0 and hud._health.visible and hud._health.box().end.x > hud._health.size.x - 40 and hud._health.box().position.y < 40, "barre de vie pleine, en haut à droite")
-	for i in 6:
+	var shade := func(part: float) -> Color: return HealthBar.color_at(part)
+	check(shade.call(1.0).g > shade.call(1.0).r and shade.call(0.66).r > 0.9 and shade.call(0.66).g > 0.75 and shade.call(0.33).g > 0.4 and shade.call(0.33).g < 0.7 and shade.call(0.0).g < 0.3, "verte, puis jaune, orange et rouge")
+	Game.last_rumble = 0.0
+	main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
+	check(Game.last_rumble == 0.6, "un coup fait vibrer")
+	for i in 5:
 		main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
 	check(Game.health == 40.0 and player.mode == Player.Mode.WALK, "six coups : 40 %, toujours debout")
 	await _frames(5)
@@ -1545,6 +1716,7 @@ func _test_life() -> void:
 	Game.fast = false
 	main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
 	check(Game.health == 0.0 and player.mode == Player.Mode.DEAD and level.downed.has(1), "à 0 %, ragdoll")
+	check(Game.last_rumble == 1.0, "mourir fait vibrer plus fort")
 	await _frames(5)
 	check(player.outer.current and hud._down.visible, "troisième personne sur son propre corps")
 	await _frames(60)
@@ -1701,6 +1873,14 @@ func _test_chat() -> void:
 	check(chat.opened and chat.entry.text == "/", "« / » ouvre le chat avec /")
 	await _press(KEY_ESCAPE)
 	check(not chat.opened and not main.hud.menu_open(), "Échap ferme le chat")
+	for code: Key in [KEY_KP_DIVIDE, KEY_SLASH]:
+		var press := InputEventKey.new()
+		press.keycode = code
+		press.pressed = true
+		Input.parse_input_event(press)
+		await _frames(3)
+		check(chat.opened and chat.entry.text == "/", "aussi avec %s" % OS.get_keycode_string(code))
+		await _press(KEY_ESCAPE)
 	var refusal := "|Les commandes sont réservées aux admins."
 	var commands := Commands.new(main)
 	for name in commands.list:
@@ -1798,10 +1978,41 @@ func _test_creative() -> void:
 	await _frames(2)
 	check(Game.items == Game.ITEMS, "toucher un objet le donne %s" % [Game.items])
 	bar.close()
+	check(not level.loot.things.slice(0, 5).any(func(thing: Dictionary) -> bool: return thing.item == Game.CAPE), "la cape n'est pas posée sur la carte")
 	check(level.loot.things.slice(0, 5).all(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]), "ceux du chalet restent à leur place")
 	await _type("/gm 0")
 	check(not Net.is_creative(1) and not player.flying, "/gm 0 revient en survie")
 	check(level.santa.touches(player), "le Père Noël redevient dangereux")
+	# Cape d'invisibilité : clic droit pour la mettre, puis l'enlever.
+	var use := InputEventMouseButton.new()
+	use.button_index = MOUSE_BUTTON_RIGHT
+	use.pressed = true
+	player.target = null
+	player._unhandled_input(use)
+	check(not player.invisible, "sans la cape en main, le clic droit ne cache pas")
+	bar.select(Game.slots.find(Game.CAPE))
+	player._unhandled_input(use)
+	check(player.invisible and not level.santa.touches(player) and not level.santa.sees(player), "clic droit : invisible, même pour le Père Noël")
+	Game.view = 1
+	await _frames(3)
+	check(player.outer.current and not player.figure.visible, "on ne se voit plus soi-même")
+	Game.view = 0
+	player.target = null
+	player._unhandled_input(use)
+	check(not player.invisible and level.santa.touches(player), "clic droit encore : visible")
+	player.target = null
+	player._unhandled_input(use)
+	var other := _fake_player(player.global_position + Vector3(1, 0, 0))
+	await _frames(2)
+	check(other.visible, "un autre joueur se voit")
+	other._apply(99, [other._goal, 0.0, 0.0, Player.Mode.WALK, false, true, 0.0, true])
+	await _frames(2)
+	check(not other.visible and not other.can_fall() and not level.santa.touches(other), "invisible, il disparaît, avec sa lampe et son nom")
+	other.free()
+	Game.item_thrown.emit(Game.slots.find(Game.CAPE))
+	await _frames(3)
+	check(not player.invisible and not Game.slots.has(Game.CAPE), "jeter la cape rend visible")
+	await _frames(3)
 	bar.open()
 	_click(bar.creative_button().get_center(), true)
 	check(not bar.catalog_open(), "le bouton a disparu")
@@ -1833,7 +2044,8 @@ func _test_clouds() -> void:
 	check(sky != null and sky._clouds.size() >= 8, "le ciel a des nuages")
 	for i in BlockCloud.MESHES.size():
 		var mesh: ArrayMesh = load("res://assets/clouds/%s.res" % BlockCloud.MESHES[i])
-		check(mesh.surface_get_array_len(0) > 4000, "forme %d (%d faces)" % [i, mesh.surface_get_array_len(0) / 4])
+		var box := mesh.get_aabb().size
+		check(mesh.surface_get_array_len(0) > 4000 and minf(box.x, box.z) > 2.5 * box.y, "forme large et basse %d (%d faces)" % [i, mesh.surface_get_array_len(0) / 4])
 	var cloud: Dictionary = sky._clouds[0]
 	var before: Vector3 = cloud.at
 	var edge: float = cloud.material.get_shader_parameter("erosion")
@@ -1956,10 +2168,175 @@ func _test_accounts() -> void:
 	await order.call("/op " + visitor)
 	check(lines[-1].contains("invité"), "un invité doit d'abord créer un compte")
 	await _friendship(name, visitor)
+	await _games(visitor)
 	var session := Account.token
 	await Account.ask({"op": "logout", "token": session})
 	await Account.refresh()
 	check(Account.title.is_empty() and Account.token.is_empty() and not Account.admin, "une session fermée est oubliée")
+
+
+## Parties en cours : pour les admins seulement. Le joueur courant est Scorpion.
+func _games(visitor: String) -> void:
+	var chief := Account.token
+	main.hud.show_home()
+	check(Account.admin and main.hud._games.visible, "un admin a le bouton Parties en cours")
+	Account.admin = false
+	Account.changed.emit()
+	check(not main.hud._games.visible, "un joueur normal ne l'a pas")
+	Account.admin = true
+	Account.changed.emit()
+	var code := "%06d" % randi_range(0, 999999)
+	check(Net._open_room(code, true), "une partie s'ouvre")
+	await _until(func() -> bool: return Net._joining == 0.0, 600)
+	Net.phase = "chalet"
+	Net._tell_relay()
+	await get_tree().create_timer(0.8).timeout
+	var seen := func() -> Dictionary:
+		for game: Dictionary in (await Account.ask({"op": "rooms", "token": chief})).get("list", []):
+			if game.room == code:
+				return game
+		return {}
+	var game: Dictionary = await seen.call()
+	check(game.get("players") == ["Scorpion"] and game.get("phase") == "chalet", "elle est dans la liste %s" % [game])
+	await main.hud.games.refresh()
+	var texts: Array = main.hud.games._rows.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
+	check(texts.any(func(text: String) -> bool: return text.contains(Hud.spaced(code)) and text.contains("dans le chalet")), "l'écran la montre")
+	Net.leave()
+	await get_tree().create_timer(0.8).timeout
+	check((await seen.call()).is_empty(), "terminée, elle disparaît")
+	await Account.ask({"op": "friends", "token": chief, "room": "", "doing": "solo:ski"})
+	var list: Array = (await Account.ask({"op": "rooms", "token": chief})).get("list", [])
+	check(list.any(func(one: Dictionary) -> bool: return one.kind == "solo" and one.players == ["Scorpion"] and one.phase == "ski"), "une partie en solo y est aussi")
+	await Account.ask({"op": "friends", "token": chief, "room": "", "doing": ""})
+	Account.token = ""
+	var error := await Account.guest(visitor + "z")
+	check(error.is_empty() and (await Account.ask({"op": "rooms", "token": Account.token})).get("error") == "admin", "le serveur la refuse à un joueur normal " + error)
+	check((await Account.ask({"op": "rooms", "token": "faux"})).get("error") == "session", "et à un inconnu")
+	Account.token = chief
+	await Account.refresh()
+
+
+## Trois joueurs : le 3 arrive en cours de partie, l'hôte part, puis revient, et
+## le nouvel hôte part à son tour.
+func _test_trio(who: int, online: bool) -> void:
+	print("== trio ", who, " internet" if online else " Wi-Fi")
+	var peer := RelayPeer.new()
+	for id in [5, 6]:
+		peer._add(id)
+		peer._incoming.append({"from": id, "mode": 0, "channel": 0, "data": PackedByteArray([1])})
+	peer._control('{"t":"leave","id":5}')
+	check(peer._get_available_packet_count() == 1 and peer._get_packet_peer() == 6, "rien n'arrive d'un joueur déjà parti")
+	const CODE := "434343"
+	const TRIO_PORT := 24598
+	Game.look[Look.COAT] = who
+	var enter := func() -> bool:
+		if online:
+			return Net.join_online(CODE)
+		return Net.join("127.0.0.1", TRIO_PORT)
+	var reasons: Array[String] = []
+	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
+	Net.lost.connect(func(reason: String) -> void: print("  perdu : ", reason, " à ", Time.get_ticks_msec()))
+	var others := func() -> Array: return get_tree().get_nodes_in_group("avatars").filter(func(node: Node) -> bool: return not node.is_queued_for_deletion())
+	var together := func(count: int) -> bool: return Net.peers().size() == count and others.call().size() == count - 1 and others.call().all(func(node: Avatar) -> bool: return node._known)
+	var wait := func(seconds: float) -> void: await get_tree().create_timer(seconds).timeout
+	if who == 1:
+		check(Net._open_room(CODE, true) if online else Net.host(TRIO_PORT), "la partie est ouverte")
+	elif who == 2:
+		if online:
+			check(await _room_open(CODE), "l'hôte a ouvert le salon")
+		else:
+			await wait.call(1.5)
+		check(enter.call(), "le 2 se connecte")
+	if who < 3:
+		check(await _until(func() -> bool: return Net.peers().size() == 2 and Net._greeted, 60 * 20), "deux joueurs au salon")
+		await wait.call(0.5)
+		if who == 1:
+			Net.travel("chalet")
+		check(await _in_phase("chalet"), "la partie commence à deux")
+		main.level.loot.set_physics_process(false)
+		if who == 1:
+			main.level.santa.active = false
+			await wait.call(0.5)
+			Net.event("opened", ["levers"])
+			Net.event("dials", [[4, 2, 7]])
+			Net.event("dropped", [1, Vector3.ZERO])
+		else:
+			await _until(func() -> bool: return main.level.loot.things[0].holder == Loot.LYING, 600)
+			Net.request("take", [0])
+		check(await _until(func() -> bool: return main.level.loot.things[0].holder > 1, 600), "le 2 porte un objet")
+	else:
+		# Il arrive bien après le début.
+		await wait.call(9.0)
+		if not online:
+			Net.search()
+			for i in 6:
+				if Net.hosts.is_empty():
+					Net._udp.set_dest_address("127.0.0.1", Net.PROBE_PORT)
+					Net._udp.put_packet((Net.VERSION + "?").to_utf8_buffer())
+					await wait.call(0.5)
+			check(not Net.hosts.is_empty() and Net.hosts.values()[0].count >= 1, "la recherche Wi-Fi trouve une partie %s" % [Net.hosts])
+		check(enter.call(), "le 3 se connecte en pleine partie")
+		check(await _in_phase("chalet"), "il arrive directement dans le chalet")
+		main.level.loot.set_physics_process(false)
+	var level: Node = main.level
+	check(await _until(func() -> bool: return together.call(3), 60 * 25), "les trois se voient")
+	check(level.opened.has("levers") and level.dials == [4, 2, 7], "le chalet est dans le même état pour tous")
+	var second: int = level.loot.things[0].holder
+	check(second > 1 and (second == Net.me()) == (who == 2) and Game.items.size() == (1 if who == 2 else 0), "l'objet du 2 est toujours à lui")
+	check(Net.host_id == 1 and Game.chances == 4, "l'hôte et les chances sont connus")
+	var mine := Net.me()
+	await wait.call(1.5)
+	# L'hôte s'en va.
+	if who == 1:
+		Net.request("take", [3])
+		await wait.call(0.8)
+		check(Game.items.size() == 1, "l'hôte porte un objet")
+		await wait.call(0.8)
+		main._on_quit()
+	else:
+		check(await _until(func() -> bool: return level.loot.things[3].holder == 1, 600), "l'objet de l'hôte est à lui")
+		check(await _until(func() -> bool: return Net.host_id == second, 60 * 20), "le plus ancien devient l'hôte")
+		check(Net.is_host() == (who == 2) and Net.me() == mine, "un seul hôte, chacun garde son numéro")
+		check(await _until(func() -> bool: return together.call(2), 60 * 20), "l'autre joueur est toujours là")
+		check(main.phase == "chalet" and main.level == level and reasons.is_empty(), "la partie continue")
+		check(level.santa.puppet == (who == 3), "le Père Noël obéit au nouvel hôte")
+		check(await _until(func() -> bool: return level.loot.things[3].holder == Loot.LYING, 600), "l'objet de l'ancien hôte est revenu")
+		await wait.call(0.5)
+		if who == 3:
+			Net.request("take", [3])
+		check(await _until(func() -> bool: return level.loot.things[3].holder not in [Loot.LYING, second], 600), "les demandes arrivent au nouvel hôte")
+		if who == 2:
+			level.santa.active = false
+			level.santa.reset_to(Maze.world(Vector2i(3, 5)))
+		check(await _until(func() -> bool: return level.santa.global_position.distance_to(Maze.world(Vector2i(3, 5))) < 0.5, 600), "ses décisions sont suivies")
+	# L'ancien hôte revient avec le même code, comme simple joueur.
+	if who == 1:
+		await wait.call(9.0)
+		check(enter.call(), "l'ancien hôte revient")
+		check(await _in_phase("chalet"), "dans la partie en cours")
+		main.level.loot.set_physics_process(false)
+		level = main.level
+	check(await _until(func() -> bool: return together.call(3), 60 * 25), "de nouveau trois")
+	check(Net.is_host() == (who == 2) and level.loot.things[0].holder == Net.host_id, "le 2 reste l'hôte, avec son objet")
+	await wait.call(1.5)
+	# Le deuxième hôte emmène tout le monde, puis part : reste le 3 comme hôte.
+	if who == 2:
+		Net.travel("descent")
+	check(await _in_phase("descent"), "le nouvel hôte change la phase")
+	check(await _until(func() -> bool: return main.level.others.size() == 2, 600), "trois motoneiges")
+	await wait.call(1.5)
+	if who == 2:
+		main._on_quit()
+		check(not Net.online and Net.is_host() and Net.me() == 1, "parti, on redevient son propre hôte")
+	else:
+		check(await _until(func() -> bool: return Net.peers().size() == 2 and Net.host_id != second and Net.is_host() == (who == 3) and main.level.others.size() == 1, 60 * 20), "deuxième changement d'hôte")
+		check(main.phase == "descent" and reasons.is_empty(), "sans quitter la descente")
+		await wait.call(1.0)
+		main.level.stage = main.level.Stage.DONE
+		Net.ready_for("win")
+		check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
+		await wait.call(1.0)
+	Net.leave()
 
 
 ## Amis : le joueur courant (Scorpion) et un compte, puis un invité qui change de nom.

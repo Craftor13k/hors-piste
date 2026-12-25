@@ -19,6 +19,7 @@ var list: Array[Dictionary] = []
 var _left := 1.0
 var _busy := false
 var _room := ""
+var _doing := ""
 var _known: Dictionary[String, bool] = {}
 
 
@@ -36,14 +37,21 @@ func waiting() -> int:
 	return list.filter(func(friend: Dictionary) -> bool: return friend.state == "received").size()
 
 
-## Le code n'est donné que tant qu'on peut encore entrer dans le salon.
+## On peut entrer dans un salon même quand la partie est commencée.
 func open_room() -> String:
-	return Net.room if Net.online and not Net.playing and Net._joining <= 0.0 else ""
+	return Net.room if Net.online and Net._joining <= 0.0 else ""
+
+
+## Partie sans salon sur le serveur, pour la liste des admins.
+func doing() -> String:
+	if not Net.playing or not Net.room.is_empty() or not Net.is_host():
+		return ""
+	return ("wifi:" if Net.online else "solo:") + Net.phase
 
 
 func _process(dt: float) -> void:
 	_left -= dt
-	if _left <= 0.0 or open_room() != _room:
+	if _left <= 0.0 or open_room() != _room or doing() != _doing:
 		refresh()
 
 
@@ -54,8 +62,9 @@ func refresh() -> void:
 	_busy = true
 	_left = EVERY
 	_room = open_room()
+	_doing = doing()
 	var token := Account.token
-	var answer := await Account.ask({"op": "friends", "token": token, "room": _room})
+	var answer := await Account.ask({"op": "friends", "token": token, "room": _room, "doing": _doing})
 	_busy = false
 	if token == Account.token and answer.has("ok"):
 		_accept(answer)

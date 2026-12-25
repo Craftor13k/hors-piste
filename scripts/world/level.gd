@@ -40,6 +40,38 @@ func on_event(_sender: int, what: String, args: Array) -> void:
 		loot.event(what, args)
 
 
+## Ce que doit savoir un joueur qui arrive en cours de partie.
+func snapshot() -> Dictionary:
+	var bodies := []
+	for id in corpses:
+		var corpse := corpses[id]
+		if corpse.torso():
+			bodies.append([id, corpse.peer, corpse.torso().global_position, corpse.waiting()])
+	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies}
+
+
+## Reçu à l'arrivée, ou d'un nouvel hôte : peut être appliqué plusieurs fois.
+func restore(_sender: int, _what: String, args: Array) -> void:
+	var now: Dictionary = args[0]
+	if now.is_empty():
+		return
+	Game.chances = now.chances
+	loot.restore(now.loot)
+	for body: Array in now.bodies:
+		if corpses.has(body[0]):
+			continue
+		var corpse := Corpse.drop(self, body[0], body[1], skiing, Transform3D(Basis.IDENTITY, body[2] - Vector3.UP * 0.9), Vector3.ZERO)
+		corpses[body[0]] = corpse
+		_deaths[body[1]] = maxi(_deaths.get(body[1], 0), int(str(body[0]).get_slice(":", 1)))
+		if body[3]:
+			downed[body[1]] = corpse
+
+
+## Ce joueur vient de devenir l'hôte.
+func take_over() -> void:
+	pass
+
+
 func on_peer_left(peer: int) -> void:
 	if Net.is_host() and not loot.carried(peer).is_empty():
 		Net.event("returned", [peer])
@@ -63,6 +95,13 @@ func spawn_offset(slot: int) -> Vector3:
 ## Objet demandé dans l'inventaire créatif.
 func conjure(item: String) -> void:
 	Net.request("conjure", [Game.ITEMS.find(item)])
+
+
+## Objet sorti de l'inventaire : il tombe devant soi.
+func throw_away(slot: int) -> void:
+	var index := loot.held(Net.me(), Game.slots[slot])
+	if player and index >= 0 and player.mode in [Player.Mode.WALK, Player.Mode.SKI]:
+		Net.request("throw", [index, player.throw_point()])
 
 
 func peer_of(node: Node3D) -> int:

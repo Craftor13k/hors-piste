@@ -224,7 +224,7 @@ func _kick(sender: int, args: PackedStringArray) -> String:
 	var who := _find(sender, args)
 	if who == 0:
 		return "Joueur introuvable."
-	if who == sender or who == 1:
+	if who == sender or who == Net.host_id:
 		return "On ne peut expulser ni soi-même, ni l'hôte."
 	var name := Net.title(who)
 	Net.kick(who)

@@ -56,9 +56,13 @@ func hear(where: Vector3, radius: float) -> void:
 	_go_to(where)
 
 
-## Comme dans tout mode créatif, il ne peut ni voir ni toucher ces joueurs.
+## Il ne peut ni voir ni toucher un joueur en créatif ou invisible.
+func _ignored(target: Node3D) -> bool:
+	return target.invisible or Net.is_creative((target as Avatar).peer if target is Avatar else Net.me())
+
+
 func _hittable(target: Node3D) -> bool:
-	if Net.is_creative((target as Avatar).peer if target is Avatar else Net.me()):
+	if _ignored(target):
 		return false
 	return target.mode not in [Player.Mode.HIDDEN, Player.Mode.FROZEN, Player.Mode.DEAD]
 
@@ -185,7 +189,7 @@ func _hunt() -> bool:
 		_saw_hiding = false
 		_unseen = 0.0
 		_last_seen = nearest.feet()
-	elif state == State.CHASE and is_instance_valid(_prey) and _prey.mode == Player.Mode.HIDDEN and not Net.is_creative((_prey as Avatar).peer if _prey is Avatar else Net.me()):
+	elif state == State.CHASE and is_instance_valid(_prey) and _prey.mode == Player.Mode.HIDDEN and not _ignored(_prey):
 		# Entré dans l'armoire sous ses yeux : il vient l'en sortir.
 		if _unseen < 0.6:
 			_saw_hiding = true

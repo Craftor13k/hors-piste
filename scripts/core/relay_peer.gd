@@ -6,6 +6,8 @@ extends MultiplayerPeerExtension
 ## différence avec le réseau local.
 
 signal rights_changed ## Le serveur vient de revoir qui est admin.
+signal host_changed(id: int) ## L'hôte est parti, le relais en a désigné un autre.
+signal joined ## Entré dans le salon d'un autre joueur.
 
 const PING_EVERY := 5.0
 const SILENCE := 16.0
@@ -15,6 +17,7 @@ const CROWDED := 24000 ## Octets en attente au-delà desquels on saute des posit
 var refusal := "" ## Motif donné par le relais : taken, none, version, playing, full, identity, twin.
 var names: Dictionary[int, String] = {} ## Pseudos garantis par le serveur.
 var admins: Dictionary[int, bool] = {}
+var host := 1
 var _room_url := ""
 var _token := ""
 var _asking := false ## On demande d'abord un billet, preuve d'identité à usage unique.
@@ -38,7 +41,7 @@ func open(relay: String, room: String, hosting: bool, version: String, token := 
 	_id = 1 if hosting else 0
 	_ws.inbound_buffer_size = 1 << 18
 	_ws.outbound_buffer_size = 1 << 18
-	_room_url = "%s/room/%s?host=%d&v=%s" % [relay, room, int(hosting), version.uri_encode()]
+	_room_url = "%s/room/%s?host=%d&heir=1&v=%s" % [relay, room, int(hosting), version.uri_encode()]
 	_token = token
 	_asking = not token.is_empty()
 	var error := _ws.connect_to_url(relay + "/account" if _asking else _room_url)
@@ -120,8 +123,14 @@ func _control(text: String) -> void:
 			_identify(_id, data)
 			for who: Dictionary in data.get("who", []):
 				_identify(int(who.id), who)
+			host = int(data.get("host", 1))
 			for id: float in data.peers:
 				_add(int(id))
+			if not _hosting:
+				joined.emit()
+		"host":
+			host = int(data.id)
+			host_changed.emit(host)
 		"join":
 			_identify(int(data.id), data)
 			_add(int(data.id))
@@ -130,8 +139,17 @@ func _control(text: String) -> void:
 				admins[int(who.id)] = who.get("admin") == true
 			rights_changed.emit()
 		"leave":
-			_peers.erase(int(data.id))
-			peer_disconnected.emit(int(data.id))
+			var gone := int(data.id)
+			_peers.erase(gone)
+			# Ses derniers messages, reçus en même temps, viendraient d'un inconnu.
+			_incoming.assign(_incoming.filter(func(packet: Dictionary) -> bool: return packet.from != gone))
+			peer_disconnected.emit(gone)
+
+
+## Hôte : phase en cours, pour la liste des parties des admins.
+func tell_phase(phase: String) -> void:
+	if _status == CONNECTION_CONNECTED:
+		_ws.send_text("phase:" + phase)
 
 
 ## Demande au relais de relire les droits de tous les joueurs du salon.
@@ -160,6 +178,7 @@ func _close() -> void:
 func _put_packet_script(buffer: PackedByteArray) -> Error:
 	if _status != CONNECTION_CONNECTED:
 		return ERR_UNCONFIGURED
+
 	# Connexion lente : mieux vaut sauter une position que prendre du retard.
 	if _mode != TRANSFER_MODE_RELIABLE and _ws.get_current_outbound_buffered_amount() > CROWDED:
 		return OK
@@ -233,8 +252,6 @@ func _get_transfer_mode() -> MultiplayerPeer.TransferMode:
 
 
 func _set_refuse_new_connections(refuse: bool) -> void:
-	if refuse != _refusing and _status == CONNECTION_CONNECTED:
-		_ws.send_text("lock" if refuse else "unlock")
 	_refusing = refuse
 
 
@@ -243,5 +260,5 @@ func _is_refusing_new_connections() -> bool:
 
 
 func _disconnect_peer(peer: int, _force: bool) -> void:
-	if _hosting and _status == CONNECTION_CONNECTED:
+	if host == _id and _status == CONNECTION_CONNECTED:
 		_ws.send_text("kick:%d" % peer)

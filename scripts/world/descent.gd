@@ -104,11 +104,7 @@ func _ready() -> void:
 	_engine = AudioStreamPlayer.new()
 	_engine.volume_db = -14
 	add_child(_engine)
-	for id in Net.peers():
-		if id != Net.me():
-			var other := _make_rig(Net.look(id))
-			other.visible = false
-			others[id] = other
+	add_others()
 	Net.state_received.connect(_on_state)
 	Net.shared.connect(_on_shared)
 	var mark := LowPoly.new()
@@ -117,6 +113,15 @@ func _ready() -> void:
 		var light := mark.node(self, Vector3.ZERO, "glow")
 		light.visible = false
 		_lane.append(light)
+
+
+## Les engins des autres joueurs, y compris ceux qui arrivent en route.
+func add_others() -> void:
+	for id in Net.peers():
+		if id != Net.me() and Net.known(id) and not others.has(id):
+			var other := _make_rig(Net.look(id))
+			other.visible = false
+			others[id] = other
 
 
 func begin() -> void:
@@ -395,7 +400,7 @@ func _physics_process(dt: float) -> void:
 	_rig.rotation = Vector3(_pitch(input), -input.x * 0.2, _bank)
 	_camera.position = _camera.position.lerp(pos + Vector3(-_bank * 2.0, 3.6, 8.0), minf(1.0, 10.0 * dt))
 	_camera.look_at(pos + Vector3(0, 1.3, -7))
-	_camera.fov = lerpf(_camera.fov, 62.0 + speed * 0.7, 3.0 * dt)
+	_camera.fov = lerpf(_camera.fov, Game.fov - 13.0 + speed * 0.7, 3.0 * dt)
 
 
 func _pitch(input: Vector2) -> float:
@@ -505,6 +510,7 @@ func explode(why: String) -> void:
 	_rig.visible = false
 	_spray.emitting = false
 	_engine.stop()
+	Game.rumble(1.0, 0.9)
 	Game.say(why)
 	Net.share("boom", [pos])
 	_blast(pos, Game.look)

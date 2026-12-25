@@ -24,46 +24,57 @@ Cliquer sur le personnage du menu ouvre le vestiaire.
 
 ### Amis
 
-**Amis**, dans le menu, permet d'ajouter un joueur par son pseudo. Une fois la demande acceptée, on voit s'il est en ligne, et **Rejoindre** entre directement dans son salon.
+**Amis**, dans le menu, permet d'ajouter un joueur par son pseudo. Une fois la demande acceptée, on voit s'il est en ligne, et **Rejoindre** entre directement dans sa partie, même déjà commencée.
 
 ### À plusieurs
 
 Tout le monde doit avoir la même version du jeu.
 
 - **Par internet** : un joueur choisit **Créer une partie en ligne** et donne le code à 6 chiffres ; les autres choisissent **Rejoindre avec un code**. PC, Android et iPhone peuvent jouer ensemble.
-- **Sur le même Wi-Fi, sans internet** : **héberger** et **rejoindre**. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte. Pas disponible sur iPhone.
+- **Sur le même Wi-Fi, sans internet** : **Créer une partie sur mon Wi-Fi**, et **Chercher sur mon Wi-Fi** pour les autres. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte. Pas disponible dans un navigateur, donc pas sur iPhone.
 
-Sous Windows, le pare-feu peut demander une autorisation au premier hébergement (ports UDP 24565 et 24566).
+On peut rejoindre une partie déjà commencée : le menu pause rappelle son code. Si l'hôte s'en va, le joueur présent depuis le plus longtemps prend sa place et la partie continue.
+
+Sous Windows, le pare-feu peut demander une autorisation au premier hébergement (ports UDP 24565 à 24567).
 
 ## Commandes
 
-Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer contre une porte suffit à la franchir.
+Les touches du clavier et de la souris, la sensibilité et le champ de vision (FOV) se changent dans **Contrôles**. Avancer contre une porte suffit à la franchir.
 
 | Action | Clavier (AZERTY) | Manette |
 |---|---|---|
-| Bouger / tourner | ZQSD ou flèches | Stick gauche |
-| Regarder | Souris | pas encore |
-| Interagir (viser l'objet) ; à maintenir pour réanimer | E | A |
-| Courir | Maj | Clic stick gauche |
-| S'accroupir | Ctrl ou C | B |
+| Bouger / tourner | W ou Z, Q, S, D, ou flèches | Stick gauche |
+| Regarder | Souris | Stick droit |
+| Interagir (viser l'objet) ; à maintenir pour réanimer | Clic droit | A |
+| Courir | X | Clic stick gauche |
+| S'accroupir | Maj droite | B |
 | Sauter | Espace | RB |
-| Lampe | F | Y |
+| Lampe | V | Y |
 | Taper | Clic gauche | X |
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
 | Inventaire | B | Select |
-| Cases de la barre | 1 à 9, ou molette | |
+| Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
+| Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
 | Chat | T | |
 | Commande (admins) | / | |
 | Pause, retour, reprendre | Échap | Start |
 | Plein écran | F11 ou Alt+Entrée | |
 
-Sur un clavier AZERTY, « ' » et 4 sont la même touche : la case 4 utilise donc le 4 du pavé numérique. Tout se change dans **Contrôles**.
+Sur un clavier AZERTY, « ' » et 4 sont la même touche : le chiffre 4 change donc la vue.
+
+Le téléphone ou la manette vibre quand on tombe, prend un coup, meurt ou explose en motoneige (pas sur iPhone, où le navigateur ne le permet pas).
 
 Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**, dans le menu, permet de les déplacer et de changer leur taille.
 
 ### Vie
 
 Un coup retire 10 % de vie. Sous 30 %, l'écran rougit et le cœur bat ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+
+### Admins
+
+Les admins ont dans le menu un bouton **Parties en cours** : qui joue, où, et le code pour rejoindre.
+
+L'inventaire créatif contient une **cape d'invisibilité**, introuvable sur la carte : en main, clic droit rend invisible, y compris pour le Père Noël ; clic droit encore rend visible.
 
 ### Commandes d'admin
 
@@ -96,7 +107,7 @@ Démarrer sur une phase précise (`ski`, `locker`, `night`, `chalet`, `descent`)
 
     godot --path . -- --phase=chalet
 
-Lancer tous les tests, dont une partie à deux processus :
+Lancer tous les tests, dont des parties à deux et trois processus :
 
     godot --headless --path . --import
     bash tests/run.sh chemin/vers/godot                                      # Linux

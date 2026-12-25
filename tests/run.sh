@@ -6,7 +6,7 @@ godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
 suites=(maze puzzles story chalet descent sleds touch pads escape crash aim catch screen controls doors view hotbar loot fight life chat look creative clouds)
-nets=(accounts host join online_host online_join)
+nets=(accounts host join online_host online_join wifi_1 wifi_2 wifi_3 relais_1 relais_2 relais_3)
 declare -A pids
 
 if [ -z "$RELAY" ]; then
@@ -19,7 +19,10 @@ for name in "${suites[@]}"; do
 	timeout 240 "$godot" --headless --fixed-fps 60 --path "$root" res://tests/tests.tscn -- "--suite=$name" >"$out/$name.log" 2>&1 &
 	pids[$name]=$!
 done
-# Une vraie partie à deux : deux processus reliés par le réseau local.
+# Les parties en réseau se jouent en temps réel : elles attendent que les autres
+# suites aient libéré le processeur.
+wait "${pids[@]}"
+# Plusieurs processus reliés par le réseau local ou le relais.
 for name in "${nets[@]}"; do
 	timeout 240 "$godot" --headless --path "$root" res://tests/tests.tscn -- "--net=$name" "--relay=$RELAY" >"$out/$name.log" 2>&1 &
 	pids[$name]=$!
