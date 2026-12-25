@@ -114,7 +114,7 @@ Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `device
 
 ## Polices
 
-`fonts.gd` cherche `assets/fonts/LEMONMILK-Bold.otf` (titres et boutons) et `assets/fonts/RUVA.ttf` (textes). Si l'une manque, l'autre la remplace, puis la police de Godot.
+`fonts.gd` cherche `assets/fonts/LEMONMILK-Bold.otf` (titres et boutons) et `assets/fonts/RUVA.ttf` (textes). Si l'une manque, l'autre la remplace, puis la police de Godot. LEMON MILK : © 2020 MARSNEV, tous droits réservés ; ajoutée par le propriétaire du projet, qui déclare avoir le droit de la diffuser.
 
 ## Nuages
 
