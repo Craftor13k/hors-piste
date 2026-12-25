@@ -3,8 +3,10 @@ extends Node
 ## message dit aux amis qu'on est là, et dans quel salon ils peuvent venir.
 
 signal changed
+signal invited(from: String, room: String)
 
 const EVERY := 30.0
+const EVERY_FREE := 10.0 ## Hors d'une partie, pour voir vite une invitation.
 const ERRORS := {
 	"self": "C'est ton propre pseudo.",
 	"unknown": "Aucun joueur n'a ce pseudo.",
@@ -12,6 +14,8 @@ const ERRORS := {
 	"asked": "Demande déjà envoyée. Il faut attendre sa réponse.",
 	"many": "Ta liste d'amis est pleine.",
 	"busy": "Trop de demandes. Réessaie dans une heure.",
+	"room": "La partie n'est pas encore prête. Réessaie dans un instant.",
+	"host": "Seuls l'hôte et les admins peuvent inviter.",
 }
 
 ## {name, state: "friend" | "received" | "sent", online, room}
@@ -21,6 +25,7 @@ var _busy := false
 var _room := ""
 var _doing := ""
 var _known: Dictionary[String, bool] = {}
+var _seen: Dictionary[String, bool] = {} ## Invitations déjà montrées.
 
 
 func _ready() -> void:
@@ -60,7 +65,7 @@ func refresh() -> void:
 		_left = maxf(_left, 1.0)
 		return
 	_busy = true
-	_left = EVERY
+	_left = EVERY if Net.online or Net.playing else EVERY_FREE
 	_room = open_room()
 	_doing = doing()
 	var token := Account.token
@@ -79,6 +84,17 @@ func remove(pseudo: String) -> String:
 	return await _ask("unfriend", pseudo)
 
 
+## Invite un joueur dans la partie en ligne en cours. Renvoie ce qu'il faut afficher.
+func invite(pseudo: String) -> String:
+	if Account.token.is_empty():
+		return "Choisis d'abord un pseudo dans Profil."
+	var answer := await Account.ask({"op": "invite", "token": Account.token, "name": pseudo.strip_edges(), "room": Net.room})
+	if not answer.has("ok"):
+		var error := str(answer.get("error", "server"))
+		return ERRORS.get(error, Account.ERRORS.get(error, Account.ERRORS.server))
+	return "%s est invité." % answer.name if answer.get("online") == true else "%s est invité, mais n'a pas l'air connecté." % answer.name
+
+
 func _ask(op: String, pseudo: String) -> String:
 	if Account.token.is_empty():
 		return "Choisis d'abord un pseudo dans Profil."
@@ -91,6 +107,13 @@ func _ask(op: String, pseudo: String) -> String:
 
 
 func _accept(answer: Dictionary) -> void:
+	if str(answer.get("me", Account.title)) != Account.title:
+		Account.refresh() # Un admin a changé notre pseudo.
+	for call: Variant in answer.get("invites", []):
+		if call is Dictionary and not _seen.has(str(call.get("id"))):
+			_seen[str(call.get("id"))] = true
+			if str(call.get("room")) != Net.room:
+				invited.emit(Net.clean_text(str(call.get("from"))).left(20), str(call.get("room")))
 	list.clear()
 	for entry: Variant in answer.get("list", []):
 		if entry is Dictionary and entry.get("state") in ["friend", "received", "sent"]:

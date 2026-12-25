@@ -13,6 +13,7 @@ var down := false
 var dead := false ## Un cadavre ne se relève pas.
 ## Pour un joueur : anchor.call(position) le déplace, et la figure se relève sur lui.
 var anchor: Callable
+var _loose: Array[MeshInstance3D] = []
 var skin := Color("e3b08c")
 var headwear := 0 ## Voir Look.HEADS.
 var _shell: Array[MeshInstance3D] = []
@@ -66,9 +67,12 @@ func _climber(coat: Color, pants: Color, hat: Color, bag: Color, skis: bool) -> 
 	gear.cyl(0.09, 0.09, 0.5, Vector3(0, 0.7, 0.33), Color("5b3fa8"), 6, Vector3(0, 0, PI / 2))
 	for side: float in [-0.15, 0.15]:
 		gear.box(Vector3(0.06, 0.5, 0.03), Vector3(side, 0.36, -0.27), Color("2f3b18"))
-	if skis:
-		f._add_skis(hat)
 	f._finish()
+	if skis:
+		for i in [LEG_L, LEG_R]:
+			var lp := LowPoly.new()
+			f._add_skis(hat, lp)
+			f._loose.append(lp.node(f._parts[i]))
 	return f
 
 
@@ -161,10 +165,19 @@ func _body(coat: Color, pants: Color, hat: Color, s: float) -> void:
 		_build[i].ball(0.085 * s, Vector3(0, -0.59, 0) * s, hat.darkened(0.35))
 
 
-func _add_skis(color: Color) -> void:
+func _add_skis(color: Color, lp: LowPoly = null) -> void:
 	for i in [LEG_L, LEG_R]:
-		_build[i].box(Vector3(0.11, 0.035, 1.6), Vector3(0, -0.87, -0.1), color)
-		_build[i].box(Vector3(0.11, 0.035, 0.26), Vector3(0, -0.81, -1.0), color.lightened(0.2), Vector3(0.5, 0, 0))
+		var leg := lp if lp else _build[i]
+		leg.box(Vector3(0.11, 0.035, 1.6), Vector3(0, -0.87, -0.1), color)
+		leg.box(Vector3(0.11, 0.035, 0.26), Vector3(0, -0.81, -1.0), color.lightened(0.2), Vector3(0.5, 0, 0))
+		if lp:
+			return
+
+
+## Skis d'un joueur, qu'il quitte pour monter en véhicule.
+func show_skis(on: bool) -> void:
+	for ski in _loose:
+		ski.visible = on
 
 
 func _add_poles() -> void:
@@ -211,9 +224,30 @@ func greet(on: bool, dt: float) -> void:
 
 
 ## Contour blanc et brillant : une coque un peu plus grande, vue de l'intérieur.
-func outline(on: bool) -> void:
+## through : visible même derrière un mur, pour retrouver un joueur à terre.
+func outline(on: bool, through := false) -> void:
 	if on and _shell.is_empty():
 		var glow := StandardMaterial3D.new()
+		var mask: StandardMaterial3D
+		if through:
+			# Le corps marque ses pixels sans rien peindre ; la coque ne se dessine
+			# qu'autour. Il reste donc un vrai contour, même derrière un mur.
+			mask = StandardMaterial3D.new()
+			mask.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mask.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mask.albedo_color = Color(1, 1, 1, 0)
+			mask.no_depth_test = true
+			mask.render_priority = 1
+			mask.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+			mask.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+			mask.stencil_reference = 7
+			glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			glow.no_depth_test = true
+			glow.render_priority = 2
+			glow.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+			glow.stencil_flags = BaseMaterial3D.STENCIL_FLAG_READ
+			glow.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_NOT_EQUAL
+			glow.stencil_reference = 7
 		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		glow.cull_mode = BaseMaterial3D.CULL_FRONT
 		glow.disable_fog = true
@@ -228,11 +262,17 @@ func outline(on: bool) -> void:
 			shell.position = box.get_center() * (Vector3.ONE - shell.scale)
 			part.add_child(shell)
 			_shell.append(shell)
+			if mask:
+				var hidden := MeshInstance3D.new()
+				hidden.mesh = mesh
+				hidden.material_override = mask
+				hidden.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				part.add_child(hidden)
 	for shell in _shell:
 		shell.visible = on
 	if on:
 		var shine := 1.5 + 0.7 * sin(Time.get_ticks_msec() * 0.006)
-		(_shell[0].material_override as StandardMaterial3D).albedo_color = Color(shine, shine, shine)
+		(_shell[0].material_override as StandardMaterial3D).albedo_color = Color(shine, shine * 0.4, shine * 0.3) if through else Color(shine, shine, shine)
 
 
 func walk(dt: float, speed: float) -> void:

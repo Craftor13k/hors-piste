@@ -6,17 +6,22 @@ extends RefCounted
 ## Ajouter une commande : une ligne _add() dans _init(), et une fonction
 ## (sender: int, args: PackedStringArray) -> String qui renvoie la réponse.
 ##
-## /op et /deop font exception (OWN) : le serveur des comptes doit vérifier celui
+## Les commandes de HOST servent aussi à l'hôte, qui gère sa partie.
+##
+## Celles de OWN font exception : le serveur des comptes doit vérifier celui
 ## qui les tape, et son jeton ne doit jamais passer par la machine de l'hôte.
 
 const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "descente": "descent"}
 const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2, "grenier": 3, "coffre": 4}
-const OWN := ["op", "deop"]
+const OWN := ["op", "deop", "pseudo", "reset", "invite"]
+const HOST := ["aide", "invite", "kick", "ban", "unban", "whitelist"]
+const ALIASES := {"expulser": "kick"}
 const REFUSED := "Les commandes sont réservées aux admins."
 const FORMER := Color("ff5148") ## Ceux qui ont été admins et ne le sont plus.
 const NOT_HERE := "Impossible dans cette phase."
 
 var main: Node
+var _why := ""
 var list: Dictionary[String, Dictionary] = {}
 
 
@@ -26,6 +31,13 @@ func _init(owner: Node) -> void:
 	_add("gm", "<0|1>", "te passe en survie (0) ou en créatif (1)", _gamemode)
 	_add("op", "<pseudo> ou list", "donne les droits d'admin, ou liste les admins", Callable())
 	_add("deop", "<pseudo>", "retire les droits d'admin", Callable())
+	_add("pseudo", "<pseudo>_<nouveau>, block <pseudo> ou unblock <pseudo>", "change le pseudo d'un joueur, ou l'empêche d'en changer", Callable())
+	_add("reset", "<pseudo>", "enlève le mot de passe d'un compte", Callable())
+	_add("invite", "<pseudo>", "invite un joueur dans la partie", _allow)
+	_add("kick", "<pseudo>", "retire un joueur de la partie", _kick)
+	_add("ban", "<pseudo>", "retire un joueur et l'empêche de revenir", _ban)
+	_add("unban", "<pseudo>", "laisse revenir un joueur banni", _unban)
+	_add("whitelist", "[off]", "réserve la partie aux invités, ou l'ouvre à tous (off)", _whitelist)
 	_add("tp", "<joueur> [vers]", "va vers un joueur, ou l'envoie vers un autre", _tp)
 	_add("donner", "<pied|fusible|cle|grenier|coffre|tout> [joueur]", "donne un objet du chalet", _give)
 	_add("phase", "<ski|vestiaire|nuit|chalet|descente>", "change de phase", _phase)
@@ -35,37 +47,101 @@ func _init(owner: Node) -> void:
 	_add("tuer", "<joueur>", "met un joueur à terre", _kill)
 	_add("noel", "<stop|go>", "arrête ou relance le Père Noël", _santa)
 	_add("annonce", "<texte>", "affiche un message à tous", _announce)
-	_add("expulser", "<joueur>", "retire un joueur de la partie", _kick)
+
 
 
 func _add(name: String, usage: String, help: String, action: Callable) -> void:
 	list[name] = {"usage": usage, "help": help, "action": action}
 
 
+## Les mots de la commande, son nom en premier. On tolère les guillemets.
+static func _words(text: String) -> PackedStringArray:
+	var words := text.trim_prefix("/").replace("\"", "").replace("'", "").split(" ", false)
+	if not words.is_empty():
+		words[0] = ALIASES.get(words[0].to_lower(), words[0].to_lower())
+	return words
+
+
+static func for_host(text: String) -> bool:
+	var words := _words(text)
+	return not words.is_empty() and words[0] in HOST
+
+
 func run(sender: int, text: String) -> String:
-	var words := text.trim_prefix("/").split(" ", false)
-	if words.is_empty() or not list.has(words[0].to_lower()):
+	var words := _words(text)
+	if words.is_empty() or not list.has(words[0]):
 		return "Commande inconnue. Tape /aide."
-	if words[0].to_lower() in OWN:
+	if not list[words[0]].action.is_valid():
 		return "Mets le jeu à jour pour utiliser cette commande."
-	return list[words[0].to_lower()].action.call(sender, words.slice(1))
+	return list[words[0]].action.call(sender, words.slice(1))
 
 
 ## Chez l'expéditeur, avant tout envoi à l'hôte.
 func run_own(text: String) -> bool:
-	var words := text.trim_prefix("/").split(" ", false)
-	if words.is_empty() or words[0].to_lower() not in OWN:
+	var words := _words(text)
+	if words.is_empty() or words[0] not in OWN:
 		return false
-	var name := words[0].to_lower()
-	if not Account.admin:
+	var name := words[0]
+	if not (Net.is_boss(Net.me()) if name == "invite" else Account.admin):
 		_tell(REFUSED)
-	elif words.size() != 2:
+	elif words.size() < 2:
 		_tell(_usage(name))
+	elif name == "invite":
+		if not Net.online:
+			_tell("Crée d'abord une partie à plusieurs.")
+		elif Net.room.is_empty():
+			return false # En Wi-Fi, c'est l'hôte qui tient la liste.
+		else:
+			_invite(words[1])
+	elif name == "pseudo":
+		_rename(words)
+	elif words.size() > 2:
+		_tell(_usage(name))
+	elif name == "reset":
+		_reset(words[1])
 	elif name == "op" and words[1].to_lower() == "list":
 		_list_admins()
 	else:
-		_set_rights(name, words[1].lstrip("'\"").rstrip("'\""))
+		_set_rights(name, words[1])
 	return true
+
+
+func _invite(pseudo: String) -> void:
+	_tell(await Friends.invite(pseudo))
+
+
+## Demande au serveur des comptes ; renvoie {} après avoir affiché l'erreur.
+func _ask(question: Dictionary) -> Dictionary:
+	var answer := await Account.ask(question.merged({"token": Account.token, "room": Net.room}))
+	if answer.has("ok"):
+		return answer
+	_tell(Account.ERRORS.get(answer.get("error"), Account.ERRORS.server))
+	return {}
+
+
+func _rename(words: PackedStringArray) -> void:
+	var what := words[1].to_lower()
+	if what in ["block", "unblock"] and words.size() == 3:
+		var done := await _ask({"op": "freeze", "name": words[2], "active": what == "block"})
+		if done.has("ok"):
+			_tell("%s ne peut plus changer de pseudo." % done.name if done.active else "%s peut de nouveau changer de pseudo." % done.name)
+		return
+	var answer := await _ask({"op": "pseudo", "name": " ".join(words.slice(1))})
+	if answer.has("ok"):
+		_tell("%s s'appelle maintenant %s." % [answer.old, answer.name])
+		Net.refresh_rights()
+
+
+func _reset(pseudo: String) -> void:
+	_tell(await reset(pseudo))
+
+
+## Aussi utilisé par le bouton de l'écran Profil.
+static func reset(pseudo: String) -> String:
+	var answer := await Account.ask({"op": "reset", "name": pseudo.strip_edges(), "token": Account.token})
+	if not answer.has("ok"):
+		return Account.ERRORS.get(answer.get("error"), Account.ERRORS.server)
+	return "Mot de passe de %s enlevé. Code provisoire à lui donner : %s\nIl se connecte avec, puis choisit son nouveau mot de passe." % [answer.name, answer.code]
 
 
 func _tell(text: String, color := Net.SYSTEM) -> void:
@@ -118,10 +194,11 @@ func _find(sender: int, args: PackedStringArray, at := 0) -> int:
 	return close
 
 
-func _help(_sender: int, _args: PackedStringArray) -> String:
+func _help(sender: int, _args: PackedStringArray) -> String:
 	var lines: Array[String] = []
 	for name in list:
-		lines.append("/%s %s : %s" % [name, list[name].usage, list[name].help])
+		if Net.is_admin(sender) or name in HOST:
+			lines.append("/%s %s : %s" % [name, list[name].usage, list[name].help])
 	return "\n".join(lines)
 
 
@@ -218,14 +295,63 @@ func _announce(_sender: int, args: PackedStringArray) -> String:
 	return ""
 
 
-func _kick(sender: int, args: PackedStringArray) -> String:
+## Le joueur à retirer, ou 0 après avoir mis l'explication dans _why.
+func _target(name: String, sender: int, args: PackedStringArray) -> int:
+	var who := 0
 	if args.is_empty():
-		return _usage("expulser")
-	var who := _find(sender, args)
+		_why = _usage(name)
+	else:
+		who = _find(sender, args)
+		_why = "Joueur introuvable."
+	if who != 0 and (who == sender or who == Net.host_id):
+		_why = "Impossible sur soi-même ou sur l'hôte."
+	elif who != 0 and Net.is_admin(who):
+		_why = Account.ERRORS.op
+	else:
+		return who
+	return 0
+
+
+func _kick(sender: int, args: PackedStringArray) -> String:
+	var who := _target("kick", sender, args)
 	if who == 0:
-		return "Joueur introuvable."
-	if who == sender or who == Net.host_id:
-		return "On ne peut expulser ni soi-même, ni l'hôte."
+		return _why
 	var name := Net.title(who)
 	Net.kick(who)
-	return name + " a été expulsé."
+	return name + " a été retiré de la partie."
+
+
+func _ban(sender: int, args: PackedStringArray) -> String:
+	var who := _target("ban", sender, args)
+	if who == 0:
+		return _why
+	var name := Net.title(who)
+	Net.ban(who)
+	return name + " est banni de la partie."
+
+
+func _unban(_sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("unban") + ("\nBannis : " + ", ".join(Net.banned) if not Net.banned.is_empty() else "")
+	if args[0].to_lower() not in Net.banned:
+		return "Ce joueur n'est pas banni."
+	Net.unban(args[0])
+	return args[0] + " peut revenir."
+
+
+func _whitelist(_sender: int, args: PackedStringArray) -> String:
+	if not args.is_empty() and args[0].to_lower() not in ["on", "off"]:
+		return _usage("whitelist")
+	if not Net.online:
+		return "Tu joues seul."
+	var on := args.is_empty() or args[0].to_lower() == "on"
+	Net.set_whitelist(on)
+	return "Partie réservée aux joueurs invités avec /invite." if on else "N'importe qui peut rejoindre la partie."
+
+
+## En Wi-Fi seulement : l'invité cherche la partie lui-même, l'hôte retient son pseudo.
+func _allow(_sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("invite")
+	Net.allow(args[0])
+	return args[0] + " peut entrer. Il trouvera la partie avec « Chercher sur mon Wi-Fi »."

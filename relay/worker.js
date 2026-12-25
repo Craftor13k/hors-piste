@@ -3,7 +3,7 @@
 // d'un même salon. Protocole décrit dans docs/ARCHITECTURE.md.
 // tests/relay.gd parle le même protocole, pour les tests locaux.
 import { DurableObject } from "cloudflare:workers";
-import { Accounts } from "./accounts.js";
+import { Accounts, keyOf } from "./accounts.js";
 
 export { Accounts };
 
@@ -42,7 +42,44 @@ export class Room extends DurableObject {
 	summary() {
 		const all = this.players().map((ws) => ws.deserializeAttachment()).sort((a, b) => a.since - b.since);
 		const host = all.find((o) => o.host);
-		return host ? { players: all.map((o) => o.name), phase: host.phase ?? "" } : null;
+		return host ? { players: all.map((o) => o.name), phase: host.phase ?? "", host: host.uid ?? "" } : null;
+	}
+
+	/** Exclus et liste blanche. Gardés avec le salon : ils survivent au départ de l'hôte. */
+	async door() {
+		this.rules ??= (await this.ctx.storage.get("door")) ?? { banned: {}, white: false, since: 0 };
+		return this.rules;
+	}
+
+	saveDoor(rules) {
+		this.rules = rules;
+		return this.ctx.storage.put("door", rules);
+	}
+
+	/**
+	 * Deux invités peuvent avoir le même pseudo : le second devient « Bob_2 ».
+	 * Un compte garde toujours le sien. Renvoie vrai si un pseudo a changé.
+	 */
+	sortNames(players = this.players()) {
+		const used = new Set();
+		const all = players.map((ws) => ({ ws, who: ws.deserializeAttachment() }));
+		all.sort((a, b) => b.who.account - a.who.account || a.who.since - b.who.since);
+		let changed = false;
+		for (const { ws, who } of all) {
+			const base = who.base ?? who.name;
+			let name = base;
+			for (let i = 2; name && used.has(keyOf(name)); i++) name = `${base}_${i}`;
+			used.add(keyOf(name));
+			if (name === who.name) continue;
+			ws.serializeAttachment({ ...who, base, name });
+			changed = true;
+		}
+		return changed;
+	}
+
+	tellNames(players = this.players()) {
+		const who = players.map((ws) => ws.deserializeAttachment()).map((o) => ({ id: o.id, admin: o.admin, name: o.name }));
+		for (const ws of players) ws.send(JSON.stringify({ t: "rights", who }));
 	}
 
 	report(room) {
@@ -59,13 +96,18 @@ export class Room extends DurableObject {
 		const ticket = params.get("ticket");
 		// Pseudo et droits garantis par le serveur, jamais par le joueur.
 		const who = ticket ? await this.accounts().redeem(ticket) : null;
-		const name = who?.name ?? "";
+		const base = who?.name ?? "";
+		const uid = who?.uid ?? "";
 		const admin = who?.admin ?? false;
 		const account = who?.kind === "account";
-		const players = this.players();
-		const host = players.find((ws) => ws.deserializeAttachment().host);
 		const room = new URL(request.url).pathname.slice(-6);
 		const hosting = params.get("host") === "1";
+		const door = await this.door();
+		// Un admin entre toujours ; les autres doivent être invités si la liste blanche est active.
+		const welcome = hosting || admin || !door.white || (uid && (await this.accounts().invited(uid, room, door.since)));
+		// À partir d'ici, plus aucune attente : deux joueurs ne peuvent pas prendre la même place.
+		const players = this.players();
+		const host = players.find((ws) => ws.deserializeAttachment().host);
 		const version = (params.get("v") ?? "").slice(0, 40);
 		let refusal = "";
 		if (ticket && !who) refusal = "identity";
@@ -74,8 +116,10 @@ export class Room extends DurableObject {
 		} else if (!host) refusal = "none";
 		else if (host.deserializeAttachment().version !== version) refusal = "version";
 		else if (host.deserializeAttachment().locked) refusal = "playing";
+		else if (uid && !admin && door.banned[uid]) refusal = "banned";
+		else if (!welcome) refusal = "white";
 		else if (players.length >= MAX_PLAYERS) refusal = "full";
-		else if (name && players.some((ws) => ws.deserializeAttachment().name === name)) refusal = "twin";
+		else if (uid && players.some((ws) => ws.deserializeAttachment().uid === uid)) refusal = "twin";
 		if (refusal) {
 			server.accept();
 			server.close(4000, refusal);
@@ -84,16 +128,21 @@ export class Room extends DurableObject {
 		const id = hosting ? 1 : 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2_000_000_000);
 		this.ctx.acceptWebSocket(server);
 		// heir : ce jeu sait devenir l'hôte si celui-ci part (depuis la version 0.7).
-		server.serializeAttachment({ id, name, admin, account, version, room, host: hosting, heir: params.get("heir") === "1", locked: false, since: Date.now() });
+		server.serializeAttachment({ id, uid, base, name: base, admin, account, version, room, host: hosting, heir: params.get("heir") === "1", locked: false, since: Date.now() });
+		// Une nouvelle partie n'hérite pas des règles de la précédente au même code.
+		if (hosting) this.saveDoor({ banned: {}, white: false, since: Date.now() - 5000 });
+		const renamed = this.sortNames([...players, server]);
+		const { name } = server.deserializeAttachment();
 		const others = players.map((ws) => ws.deserializeAttachment());
 		server.send(JSON.stringify({ t: "hi", id, name, admin, host: hosting ? id : host.deserializeAttachment().id, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin })) }));
 		for (const ws of players) ws.send(JSON.stringify({ t: "join", id, name, admin }));
+		if (renamed) this.tellNames([...players, server]);
 		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
 		this.report(room);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	webSocketMessage(ws, message) {
+	async webSocketMessage(ws, message) {
 		const me = ws.deserializeAttachment();
 		if (!me?.id || this.tooFast(me.id)) return this.drop(ws);
 		if (typeof message === "string") {
@@ -102,6 +151,25 @@ export class Room extends DurableObject {
 			if (me.host && message.startsWith("kick:")) {
 				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(5)));
 				if (out) this.drop(out, 4000, "kicked");
+			}
+			if (me.host && message.startsWith("ban:")) {
+				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(4)));
+				const who = out?.deserializeAttachment();
+				if (!who || who.admin) return;
+				this.drop(out, 4000, "banned");
+				const door = await this.door();
+				if (who.uid && Object.keys(door.banned).length < 200) await this.saveDoor({ ...door, banned: { ...door.banned, [who.uid]: who.name } });
+				return;
+			}
+			if (me.host && message.startsWith("unban:")) {
+				const door = await this.door();
+				const key = keyOf(message.slice(6, 60));
+				await this.saveDoor({ ...door, banned: Object.fromEntries(Object.entries(door.banned).filter(([, name]) => keyOf(name) !== key)) });
+				return;
+			}
+			if (me.host && (message === "white:1" || message === "white:0")) {
+				await this.saveDoor({ ...(await this.door()), white: message === "white:1" });
+				return;
 			}
 			// Versions 0.6 et avant : personne n'entre quand la partie est commencée.
 			if (me.host && (message === "lock" || message === "unlock")) {
@@ -127,7 +195,7 @@ export class Room extends DurableObject {
 		}
 	}
 
-	/** Relit auprès des comptes qui est admin, après un /op ou un /deop. */
+	/** Relit auprès des comptes les droits et les pseudos, après un /op ou un /pseudo. */
 	async refreshRights(asked) {
 		if (asked) {
 			if (this.rightsTimer) return;
@@ -140,20 +208,23 @@ export class Room extends DurableObject {
 			}
 		}
 		this.lastRights = Date.now();
-		const names = this.players().map((ws) => ws.deserializeAttachment()).filter((o) => o.account).map((o) => o.name);
-		if (names.length === 0) return;
-		const admins = await this.accounts().rights(names);
+		const uids = this.players().map((ws) => ws.deserializeAttachment().uid).filter(Boolean);
+		if (uids.length === 0) return;
+		const found = await this.accounts().rights(uids);
 		let changed = false;
 		for (const ws of this.players()) {
 			const who = ws.deserializeAttachment();
-			const at = who.account ? names.indexOf(who.name) : -1;
-			if (at < 0 || who.admin === admins[at]) continue;
-			ws.serializeAttachment({ ...who, admin: admins[at] });
+			const now = who.uid && found[uids.indexOf(who.uid)];
+			const account = now?.kind === "account";
+			if (!now || (who.admin === now.admin && who.base === now.name && who.account === account)) continue;
+			ws.serializeAttachment({ ...who, admin: now.admin, base: now.name, account, name: who.base === now.name ? who.name : now.name });
 			changed = true;
 		}
-		if (!changed) return;
-		const who = this.players().map((ws) => ws.deserializeAttachment()).map((o) => ({ id: o.id, admin: o.admin }));
-		for (const ws of this.players()) ws.send(JSON.stringify({ t: "rights", who }));
+		if (this.sortNames() || changed) {
+			this.tellNames();
+			const room = this.players()[0]?.deserializeAttachment().room;
+			if (room) this.report(room);
+		}
 	}
 
 	tooFast(id) {

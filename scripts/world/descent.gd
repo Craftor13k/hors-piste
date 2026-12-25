@@ -2,6 +2,8 @@ extends Level
 ## Final : fuite en motoneige jusqu'à la falaise, puis vol en deltaplane.
 ## Vue à la troisième personne, physique simplifiée et déterministe.
 ## À plusieurs, chacun pilote son engin et voit ceux des autres.
+## En vol, le traîneau charge aussi, des rennes arrivent de face, et courir
+## allume les fusées de l'aile.
 ## Une motoneige explose contre un sapin, sous une boule de neige, ou percutée
 ## par un autre joueur. Chacun décide pour la sienne et l'annonce aux autres.
 
@@ -15,9 +17,19 @@ const RAM_SPEED := 3.5 ## Vitesse de rapprochement à partir de laquelle un choc
 const WRECK_TIME := 2.0
 const BALL_FLIGHT := 3.2 ## Secondes avant qu'une boule de neige croise notre route.
 
-const CLIFF := -800.0
-const LANDING := -1500.0
-const VALLEY := -330.0
+const AIR_SPEED := 30.0 ## En vol : plus vite que nous, sauf en fusée.
+const AIR_SIDE := 6.0
+const AIR_COMMIT := 13.0
+const SINK := 3.2 ## Chute naturelle du deltaplane, m/s ; le traîneau la suit.
+const AIR_START := 55.0
+const ROCKET_SPEED := 62.0
+const ROCKET_USE := 2.2 ## Dix fois la course à pied (Player).
+const ROCKET_REST := 0.16 / 3.0 ## Trois fois plus lent qu'à pied.
+const DEER_FLIGHT := 3.4 ## Secondes avant qu'un renne croise notre route.
+
+const CLIFF := -1400.0
+const LANDING := -2300.0
+const VALLEY := -470.0
 const HALF_WIDTH := 24.0
 
 var stage := Stage.SLED
@@ -41,6 +53,15 @@ var trees: Array[Vector3] = []
 var pillars: Array[Vector3] = []
 var drafts: Array[Vector3] = []
 var others: Dictionary[int, Node3D] = {}
+var stamina := 1.0 ## Réserve de la fusée.
+var deer: Array[Dictionary] = [] ## Rennes en vol : {node, vel}
+var _spent := false ## Vidée : il faut attendre un peu avant de rallumer.
+var _santa_y := 0.0
+var _deer_in := 4.0
+var _stun := 0.0 ## Percuté par un renne : on tombe un instant.
+var _deer_mesh: ArrayMesh
+var _nose_mesh: ArrayMesh
+var _team := Node3D.new() ## Rennes attelés, en vol seulement.
 var _bank := 0.0
 var _ball_mesh: ArrayMesh
 var _tick := 0
@@ -50,14 +71,14 @@ var _tracks: SnowTracks
 var _santa := Node3D.new()
 var _camera := Camera3D.new()
 var _env: Environment
-var _summits := Node3D.new() ## Sommets autour de la piste, cachés pendant le vol.
+var _summits := Node3D.new() ## Sommets de la vallée, cachés pendant la motoneige.
 var _engine: AudioStreamPlayer
 
 
 static func height(x: float, z: float) -> float:
 	if z < CLIFF:
 		return VALLEY + sin(x * 0.05) * 3.0 + maxf(0.0, absf(x) - 90.0) * 0.7
-	return z * 0.22 + sin(z * 0.045) * 2.2 + sin(x * 0.25 + z * 0.07) * 0.4 + maxf(0.0, absf(x) - HALF_WIDTH) * 0.6
+	return z * 0.22 + sin(z * 0.045) * 2.2 + sin(x * 0.25 + z * 0.07) * 0.4 + maxf(0.0, absf(x) - HALF_WIDTH) * 0.35
 
 
 ## Altitude de la neige affichée (facettes de 5 m sur la piste).
@@ -73,7 +94,7 @@ func status() -> String:
 	if stage in [Stage.SLED, Stage.WRECK]:
 		return "Père Noël : %d m%s\nFalaise : %d m" % [int(absf(gap)), " devant" if gap < -3.0 else "", int(maxf(0.0, pos.z - CLIFF))]
 	if stage == Stage.GLIDE:
-		return "Altitude : %d m\nVallée : %d m" % [int(pos.y - height(pos.x, pos.z)), int(maxf(0.0, pos.z - LANDING))]
+		return "Père Noël : %d m%s\nAltitude : %d m\nVallée : %d m" % [int(absf(gap)), " devant" if gap < -3.0 else "", int(pos.y - height(pos.x, pos.z)), int(maxf(0.0, pos.z - LANDING))]
 	return ""
 
 
@@ -82,13 +103,13 @@ func _ready() -> void:
 	var moon := sun(Color("9dc2ff"), 0.85, Vector3(-32, 165, 0))
 	Scenery.night_sky(self, moon.basis.z)
 	add_child(_summits)
-	Scenery.mountains(_summits, Vector3(0, -120, -420), 620.0, 15, Color("414f7a"))
-	Scenery.mountains(self, Vector3(0, VALLEY + 20, -1350), 520.0, 15, Color("4d5b86"))
+	Scenery.mountains(_summits, Vector3(0, VALLEY + 20, CLIFF - 600), 580.0, 15, Color("4d5b86"))
 	Scenery.clouds(self, Vector3(0, -20, -400), moon.basis.z, 8, false, Color("8aa2d8"), Color("35498a"))
-	Scenery.clouds(self, Vector3(0, -170, -1150), moon.basis.z, 12, false, Color("a3b6e4"), Color("35498a"))
+	Scenery.clouds(self, Vector3(0, -170, -1100), moon.basis.z, 8, false, Color("8aa2d8"), Color("35498a"))
+	Scenery.clouds(self, Vector3(0, VALLEY + 160, CLIFF - 400), moon.basis.z, 12, false, Color("a3b6e4"), Color("35498a"))
 	var tint := func(x: float, z: float) -> Color: return (Color("e2ebf7") if absf(x) < HALF_WIDTH else Color("bccde2")).darkened(0.05 * LowPoly.rand(x, z))
 	LowPoly.terrain(self, height, Vector2(-60, CLIFF), Vector2(60, 40), 5.0, tint, false)
-	LowPoly.terrain(self, height, Vector2(-420, -1900), Vector2(420, CLIFF - 10), 10.0, tint, false)
+	LowPoly.terrain(self, height, Vector2(-420, LANDING - 400), Vector2(420, CLIFF - 10), 10.0, tint, false)
 	_tracks = SnowTracks.create(self, "sled", 900)
 	_cliff_face()
 	_place_trees()
@@ -124,6 +145,10 @@ func add_others() -> void:
 			others[id] = other
 
 
+func _exit_tree() -> void:
+	Game.rocket = -1.0
+
+
 func begin() -> void:
 	Sfx.music("chase", -7.0)
 	_start_sled()
@@ -156,24 +181,24 @@ func _place_trees() -> void:
 		var x := rng.randf_range(-HALF_WIDTH + 2, HALF_WIDTH - 2)
 		trees.append(Vector3(x, snow(x, z), z))
 		spots.append(Transform3D(Basis(Vector3.UP, z).scaled(Vector3.ONE * 1.15), trees[-1]))
-		z -= rng.randf_range(9, 15)
-	for i in 320:
+		z -= rng.randf_range(6.5, 11)
+	for i in 1000:
 		var x := (-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(HALF_WIDTH + 4, 57)
 		var tz := rng.randf_range(CLIFF + 6, 30)
-		spots.append(Transform3D(Basis(Vector3.UP, i).scaled(Vector3.ONE * rng.randf_range(1.0, 2.1)), Vector3(x, snow(x, tz), tz)))
-	for i in 170:
+		spots.append(Transform3D(Basis(Vector3.UP, i).scaled(Vector3.ONE * rng.randf_range(1.0, 2.3)), Vector3(x, snow(x, tz), tz)))
+	for i in 220:
 		var x := rng.randf_range(-150, 150)
-		var tz := rng.randf_range(-1650, CLIFF - 40)
+		var tz := rng.randf_range(LANDING - 150, CLIFF - 40)
 		if tz < LANDING + 40 and absf(x) < 30:
 			continue
 		spots.append(Transform3D(Basis(Vector3.UP, i).scaled(Vector3.ONE * rng.randf_range(1.5, 3.0)), Vector3(x, height(x, tz) - 0.3, tz)))
 	LowPoly.forest(self, spots)
 	var side_props := LowPoly.new()
-	for i in 110:
+	for i in 190:
 		var x := (-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(HALF_WIDTH + 1.5, 50)
 		var rz := rng.randf_range(CLIFF + 10, 20)
 		side_props.at(Vector3(x, snow(x, rz), rz), i).rock(rng.randf_range(0.6, 3.0), Vector3.ZERO, Color("626c84"), i, Vector3(1.2, 0.9, 1.0))
-	for i in 26:
+	for i in int((-CLIFF - 30.0) / 29.0):
 		for side: float in [-1.0, 1.0]:
 			var pz := -20.0 - i * 29.0
 			side_props.at(Vector3(side * (HALF_WIDTH + 0.6), snow(side * (HALF_WIDTH + 0.6), pz), pz)).cyl(0.05, 0.06, 2.0, Vector3(0, 1.0, 0), Color("ff7a1a"), 5)
@@ -187,7 +212,7 @@ func _place_valley() -> void:
 	var rocks := LowPoly.new()
 	rocks.tone = 0.2
 	var glow := LowPoly.new()
-	for i in 8:
+	for i in 11:
 		var pz := CLIFF - 110.0 - i * 68.0
 		var px := rng.randf_range(-45, 45)
 		pillars.append(Vector3(px, VALLEY, pz))
@@ -263,11 +288,63 @@ func _make_rig(look: Array[int]) -> Node3D:
 			last_back = back
 		wing.rod(nose, last_front, 0.07, Color("30343c"))
 		wing.rod(Vector3(side * 0.7, 1.25, -0.2), Vector3(0, 2.9, -0.3), 0.05, Color("30343c"))
+		wing.cyl(0.13, 0.13, 1.1, Vector3(side * 1.3, 2.68, 0.2), Color("d8342c"), 8, Vector3(-PI / 2, 0, 0))
+		wing.cyl(0.0, 0.13, 0.35, Vector3(side * 1.3, 2.68, -0.52), Color("f4f7fb"), 8, Vector3(-PI / 2, 0, 0))
 	wing.rod(Vector3(-0.8, 1.25, -0.2), Vector3(0.8, 1.25, -0.2), 0.05, Color("30343c"))
 	var glider := wing.node(rig)
 	glider.name = "Glider"
 	glider.visible = false
+	var fire := LowPoly.new()
+	for side: float in [-1.3, 1.3]:
+		fire.cyl(0.0, 0.16, 2.0, Vector3(side, 2.68, 1.75), Color("ff8a2a"), 6, Vector3(PI / 2, 0, 0))
+		fire.cyl(0.0, 0.09, 1.2, Vector3(side, 2.68, 1.4), Color("fff0b0"), 6, Vector3(PI / 2, 0, 0))
+	var flames := fire.node(glider, Vector3.ZERO, "glow")
+	flames.name = "Flames"
+	flames.visible = false
 	return rig
+
+
+## Les fusées crachent au-dessus de la vitesse normale d'un deltaplane.
+func _burn(rig: Node3D, on: bool) -> void:
+	var flames: Node3D = rig.get_node("Glider/Flames")
+	flames.visible = on
+	flames.scale.z = randf_range(0.7, 1.3)
+
+
+static func _shape_deer(lp: LowPoly, nose: LowPoly) -> void:
+	var coat := Color("7d5636")
+	var horn := Color("d9c7a0")
+	lp.ball(0.4, Vector3(0, 1.1, 0.1), coat, Vector3(0.8, 0.85, 1.7))
+	lp.ball(0.24, Vector3(0, 1.05, -0.45), Color("d8c6a8"), Vector3(1.0, 1.0, 0.9))
+	lp.cyl(0.14, 0.22, 0.75, Vector3(0, 1.5, -0.65), coat, 6, Vector3(-0.6, 0, 0))
+	lp.box(Vector3(0.24, 0.26, 0.5), Vector3(0, 1.86, -0.98), coat, Vector3(-0.2, 0, 0))
+	lp.ball(0.12, Vector3(0, 1.3, 0.85), Color("efe6d6"))
+	for side: float in [-1.0, 1.0]:
+		lp.rod(Vector3(side * 0.08, 1.98, -0.85), Vector3(side * 0.4, 2.45, -0.7), 0.05, horn)
+		lp.rod(Vector3(side * 0.4, 2.45, -0.7), Vector3(side * 0.36, 2.9, -0.9), 0.045, horn)
+		lp.rod(Vector3(side * 0.28, 2.27, -0.76), Vector3(side * 0.3, 2.6, -1.1), 0.04, horn)
+		lp.rod(Vector3(side * 0.4, 2.45, -0.7), Vector3(side * 0.62, 2.72, -0.6), 0.04, horn)
+		# Au galop, pattes tendues.
+		lp.rod(Vector3(side * 0.18, 0.95, -0.4), Vector3(side * 0.18, 0.5, -1.05), 0.1, coat.darkened(0.2))
+		lp.rod(Vector3(side * 0.18, 0.95, 0.6), Vector3(side * 0.18, 0.45, 1.2), 0.1, coat.darkened(0.2))
+		nose.ball(0.045, Vector3(side * 0.13, 1.93, -1.08), Color("ff3b2a"))
+	nose.ball(0.1, Vector3(0, 1.8, -1.25), Color("ff2a1e"))
+
+
+func _make_deer(parent: Node3D) -> Node3D:
+	if _deer_mesh == null:
+		var lp := LowPoly.new()
+		var nose := LowPoly.new()
+		_shape_deer(lp, nose)
+		_deer_mesh = lp.commit()
+		_nose_mesh = nose.commit("glow")
+	var node := Node3D.new()
+	parent.add_child(node)
+	for part: ArrayMesh in [_deer_mesh, _nose_mesh]:
+		var shown := MeshInstance3D.new()
+		shown.mesh = part
+		node.add_child(shown)
+	return node
 
 
 func _show_vehicle(rig: Node3D, flying: bool) -> void:
@@ -293,6 +370,13 @@ func _build_santa() -> void:
 		sleigh.at(Vector3(-0.45 + (i % 2) * 0.8, 1.0, 0.95 + 0.1 * i), i)
 		Scenery.gift(sleigh, 0.4, [Color("2f6b45"), Color("7d1420"), Color("35507a"), Color("8a6a2a")][i], Color("d8c078"))
 	sleigh.node(_santa)
+	_santa.add_child(_team)
+	_team.visible = false
+	var reins := LowPoly.new()
+	for side: float in [-0.65, 0.65]:
+		_make_deer(_team).position = Vector3(side, -0.2, -3.4)
+		reins.rod(Vector3(side, 1.0, -1.3), Vector3(side, 1.0, -3.2), 0.04, Color("3a2418"))
+	reins.node(_team)
 	var lantern := OmniLight3D.new()
 	lantern.light_color = Color("ff5a2c")
 	lantern.light_energy = 4.0
@@ -305,6 +389,8 @@ func _build_santa() -> void:
 
 func _start_sled() -> void:
 	stage = Stage.SLED
+	_summits.visible = false
+	_team.visible = false
 	var x := Vector3([0.0, 3.0, -3.0, 6.0][Net.slot(Net.me())], 0, 0).x
 	pos = Vector3(x, snow(x, 0), 0)
 	speed = 14.0
@@ -323,21 +409,31 @@ func _start_sled() -> void:
 func _start_glide() -> void:
 	stage = Stage.GLIDE
 	_santa.visible = true
-	_summits.visible = false
+	_summits.visible = true
+	_team.visible = true
 	_rig.visible = true
 	for light in _lane:
 		light.visible = false
 	for ball in balls:
 		ball.node.queue_free()
 	balls.clear()
+	for one in deer:
+		one.node.queue_free()
+	deer.clear()
+	_deer_in = 4.0
+	_stun = 0.0
+	stamina = 1.0
+	_spent = false
 	pos = Vector3(clampf(pos.x, -20, 20), height(0, CLIFF) + 6.0, CLIFF - 2.0)
 	speed = 20.0
+	_place_santa(AIR_START)
+	_santa_y = pos.y + 4.0
 	_spray.emitting = false
 	_show_vehicle(_rig, true)
 	_engine.stream = Sfx.streams["wind"]
 	_engine.play()
-	Game.objective("Planer jusqu'à la vallée")
-	Game.say("Deltaplane !  Avant : piquer.  Arrière : cabrer.  Les anneaux bleus font monter.")
+	Game.objective("Semer le traîneau jusqu'à la vallée")
+	Game.say("Avant : piquer.  Arrière : cabrer.  %s : fusée !  Esquive le traîneau et les rennes." % ("Fusée" if Game.touch else Controls.name_of("run")))
 
 
 func _on_state(peer: int, state: Array) -> void:
@@ -352,6 +448,7 @@ func _on_state(peer: int, state: Array) -> void:
 		rig.position = state[0]
 	rig.visible = state[2] != Stage.WRECK
 	_show_vehicle(rig, state[2] != Stage.SLED)
+	_burn(rig, state[2] == Stage.GLIDE and state[3].length() > 40.0)
 
 
 ## Messages des autres joueurs, vérifiés : chocs, explosions, boules de neige.
@@ -367,6 +464,9 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 		"ball":
 			if args.size() == 3 and args[0] is Vector3 and args[0].is_finite() and args[1] is Vector3 and args[1].is_finite() and args[2] is float and balls.size() < 24:
 				_add_ball(args[0], (args[1] as Vector3).limit_length(30.0), clampf(args[2], 0.5, 2.0))
+		"deer":
+			if stage == Stage.GLIDE and args.size() == 2 and args[0] is Vector3 and args[0].is_finite() and args[1] is Vector3 and args[1].is_finite() and deer.size() < 16:
+				_add_deer(args[0], (args[1] as Vector3).limit_length(40.0))
 
 
 func on_peer_left(peer: int) -> void:
@@ -383,7 +483,7 @@ func _physics_process(dt: float) -> void:
 			rig.position = rig.position.lerp(rig.get_meta("goal"), minf(1.0, 12.0 * dt))
 	_tick += 1
 	if _tick % 3 == 0:
-		Net.send_state([_rig.position, _rig.rotation, stage, Vector3(_drift, 0, -speed) if stage == Stage.SLED else Vector3.ZERO])
+		Net.send_state([_rig.position, _rig.rotation, stage, Vector3(_drift, 0, -speed) if stage in [Stage.SLED, Stage.GLIDE] else Vector3.ZERO])
 	var input := Game.move_vector()
 	match stage:
 		Stage.SLED:
@@ -400,7 +500,7 @@ func _physics_process(dt: float) -> void:
 	_rig.rotation = Vector3(_pitch(input), -input.x * 0.2, _bank)
 	_camera.position = _camera.position.lerp(pos + Vector3(-_bank * 2.0, 3.6, 8.0), minf(1.0, 10.0 * dt))
 	_camera.look_at(pos + Vector3(0, 1.3, -7))
-	_camera.fov = lerpf(_camera.fov, Game.fov - 13.0 + speed * 0.7, 3.0 * dt)
+	_camera.fov = lerpf(_camera.fov, minf(125.0, Game.fov - 13.0 + speed * 0.7), 3.0 * dt)
 
 
 func _pitch(input: Vector2) -> float:
@@ -643,17 +743,28 @@ func hits(obstacles: Array[Vector3], radius: float) -> bool:
 
 func _glide_step(dt: float, input: Vector2) -> void:
 	speed = move_toward(speed, 20.0 - input.y * 8.0, 8.0 * dt)
-	var climb := -3.2 + input.y * (2.0 if input.y > 0.0 else 7.0)
+	var climb := -SINK + input.y * (2.0 if input.y > 0.0 else 7.0)
 	if hits(drafts, 9.0):
 		climb += 14.0
-	pos += Vector3(input.x * 17.0, climb, -speed) * dt
+	if _rockets(dt):
+		speed = move_toward(speed, ROCKET_SPEED, 160.0 * dt)
+		climb += 9.0
+	_stun -= dt
+	if _stun > 0.0:
+		climb -= 16.0
+	_drift = input.x * 17.0
+	pos += Vector3(_drift, climb, -speed) * dt
 	pos.x = clampf(pos.x, -85, 85)
 	pos.y = minf(pos.y, height(0, CLIFF) + 30.0)
 	var progress := clampf((CLIFF - pos.z) / (CLIFF - LANDING), 0.0, 1.0)
 	_dawn(progress)
-	_santa.position = pos + Vector3(-pos.x * 0.3, 3.0 + sin(pos.z * 0.05) * 2.0, 16.0 + progress * 90.0)
+	_hunt(dt)
+	_herd(dt)
 	if pos.z <= LANDING:
 		stage = Stage.DONE
+		Game.rocket = -1.0
+		for light in _lane:
+			light.visible = false
 		_engine.stop()
 		Sfx.music("")
 		Game.objective("")
@@ -661,8 +772,110 @@ func _glide_step(dt: float, input: Vector2) -> void:
 		Net.ready_for("win")
 	elif pos.y < height(pos.x, pos.z) + 1.0 or (pos.y < VALLEY + 236.0 and hits(pillars, 9.5)):
 		Sfx.play("slam")
-		Game.say("Crash ! Nouveau décollage.")
 		_start_glide()
+		Game.say("Crash ! Nouveau décollage.")
+	elif absf(gap) < 3.6 and Vector2(_santa_at.x - pos.x, _santa_y - pos.y).length() < 2.6:
+		Sfx.play("caught")
+		Game.rumble(1.0, 0.9)
+		_start_glide()
+		Game.say("Rattrapé en plein vol ! Nouveau décollage.")
+
+
+## Fusées de l'aile : une demi-seconde de réserve, longue à recharger.
+func _rockets(dt: float) -> bool:
+	var on := Game.held("run") and not Game.ui_open and not _spent and stamina > 0.0
+	if Net.is_creative(Net.me()):
+		stamina = 1.0
+	elif on:
+		stamina = maxf(0.0, stamina - ROCKET_USE * dt)
+		_spent = stamina == 0.0
+	else:
+		stamina = minf(1.0, stamina + ROCKET_REST * dt)
+		if stamina > 0.35:
+			_spent = false
+	if on and not (_rig.get_node("Glider/Flames") as Node3D).visible:
+		Sfx.play("boom", -12.0, 1.7)
+		Game.rumble(0.5, 0.3)
+	_burn(_rig, on)
+	_engine.pitch_scale = 0.8 + speed / 60.0
+	Game.rocket = stamina
+	return on
+
+
+## Le traîneau en vol, comme sur la piste : il fonce, on s'écarte ou on plonge, il
+## dépasse, freine et revient.
+func _hunt(dt: float) -> void:
+	gap = _santa_at.y - pos.z
+	if charging:
+		if gap > AIR_COMMIT:
+			_santa_at.x = move_toward(_santa_at.x, pos.x, AIR_SIDE * dt)
+			_santa_y = move_toward(_santa_y, pos.y, AIR_SIDE * dt)
+		_santa_y -= SINK * dt
+		_santa_at.y -= AIR_SPEED * dt
+		if gap < 28.0 and not _warned:
+			_warned = true
+			Sfx.play("bell", 4.0)
+			Game.say("Le traîneau charge ! Sors de la ligne rouge !")
+		if gap < -20.0:
+			charging = false
+	else:
+		_santa_at.x = move_toward(_santa_at.x, -40.0 if pos.x > 0.0 else 40.0, 12.0 * dt)
+		_santa_y = move_toward(_santa_y, pos.y + 8.0, 9.0 * dt)
+		_santa_at.y -= 7.0 * dt
+		if gap > AIR_START - 5.0:
+			_place_santa(AIR_START)
+	# Semé par une fusée, il ne disparaît pas pour autant.
+	_santa_at.y = minf(_santa_at.y, pos.z + 75.0)
+	gap = _santa_at.y - pos.z
+	_santa.position = Vector3(_santa_at.x, _santa_y - 1.0 + sin(_tick * 0.05) * 0.3, _santa_at.y)
+	_santa.visible = _santa.position.distance_to(_camera.position - Vector3.UP * 2.5) > 6.0
+	for i in _lane.size():
+		var z := pos.z + 3.0 - i * 3.6
+		_lane[i].visible = charging and gap > -1.0 and gap < 30.0 and z < _santa_at.y and (_tick / 6 + i) % 3 != 0
+		_lane[i].position = Vector3(_santa_at.x, _santa_y - SINK * (_santa_at.y - z) / AIR_SPEED, z)
+
+
+## Des rennes échappés arrivent de face, nez rouge allumé.
+func _herd(dt: float) -> void:
+	_deer_in -= dt
+	if _deer_in <= 0.0:
+		_deer_in = randf_range(1.6, 2.6) * Net.peers().size()
+		var goal := pos + Vector3(randf_range(-7, 7), -SINK * DEER_FLIGHT + randf_range(-3, 3), -20.0 * DEER_FLIGHT)
+		var vel := Vector3(randf_range(-5, 5), randf_range(-2, 2), 16.0)
+		var from := goal - vel * DEER_FLIGHT
+		if from.z > LANDING + 10.0 and from.y > height(from.x, from.z) + 6.0:
+			_add_deer(from, vel)
+			Net.share("deer", [from, vel])
+	for one: Dictionary in deer.duplicate():
+		var node: Node3D = one.node
+		node.position += one.vel * dt
+		node.rotation.x = sin(_tick * 0.25 + node.position.x) * 0.25
+		var at := node.position + Vector3.UP * 1.1
+		if at.distance_to(pos + Vector3.UP * 1.4) < 2.4:
+			Sfx.play("thump", 2.0)
+			Game.rumble(0.8, 0.5)
+			Game.say("Un renne t'a percuté !")
+			_stun = 0.8
+			speed = 12.0
+			_lose(one)
+		elif pillars.any(func(p: Vector3) -> bool: return Vector2(at.x - p.x, at.z - p.z).length() < 9.0):
+			_lose(one)
+		elif at.z > pos.z + 40.0:
+			node.queue_free()
+			deer.erase(one)
+
+
+func _add_deer(from: Vector3, vel: Vector3) -> void:
+	var node := _make_deer(self)
+	node.position = from
+	node.rotation.y = atan2(-vel.x, -vel.z)
+	deer.append({"node": node, "vel": vel})
+
+
+func _lose(one: Dictionary) -> void:
+	Fx.burst(self, one.node.position)
+	one.node.queue_free()
+	deer.erase(one)
 
 
 func _dawn(progress: float) -> void:

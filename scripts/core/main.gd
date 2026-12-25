@@ -38,6 +38,11 @@ func _ready() -> void:
 	hud.leave_pressed.connect(_on_leave_lobby)
 	hud.online_pressed.connect(_on_online)
 	hud.code_entered.connect(_on_code)
+	hud.lobby_wanted.connect(_update_lobby)
+	hud.call_accepted.connect(func(code: String) -> void:
+		if phase != "menu":
+			_on_quit()
+		_on_code(code))
 	hud.wardrobe.look_changed.connect(_dress_hero)
 	Net.commands = _commands.run
 	Net.own_commands = _commands.run_own
@@ -124,6 +129,9 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 				return
 			if from.global_position.distance_to(level.downed[args[0]].torso().global_position) < 6.0:
 				level.revive(args[0])
+		"portal":
+			if args.size() == 3 and args[0] is int and args[1] is Vector3 and args[1].is_finite() and args[2] is Vector3 and args[2].is_finite() and Net.is_creative(sender):
+				level.portals.open(sender, clampi(args[0], 0, 1), args[1], args[2])
 		"drag":
 			if args.size() == 2 and args[0] is String and args[1] is Vector3 and level.corpses.has(args[0]):
 				var corpse := level.corpses[args[0]]
@@ -158,7 +166,7 @@ func _on_effect(what: String, args: Array) -> void:
 			Net.creative[args[0]] = args[1]
 			if args[0] == Net.me():
 				if player:
-					player.flying = false
+					player.land(true)
 				Game.say("Mode créatif : saute deux fois pour voler." if args[1] else "Mode survie.")
 		"say":
 			Game.say(args[0])
@@ -167,6 +175,7 @@ func _on_effect(what: String, args: Array) -> void:
 			Game.chances = args[0]
 		"tp":
 			if args[0] == Net.me() and player:
+				player.get_off()
 				player.set_mode(Player.Mode.WALK if player.mode == Player.Mode.HIDDEN else player.mode)
 				player.global_position = args[1]
 		"speed":
@@ -274,7 +283,7 @@ func _update_lobby() -> void:
 	for id in Net.peers():
 		text += "•  %s%s\n" % [Net.title(id), "  (toi)" if id == Net.me() else ""]
 	if Net.is_host() and not Net.room.is_empty():
-		text += "\nDonne ce code aux autres joueurs."
+		text += "\nDonne ce code aux autres joueurs, ou invite tes amis."
 	elif Net.is_host():
 		text += "\nTon adresse : " + ("  ou  ".join(Net.addresses()) if not Net.addresses().is_empty() else "aucun réseau")
 	else:
@@ -414,6 +423,7 @@ func _load(next: String) -> void:
 	if next == "ski":
 		Game.reset()
 	Game.clear_items()
+	Game.back_in = -1.0
 	Game.health = Game.MAX_HEALTH
 	phase = next
 	level = PHASES[next].new()
@@ -482,9 +492,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.show_wardrobe()
 	elif event.is_action_pressed("pause"):
 		_pause()
+	elif _both_keys(event):
+		if Account.admin:
+			get_viewport().set_input_as_handled()
+			Net.chat("/gm 0" if Net.is_creative(Net.me()) else "/gm 1")
 	elif Game.on_web and not Game.touch and event is InputEventMouseButton and event.pressed and not hud.menu_open() and not Game.ui_open:
 		# Échap libère la souris dans un navigateur : un clic la reprend.
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## F3 et F4 ensemble : survie ou créatif, pour les admins.
+func _both_keys(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or hud.menu_open():
+		return false
+	return (key.keycode == KEY_F3 and Input.is_key_pressed(KEY_F4)) or (key.keycode == KEY_F4 and Input.is_key_pressed(KEY_F3))
 
 
 ## Bouton Retour d'Android, ou application mise en arrière-plan.

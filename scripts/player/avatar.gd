@@ -80,7 +80,7 @@ func _ready() -> void:
 
 
 func _apply(id: int, state: Array) -> void:
-	if id != peer or state.size() != 8:
+	if id != peer or state.size() not in [8, 9]:
 		return
 	_goal = state[0]
 	_yaw = state[1]
@@ -92,6 +92,8 @@ func _apply(id: int, state: Array) -> void:
 	_lit = state[5]
 	_speed = state[6]
 	invisible = state[7]
+	if mode != Player.Mode.RIDE:
+		rotation = Vector3(0, rotation.y, 0)
 	if not _known or global_position.distance_to(_goal) > 6.0:
 		global_position = _goal
 		rotation.y = _yaw
@@ -120,8 +122,11 @@ func _process(dt: float) -> void:
 		_figure.scale.y = lerpf(_figure.scale.y, 0.72 if crouching else 1.0, 10.0 * dt)
 	_lamp.visible = _lit
 	_lamp.rotation.x = _pitch
+	_figure.show_skis(mode != Player.Mode.RIDE)
 	if mode == Player.Mode.SKI:
 		_figure.pose(0.0, -0.5)
+	elif mode == Player.Mode.RIDE:
+		_figure.pose(1.2, 1.1)
 	else:
 		_figure.walk(dt, _speed)
 	_breath_in -= dt

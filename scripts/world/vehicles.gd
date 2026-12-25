@@ -1,0 +1,173 @@
+class_name Vehicles
+extends Node3D
+## Les véhicules posés dans une phase. L'hôte décide qui pose, monte, descend
+## et range ; le conducteur envoie la position avec la sienne (Player).
+
+const MAX := 24
+const REACH := 9.0
+
+var level: Level
+var all: Dictionary[int, Vehicle] = {}
+var _next := 1
+var _tick := 0
+var _absent: Dictionary[int, int] = {} ## Passagers debout chez eux : on finit par les faire descendre.
+
+
+func _ready() -> void:
+	process_physics_priority = -1
+	process_priority = 10
+	Net.state_received.connect(_on_state)
+	Net.peer_left.connect(func(peer: int) -> void: _drop(peer))
+
+
+## Hôte. Renvoie vrai si la demande concernait les véhicules.
+func request(sender: int, what: String, args: Array) -> bool:
+	if what not in ["park", "ride", "leave", "scrap"]:
+		return false
+	var body := level.body_of(sender)
+	if what == "leave":
+		var seat := seat_of(sender)
+		if not seat.is_empty():
+			var known: bool = args.size() == 2 and _fine(args[0]) and _fine(args[1]) and seat[1] == 0
+			Net.event("left", [seat[0], sender] + (args if known else []))
+		return true
+	if body == null or level.downed.has(sender):
+		return true
+	if what == "park":
+		if args.size() != 3 or not args[0] is int or not _fine(args[1]) or not args[2] is float or not Net.is_creative(sender):
+			return true
+		if args[0] < 0 or args[0] >= Game.VEHICLES.size() or body.global_position.distance_to(args[1]) > 20.0:
+			return true
+		if all.size() >= MAX:
+			var free := all.values().filter(func(v: Vehicle) -> bool: return v.empty())
+			if free.is_empty():
+				return true
+			Net.event("scrapped", [free[0].id])
+		Net.event("parked", [_next, args[0], args[1], args[2]])
+		return true
+	var v: Vehicle = all.get(args[0]) if args.size() == 1 and args[0] is int else null
+	if v == null or body.global_position.distance_to(v.global_position) > REACH:
+		return true
+	if what == "ride":
+		var free := v.riders.find(0)
+		if free >= 0 and seat_of(sender).is_empty():
+			Net.event("ridden", [v.id, sender, free])
+	elif Net.is_creative(sender) and v.empty():
+		Net.event("scrapped", [v.id])
+	return true
+
+
+static func _fine(value: Variant) -> bool:
+	return value is Vector3 and value.is_finite()
+
+
+func event(what: String, args: Array) -> bool:
+	match what:
+		"parked":
+			_add(args[0], Game.VEHICLES[args[1]], args[2], Vector3(0, args[3], 0))
+			Sfx.play("thump", -8.0, 0.9)
+		"ridden":
+			if all.has(args[0]):
+				all[args[0]].set_rider(args[2], args[1])
+				if args[1] == Net.me():
+					level.player.ride(all[args[0]], args[2])
+		"left":
+			if all.has(args[0]):
+				var v := all[args[0]]
+				if args.size() == 4 and args[1] != Net.me():
+					v.global_position = args[2]
+					v.rotation = args[3]
+				_drop(args[1])
+		"scrapped":
+			if all.has(args[0]):
+				Fx.burst(level, all[args[0]].global_position)
+				all[args[0]].queue_free()
+				all.erase(args[0])
+		_:
+			return false
+	return true
+
+
+func _add(id: int, kind: String, at: Vector3, turn: Vector3) -> Vehicle:
+	_next = maxi(_next, id + 1)
+	var v := Vehicle.create(id, kind, at, turn)
+	all[id] = v
+	add_child(v)
+	return v
+
+
+## [véhicule, place] de ce joueur, [] s'il est à pied.
+func seat_of(peer: int) -> Array:
+	for v: Vehicle in all.values():
+		var seat := v.riders.find(peer)
+		if seat >= 0:
+			return [v.id, seat]
+	return []
+
+
+func _drop(peer: int) -> void:
+	for v: Vehicle in all.values():
+		var seat := v.riders.find(peer)
+		if seat >= 0:
+			v.set_rider(seat, 0)
+	if peer == Net.me() and level.player and level.player.vehicle:
+		level.player.get_off()
+
+
+func snapshot() -> Array:
+	return all.values().map(func(v: Vehicle) -> Array: return [v.id, Game.VEHICLES.find(v.kind), v.global_position, v.rotation, v.riders.duplicate()])
+
+
+func restore(list: Array) -> void:
+	var kept: Array = list.map(func(one: Array) -> int: return one[0])
+	for id: int in all.keys():
+		if id not in kept:
+			all[id].queue_free()
+			all.erase(id)
+	for one: Array in list:
+		var v: Vehicle = all[one[0]] if all.has(one[0]) else _add(one[0], Game.VEHICLES[one[1]], one[2], one[3])
+		for seat in v.riders.size():
+			if v.riders[seat] != one[4][seat]:
+				v.set_rider(seat, one[4][seat])
+
+
+## Le conducteur joint la position du véhicule à la sienne.
+func _on_state(peer: int, state: Array) -> void:
+	if state.size() != 9 or not state[8] is Array or state[8].size() != 4:
+		return
+	var s: Array = state[8]
+	if s[0] is int and all.has(s[0]) and all[s[0]].driver() == peer and _fine(s[1]) and _fine(s[2]) and s[3] is float:
+		all[s[0]].follow(s[1], s[2], s[3])
+
+
+## Les passagers des autres sont assis sur leur véhicule, sans décalage.
+func _process(_dt: float) -> void:
+	for v: Vehicle in all.values():
+		for seat in v.riders.size():
+			var peer := v.riders[seat]
+			if peer != 0 and peer != Net.me():
+				var body := level.body_of(peer) as Avatar
+				if body and body.mode == Player.Mode.RIDE:
+					body.global_transform = v.seat_at(seat)
+
+
+func _physics_process(_dt: float) -> void:
+	_tick += 1
+	if _tick % 60 != 0 or not Net.is_host():
+		return
+	for v: Vehicle in all.values():
+		if v.global_position.y < -500.0:
+			Net.event("scrapped", [v.id])
+			return
+		for peer in v.riders:
+			if peer == 0 or peer == Net.me():
+				continue
+			var body := level.body_of(peer) as Avatar
+			if body == null or body.mode != Player.Mode.RIDE:
+				_absent[peer] = _absent.get(peer, 0) + 1
+				if _absent[peer] > 3:
+					_absent.erase(peer)
+					Net.event("left", [v.id, peer])
+					return
+			else:
+				_absent.erase(peer)

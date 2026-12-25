@@ -207,6 +207,15 @@ static func model(item: String) -> LowPoly:
 			lp.box(Vector3(0.42, 0.05, 0.34), Vector3.ZERO, Color("7f6fe0"))
 			lp.box(Vector3(0.36, 0.05, 0.28), Vector3(0.02, 0.05, 0), Color("9a8cf0"))
 			lp.box(Vector3(0.1, 0.04, 0.1), Vector3(0.05, 0.09, 0), Color("e3e0ff"))
+		Game.PORTALS:
+			lp.cyl(0.07, 0.1, 0.36, Vector3.ZERO, Color("eef2f6"), 9, Vector3(0, 0, PI / 2))
+			lp.cyl(0.05, 0.05, 0.2, Vector3(-0.22, 0, 0), Color("2a313c"), 9, Vector3(0, 0, PI / 2))
+			lp.box(Vector3(0.05, 0.16, 0.06), Vector3(0.1, -0.1, 0), Color("2a313c"))
+			for side: float in [-1.0, 1.0]:
+				lp.box(Vector3(0.12, 0.03, 0.03), Vector3(-0.27, 0.08 * side, 0.03), Color("39424e"), Vector3(0, 0, 0.3 * side))
+				lp.ball(0.035, Vector3(-0.02, 0.09, 0.04 * side), Portals.COLORS[0 if side < 0.0 else 1])
+		_ when Vehicle.KINDS.has(item):
+			lp = Vehicle.toy(item)
 		_:
 			var metal := key_color(item)
 			lp.box(Vector3(0.3, 0.05, 0.05), Vector3.ZERO, metal)

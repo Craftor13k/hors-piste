@@ -38,10 +38,10 @@ func catalog_open() -> bool:
 	return opened and catalog and Net.is_creative(Net.me())
 
 
-## Trois objets par rangée, avec leur nom.
+## Quatre objets par rangée, avec leur nom.
 func catalog_box(index: int) -> Rect2:
-	var width := (9 * CELL + 8 * GAP - 2 * GAP) / 3.0
-	return Rect2(cell(9).position + Vector2((index % 3) * (width + GAP), (index / 3) * (CELL + GAP)), Vector2(width, CELL))
+	var width := (9 * CELL + 8 * GAP - 3 * GAP) / 4.0
+	return Rect2(cell(9).position + Vector2((index % 4) * (width + GAP), (index / 4) * (CELL + GAP)), Vector2(width, CELL))
 
 
 func cell_at(point: Vector2) -> int:
@@ -53,7 +53,10 @@ func cell_at(point: Vector2) -> int:
 
 ## Le cadre du sac et la barre. Lâcher un objet ailleurs le jette.
 func panel() -> Rect2:
-	return cell(9).merge(cell(26)).grow(16).merge(Rect2(cell(9).position + Vector2(-16, -86), Vector2.ONE))
+	var inside := cell(9).merge(cell(26))
+	if catalog_open():
+		inside = inside.merge(catalog_box(Game.ITEMS.size() - 1))
+	return inside.grow(16).merge(Rect2(cell(9).position + Vector2(-16, -86), Vector2.ONE))
 
 
 func outside(point: Vector2) -> bool:
@@ -137,7 +140,11 @@ func _draw() -> void:
 		draw_rect(panel(), Color("8fb4f0", 0.5), false, 1.5)
 		var top := cell(9).position
 		draw_string(font, top + Vector2(0, -44), "Créatif" if catalog_open() else "Inventaire", HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
-		draw_string(font, top + Vector2(0, -16), "Touche un objet pour le recevoir." if catalog_open() else "Range tes objets en les glissant. Hors du cadre, ils sont jetés.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("c9d8f4"))
+		var help := "Touche un objet pour le recevoir." if catalog_open() else "Glisse tes objets. Hors du cadre, ils sont jetés."
+		var small := 17
+		while small > 10 and font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x > 9 * CELL + 8 * GAP:
+			small -= 1
+		draw_string(font, top + Vector2(0, -16), help, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color("c9d8f4"))
 		if Net.is_creative(Net.me()):
 			var button := creative_button()
 			draw_rect(button, Color("2f6fd0"))
@@ -179,10 +186,17 @@ func _draw_catalog(font: Font) -> void:
 		draw_rect(box, Color(0.07, 0.11, 0.23, 0.85) if not over else Color(0.16, 0.26, 0.5, 0.9))
 		draw_rect(box, Color.WHITE if over else Color("8fb4f0", 0.55), false, 1.5)
 		_icon(Game.ITEMS[i], Rect2(box.position, Vector2.ONE * CELL))
-		var letters := 17
-		while letters > 10 and font.get_string_size(Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > box.size.x - CELL - 8:
+		# Sur deux lignes au besoin, coupé à un espace.
+		var room := box.size.x - CELL - 6
+		var lines: Array[String] = [Game.ITEMS[i]]
+		var cut := Game.ITEMS[i].rfind(" ")
+		if cut > 0 and font.get_string_size(Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
+			lines = [Game.ITEMS[i].left(cut), Game.ITEMS[i].substr(cut + 1)]
+		var letters := 15
+		while letters > 8 and lines.any(func(line: String) -> bool: return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > room):
 			letters -= 1
-		draw_string(font, box.position + Vector2(CELL + 4, 35), Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, letters)
+		for k in lines.size():
+			draw_string(font, box.position + Vector2(CELL + 2, 35 + (k - (lines.size() - 1) / 2.0) * (letters + 3)), lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, letters)
 
 
 func _icon(item: String, box: Rect2) -> void:
@@ -205,5 +219,71 @@ func _icon(item: String, box: Rect2) -> void:
 			draw_colored_polygon([c + Vector2(-6, -17), c + Vector2(6, -17), c + Vector2(17, 15), c + Vector2(6, 11), c + Vector2(0, 16), c + Vector2(-6, 11), c + Vector2(-17, 15)], Color("7f6fe0"))
 			draw_colored_polygon([c + Vector2(-3, -12), c + Vector2(3, -12), c + Vector2(6, 9), c + Vector2(-6, 9)], Color("b9aeff"))
 			draw_circle(c + Vector2(0, -15), 3.5, Color("e3e0ff"))
+		Game.PORTALS:
+			draw_arc(c + Vector2(-9, -5), 8, 0, TAU, 20, Portals.COLORS[0], 3.0, true)
+			draw_arc(c + Vector2(10, -5), 8, 0, TAU, 20, Portals.COLORS[1], 3.0, true)
+			draw_line(c + Vector2(-12, 13), c + Vector2(12, 9), Color("eef2f6"), 7.0, true)
+			draw_line(c + Vector2(6, 11), c + Vector2(9, 18), Color("9aa6b5"), 4.0, true)
+		_ when Game.VEHICLES.has(item):
+			_vehicle_icon(item, c)
 		_:
 			draw_string(get_theme_default_font(), box.position + Vector2(0, 38), item.left(3), HORIZONTAL_ALIGNMENT_CENTER, CELL, 18)
+
+
+func _vehicle_icon(item: String, c: Vector2) -> void:
+	var rims := func(spots: Array, radius: float) -> void:
+		for x: float in spots:
+			draw_circle(c + Vector2(x, 10), radius, Color("1a1d24"))
+			draw_arc(c + Vector2(x, 10), radius, 0, TAU, 18, Color("b8c0ca"), 2.0, true)
+	match item:
+		"Moto", "Vélo":
+			var tint := Color("d8342c") if item == "Moto" else Color("2f9e8f")
+			var thick := 6.0 if item == "Moto" else 3.0
+			draw_polyline([c + Vector2(-14, 10), c + Vector2(-8, -3), c + Vector2(8, -3), c + Vector2(1, 9), c + Vector2(-8, -3)], tint, thick, true)
+			draw_polyline([c + Vector2(14, 10), c + Vector2(8, -8), c + Vector2(13, -12)], Color("9aa2ad"), 3.0, true)
+			draw_line(c + Vector2(-13, -6), c + Vector2(-3, -6), Color("e7d8bd"), 4.0, true)
+			rims.call([-14.0, 14.0], 7.5)
+		"Voiture":
+			draw_colored_polygon([c + Vector2(-20, 8), c + Vector2(-19, -2), c + Vector2(-9, -4), c + Vector2(-4, -13), c + Vector2(8, -13), c + Vector2(13, -3), c + Vector2(20, 0), c + Vector2(20, 8)], Color("d8342c"))
+			draw_colored_polygon([c + Vector2(-5, -4), c + Vector2(-2, -10), c + Vector2(6, -10), c + Vector2(9, -4)], Color("a9d9e8"))
+			rims.call([-11.0, 11.0], 5.5)
+		"Car":
+			draw_rect(Rect2(c + Vector2(-21, -13), Vector2(42, 22)), Color("e8b52e"))
+			for i in 4:
+				draw_rect(Rect2(c + Vector2(-18 + i * 9.5, -9), Vector2(7, 8)), Color("a9d9e8"))
+			rims.call([-12.0, 12.0], 5.0)
+		"Cheval":
+			var coat := Color("a5683e")
+			draw_colored_polygon([c + Vector2(-14, -4), c + Vector2(6, -4), c + Vector2(11, -17), c + Vector2(20, -10), c + Vector2(18, -6), c + Vector2(13, -8), c + Vector2(10, 5), c + Vector2(-13, 5)], coat)
+			for x: float in [-12.0, -7.0, 4.0, 9.0]:
+				draw_line(c + Vector2(x, 4), c + Vector2(x, 17), coat.darkened(0.2), 3.0)
+			draw_line(c + Vector2(-14, -3), c + Vector2(-19, 8), Color("3a2418"), 3.0, true)
+		"Bateau":
+			draw_colored_polygon([c + Vector2(-20, 2), c + Vector2(21, 2), c + Vector2(13, 14), c + Vector2(-15, 14)], Color("f4f7fb"))
+			draw_line(c + Vector2(-20, 2), c + Vector2(21, 2), Color("9a5f38"), 3.0)
+			draw_rect(Rect2(c + Vector2(-8, -9), Vector2(14, 10)), Color("a9d9e8"))
+		"Dauphin":
+			var skin := Color("6d9ac0")
+			draw_colored_polygon([c + Vector2(-19, 10), c + Vector2(-9, -5), c + Vector2(5, -11), c + Vector2(15, -5), c + Vector2(22, 1), c + Vector2(12, 3), c + Vector2(0, 2), c + Vector2(-10, 9)], skin)
+			draw_colored_polygon([c + Vector2(-4, -8), c + Vector2(-9, -17), c + Vector2(3, -10)], skin.darkened(0.15))
+			draw_colored_polygon([c + Vector2(-19, 10), c + Vector2(-22, 3), c + Vector2(-12, 8), c + Vector2(-13, 17)], skin.darkened(0.15))
+			draw_circle(c + Vector2(13, -3), 1.6, Color("10141a"))
+		"Sous-marin":
+			draw_circle(c + Vector2(-11, 3), 9, Color("f2c230"))
+			draw_circle(c + Vector2(11, 3), 9, Color("f2c230"))
+			draw_rect(Rect2(c + Vector2(-11, -6), Vector2(22, 18)), Color("f2c230"))
+			draw_rect(Rect2(c + Vector2(-5, -13), Vector2(11, 8)), Color("d9a51f"))
+			for x: float in [-9.0, 0.0, 9.0]:
+				draw_circle(c + Vector2(x, 3), 3, Color("bfeaf5"))
+		"Avion":
+			draw_line(c + Vector2(-19, 0), c + Vector2(17, 0), Color("2f6fd0"), 8.0, true)
+			draw_colored_polygon([c + Vector2(6, 0), c + Vector2(-3, 18), c + Vector2(-9, 18), c + Vector2(-5, 0), c + Vector2(-9, -18), c + Vector2(-3, -18)], Color("f2ead6"))
+			draw_line(c + Vector2(-17, -8), c + Vector2(-17, 8), Color("d8342c"), 4.0)
+			draw_line(c + Vector2(20, -7), c + Vector2(20, 7), Color("6b4a2e"), 2.5)
+		"Hélicoptère":
+			draw_circle(c + Vector2(6, 3), 10, Color("3d8f5a"))
+			draw_line(c + Vector2(0, 0), c + Vector2(-20, -3), Color("3d8f5a"), 4.0, true)
+			draw_circle(c + Vector2(10, 1), 5, Color("a9d9e8"))
+			draw_line(c + Vector2(-14, -13), c + Vector2(22, -13), Color("dfe5ea"), 3.0)
+			draw_line(c + Vector2(6, -13), c + Vector2(6, -6), Color("9aa2ad"), 3.0)
+			draw_line(c + Vector2(-5, 17), c + Vector2(17, 17), Color("9aa2ad"), 2.5)

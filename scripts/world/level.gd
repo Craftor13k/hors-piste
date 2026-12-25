@@ -18,6 +18,8 @@ const MAX_CORPSES := 8
 var corpses: Dictionary[String, Corpse] = {}
 var downed: Dictionary[int, Corpse] = {} ## Joueurs à terre, à réanimer.
 var loot := Loot.new()
+var portals := Portals.new()
+var vehicles := Vehicles.new()
 var _deaths: Dictionary[int, int] = {}
 var _dying: Dictionary[int, bool] = {}
 var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
@@ -27,17 +29,22 @@ var _wiping := false
 func _init() -> void:
 	loot.level = self
 	add_child(loot)
+	portals.level = self
+	add_child(portals)
+	vehicles.level = self
+	add_child(vehicles)
 
 
 func on_request(sender: int, what: String, args: Array) -> void:
-	loot.request(sender, what, args)
+	if not loot.request(sender, what, args):
+		vehicles.request(sender, what, args)
 
 
 func on_event(_sender: int, what: String, args: Array) -> void:
 	if what == "wipe":
 		_wake_all(args[0])
-	else:
-		loot.event(what, args)
+	elif not loot.event(what, args):
+		vehicles.event(what, args)
 
 
 ## Ce que doit savoir un joueur qui arrive en cours de partie.
@@ -47,7 +54,7 @@ func snapshot() -> Dictionary:
 		var corpse := corpses[id]
 		if corpse.torso():
 			bodies.append([id, corpse.peer, corpse.torso().global_position, corpse.waiting()])
-	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies}
+	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot()}
 
 
 ## Reçu à l'arrivée, ou d'un nouvel hôte : peut être appliqué plusieurs fois.
@@ -57,6 +64,8 @@ func restore(_sender: int, _what: String, args: Array) -> void:
 		return
 	Game.chances = now.chances
 	loot.restore(now.loot)
+	portals.restore(now.portals)
+	vehicles.restore(now.vehicles)
 	for body: Array in now.bodies:
 		if corpses.has(body[0]):
 			continue

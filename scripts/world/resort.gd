@@ -257,14 +257,12 @@ func _lift() -> void:
 		Interactable.create(self, at + Vector3(-2.6, 1.3, 0), "Prendre le télésiège", _ride, 4.5, Vector3(0.5, 2.6, 2.4))
 
 
+## Autant de fois qu'on veut, même quand les vestiaires sont ouverts.
 func _ride() -> void:
-	if closed:
-		Game.say("Le télésiège est arrêté. Direction les vestiaires.")
-		return
 	player.place(Transform3D(Basis.IDENTITY, ground(Vector3(0, 0, -4)) + Vector3.UP * 0.3))
 	player.set_mode(Player.Mode.SKI)
 	_on_slope = true
-	Game.objective("Dernière descente !")
+	Game.objective("Skier, puis rentrer au vestiaire quand tu veux" if closed else "Descendre la piste")
 
 
 func _is_free(p: Vector3) -> bool:
@@ -336,7 +334,7 @@ func on_event(sender: int, what: String, args: Array) -> void:
 	if what == "close" and not closed:
 		closed = true
 		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
-		Game.say("« Mesdames et messieurs, les pistes ferment. Merci de rejoindre les vestiaires. »")
+		Game.say("« Mesdames et messieurs, les vestiaires sont ouverts. Le télésiège tourne encore pour les courageux. »")
 		Sfx.play("bell")
 
 
@@ -381,16 +379,31 @@ func _bump() -> void:
 			player.shake(0.8)
 
 
+## Renversés par un véhicule.
+func run_over(at: Vector3, push: Vector3, reach: float) -> void:
+	for skiers: bool in [true, false]:
+		var list := _skiers if skiers else _crowd
+		for i in list.size():
+			var figure: Figure = list[i].node
+			var away := figure.position - at
+			if not figure.down and absf(away.y) < 1.6 and Vector2(away.x, away.z).length() < reach:
+				_knock(figure, push)
+				Net.tell("knock", [skiers, i, push])
+
+
 func _physics_process(dt: float) -> void:
 	if player == null or not player.is_inside_tree():
 		return
-	var p := player.global_position
-	player.global_position.x = clampf(p.x, -46, 46)
-	player.global_position.z = clampf(p.z, -428, 15)
-	if p.y > CEILING:
-		player.global_position.y = CEILING
-	if p.y < height(p.x, p.z) - 3.0:
-		player.global_position.y = height(p.x, p.z) + 0.5
+	# En véhicule, c'est lui qu'on retient, et il a droit à plus de place.
+	var driving := player.vehicle != null and player.seat == 0
+	var body: Node3D = player.vehicle if driving else player
+	var wide := 84.0 if driving or Net.is_creative(Net.me()) else 46.0
+	var p := body.global_position
+	if player.vehicle == null or driving:
+		body.global_position = Vector3(clampf(p.x, -wide, wide), minf(p.y, CEILING), clampf(p.z, -450.0 if wide > 46.0 else -428.0, 34.0 if wide > 46.0 else 15.0))
+		if p.y < height(p.x, p.z) - 3.0:
+			body.global_position.y = height(p.x, p.z) + 0.5
+	p = player.global_position
 	for node in get_tree().get_nodes_in_group("players"):
 		if (node is Player and not (node as Player).is_on_floor()) or node.mode not in [Player.Mode.WALK, Player.Mode.SKI]:
 			continue
@@ -428,7 +441,9 @@ func _update_day(dt: float, p: Vector3) -> void:
 	if _on_slope and p.z < SLOPE_END:
 		_on_slope = false
 		runs += 1
-		if runs >= RUNS_BEFORE_CLOSING:
+		if closed:
+			Game.objective("Rentrer au vestiaire, ou reprendre le télésiège")
+		elif runs >= RUNS_BEFORE_CLOSING:
 			Net.request("close")
 		elif not closed:
 			Game.objective("Reprendre le télésiège (cabane bleue)")

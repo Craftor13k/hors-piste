@@ -16,9 +16,15 @@ const MAX_CHANCES := 3
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
-const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE]
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS,
+	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère"]
+## À poser par terre, eux aussi réservés à l'inventaire créatif.
+const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère"]
+const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
+const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
 ## N'existe que dans l'inventaire créatif : aucune phase ne la pose sur la carte.
 const CAPE := "Cape d'invisibilité"
+const PORTALS := "Pistolet à portails"
 const MAX_HEALTH := 100.0
 const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
 const REST := 10000 ## Millisecondes sans coup avant de récupérer.
@@ -35,6 +41,7 @@ var look: Array[int] = Look.DEFAULT.duplicate()
 var view := 0 ## 0 première personne, 1 de dos, 2 de face.
 var ui_open := false ## Chat ou inventaire ouvert : le personnage n'obéit plus.
 var chances := MAX_CHANCES
+var back_in := -1.0 ## À terre : secondes avant de revenir seul, négatif si ce n'est pas prévu.
 var health := MAX_HEALTH
 var _hurt_at := -REST
 var fast := false ## Vrai dans les tests : aucun fondu ni attente.
@@ -50,10 +57,15 @@ var look_delta := Vector2.ZERO
 var sensitivity := 1.0 ## Souris, toucher et manette.
 var fov := 75.0
 var last_rumble := 0.0
+var rocket := -1.0 ## Réserve de la fusée du deltaplane, -1 ailleurs.
+var _listening := false ## La page suit l'inclinaison du téléphone.
+var tilting := false ## En véhicule : le téléphone sert de volant.
+var sensor := Vector3.ZERO ## Direction du bas, dans le repère de l'écran.
 var _pad := -1 ## Manette en cours d'utilisation, -1 si on joue autrement.
 
 
 func _ready() -> void:
+	Fonts.apply()
 	_gamepad("left", JOY_AXIS_LEFT_X, -1.0)
 	_gamepad("right", JOY_AXIS_LEFT_X, 1.0)
 	_gamepad("forward", JOY_AXIS_LEFT_Y, -1.0)
@@ -69,6 +81,7 @@ func _ready() -> void:
 	_gamepad("jump", -1, 0.0, JOY_BUTTON_RIGHT_SHOULDER)
 	_gamepad("interact", -1, 0.0, JOY_BUTTON_A)
 	_gamepad("lamp", -1, 0.0, JOY_BUTTON_Y)
+	_gamepad("zoom", -1, 0.0, JOY_BUTTON_LEFT_SHOULDER)
 	_gamepad("pause", -1, 0.0, JOY_BUTTON_START)
 	_gamepad("hit", -1, 0.0, JOY_BUTTON_X)
 	_gamepad("view", -1, 0.0, JOY_BUTTON_RIGHT_STICK)
@@ -113,6 +126,8 @@ func needs_install() -> bool:
 
 ## Dans un navigateur, Échap quitte le plein écran sans prévenir le jeu.
 func _process(_dt: float) -> void:
+	if tilting and touch:
+		_read_tilt()
 	if on_web and can_fullscreen and Engine.get_process_frames() % 20 == 0:
 		var now := _page("!!(document.fullscreenElement || document.webkitFullscreenElement)")
 		if now != fullscreen:
@@ -185,6 +200,71 @@ func move_vector() -> Vector2:
 	if ui_open:
 		return Vector2.ZERO
 	return (Input.get_vector("left", "right", "forward", "back") + joystick).limit_length()
+
+
+## Appelé en montant dans un véhicule et en descendant.
+func start_tilt(on: bool) -> void:
+	tilting = on
+	if not on:
+		sensor = Vector3.ZERO
+
+
+## Dans un navigateur, l'iPhone demande la permission de lire l'inclinaison, et
+## seulement pendant un appui.
+func _listen_tilt() -> void:
+	JavaScriptBridge.eval("""(function() {
+			if (window.hpTilt || typeof DeviceMotionEvent === 'undefined') return;
+			window.hpTilt = '';
+			const listen = () => addEventListener('devicemotion', (e) => {
+				const a = e.accelerationIncludingGravity;
+				if (!a || a.x === null) return;
+				const turn = (screen.orientation && screen.orientation.angle !== undefined) ? screen.orientation.angle : (window.orientation || 0);
+				const t = ((turn % 360) + 360) % 360;
+				const x = t === 90 ? -a.y : t === 270 ? a.y : t === 180 ? -a.x : a.x;
+				const y = t === 90 ? a.x : t === 270 ? -a.x : t === 180 ? -a.y : a.y;
+				window.hpTilt = [-x, -y, -a.z].join(',');
+			});
+			listen();
+		if (!DeviceMotionEvent.requestPermission) return;
+			addEventListener('touchend', () => DeviceMotionEvent.requestPermission().then((r) => { if (r === 'granted') listen(); }).catch(() => {}), { once: true });
+		})()""", true)
+
+
+func _read_tilt() -> void:
+	var down := Vector3.ZERO
+	if on_web:
+		if not _listening:
+			_listening = true
+			_listen_tilt()
+		var parts := str(JavaScriptBridge.eval("window.hpTilt || ''", true)).split_floats(",")
+		if parts.size() == 3:
+			down = Vector3(parts[0], parts[1], parts[2])
+	else:
+		down = Input.get_gravity()
+		if down.length() < 1.0:
+			down = Input.get_accelerometer()
+	if down.length() > 1.0:
+		sensor = sensor.lerp(down, 0.35) if sensor.length() > 1.0 else down
+
+
+## Braquage, de -1 à 1, pour cette direction du bas. Tous les téléphones ne
+## comptent pas dans le même sens : l'écran est face au joueur, cela le révèle.
+static func roll(down: Vector3) -> float:
+	if down.length() < 1.0:
+		return 0.0
+	var way := down.normalized()
+	if way.y + way.z > 0.0:
+		way = -way
+	var angle := asin(clampf(way.x, -1.0, 1.0))
+	return signf(angle) * clampf((absf(angle) - TILT_REST) / (TILT_FULL - TILT_REST), 0.0, 1.0)
+
+
+## Volant des véhicules : l'inclinaison du téléphone, sinon les touches, le
+## stick ou le joystick (téléphone sans capteur, ou permission refusée).
+func steer() -> float:
+	if ui_open:
+		return 0.0
+	return roll(sensor) if touch and sensor.length() > 1.0 else move_vector().x
 
 
 ## Stick droit de la manette, en radians par seconde. Doux près du centre.

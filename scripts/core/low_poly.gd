@@ -122,7 +122,8 @@ func cyl(top: float, bottom: float, height: float, pos: Vector3, color: Color, s
 
 ## Câble ou barre entre deux points.
 func rod(from: Vector3, to: Vector3, thickness: float, color: Color) -> LowPoly:
-	var basis := Basis.looking_at(to - from) * Basis.from_scale(Vector3(thickness, thickness, from.distance_to(to)))
+	var steep := absf((to - from).normalized().y) > 0.99
+	var basis := Basis.looking_at(to - from, Vector3.FORWARD if steep else Vector3.UP) * Basis.from_scale(Vector3(thickness, thickness, from.distance_to(to)))
 	return _stamp("box", Transform3D(basis, (from + to) / 2.0), color)
 
 
