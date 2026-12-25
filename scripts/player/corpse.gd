@@ -9,6 +9,7 @@ const MAX_STAINS := 220
 
 var id := ""
 var peer := 0
+var npc: Array = [] ## [sorte, numéro] si c'est un passant et non un joueur.
 var level: Level
 var _age := 0.0
 var figure: Figure
@@ -29,13 +30,22 @@ static var _blob: ArrayMesh
 
 
 static func drop(where: Level, name_id: String, owner_peer: int, skis: bool, at: Transform3D, impulse: Vector3) -> Corpse:
+	return _lay(where, name_id, owner_peer, [], Figure.dressed(Net.look(owner_peer), skis), at, impulse)
+
+
+static func drop_npc(where: Level, name_id: String, who: Array, dressed: Figure, at: Transform3D, impulse: Vector3) -> Corpse:
+	return _lay(where, name_id, 0, who, dressed, at, impulse)
+
+
+static func _lay(where: Level, name_id: String, owner_peer: int, who: Array, dressed: Figure, at: Transform3D, impulse: Vector3) -> Corpse:
 	var corpse := Corpse.new()
+	corpse.npc = who
 	corpse.id = name_id
 	corpse.peer = owner_peer
 	corpse.level = where
 	corpse.add_to_group("corpses")
 	where.add_child(corpse)
-	corpse.figure = Figure.dressed(Net.look(owner_peer), skis)
+	corpse.figure = dressed
 	corpse.figure.dead = true
 	corpse.add_child(corpse.figure)
 	corpse.figure.global_transform = at
@@ -81,9 +91,16 @@ func torso() -> RigidBody3D:
 	return figure.body() if figure else null
 
 
-## Le joueur est encore à réanimer.
+## Il est encore à réanimer.
 func waiting() -> bool:
-	return figure != null and level.downed.get(peer) == self
+	return figure != null and (not npc.is_empty() or level.downed.get(peer) == self)
+
+
+func ask_revive() -> void:
+	if npc.is_empty():
+		Net.share("revive", [peer], true)
+	else:
+		Net.request("npc_up", npc)
 
 
 ## Le joueur s'est relevé : il ne reste que son sang.
@@ -125,7 +142,9 @@ func _physics_process(dt: float) -> void:
 	if body == null:
 		return
 	_age += dt
-	if waiting():
+	if not npc.is_empty():
+		handle.prompt = "Réanimer (maintenir)"
+	elif waiting():
 		handle.prompt = "Réanimer %s (maintenir)" % Net.title(peer)
 		# Un message a pu se croiser : s'il est debout chez lui, il l'est ici.
 		var other := level.body_of(peer)

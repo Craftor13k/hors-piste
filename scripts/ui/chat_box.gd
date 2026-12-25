@@ -11,6 +11,11 @@ var _quiet := 99.0
 var _sent: Array[String] = [] ## Ce qu'on a déjà écrit, retrouvé avec les flèches.
 var _at := 0
 var _draft := "" ## Texte en cours quand on est remonté dans l'historique.
+var _names: Array[String] = [] ## Pseudos proposés par Tab.
+var _pick := -1
+var _before := "" ## Texte autour du pseudo proposé.
+var _after := ""
+var _hint := Label.new()
 
 
 func _ready() -> void:
@@ -39,8 +44,45 @@ func _ready() -> void:
 	_log.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
 	_log.add_theme_constant_override("outline_size", 6)
 	add_child(_log)
+	_hint.position = Vector2(510, 111)
+	_hint.add_theme_font_size_override("font_size", 18)
+	_hint.add_theme_color_override("font_color", Color("ffc25c"))
+	_hint.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
+	_hint.add_theme_constant_override("outline_size", 6)
+	_hint.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_hint)
 	Net.chat_received.connect(add_line)
 	visible = false
+
+
+## Tab : complète le mot avec le pseudo d'un joueur connecté, puis passe au suivant.
+func _complete() -> void:
+	if _names.is_empty():
+		var left := entry.text.left(entry.caret_column)
+		var from := left.rfind(" ") + 1
+		_before = left.left(from)
+		_after = entry.text.substr(entry.caret_column)
+		var peers := Net.peers().filter(func(peer: int) -> bool: return peer != Net.me())
+		peers.append(Net.me()) # Soi-même en dernier.
+		for peer: int in peers:
+			var name := Net.title(peer)
+			if name.to_lower().begins_with(left.substr(from).to_lower()) and name not in _names:
+				_names.append(name)
+		if _names.is_empty():
+			return
+	_pick = (_pick + 1) % _names.size()
+	entry.text = _before + _names[_pick] + _after
+	entry.caret_column = _before.length() + _names[_pick].length()
+	var shown: Array[String] = []
+	for i in _names.size():
+		shown.append("[%s]" % _names[i] if i == _pick else _names[i])
+	_hint.text = "  ".join(shown)
+
+
+func _forget_names() -> void:
+	_names.clear()
+	_pick = -1
+	_hint.text = ""
 
 
 func send(text: String) -> void:
@@ -55,7 +97,15 @@ func send(text: String) -> void:
 ## Flèche du haut : message précédent. Flèche du bas : suivant, puis le brouillon.
 func _browse(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if key == null or not key.pressed or key.keycode not in [KEY_UP, KEY_DOWN]:
+	if key == null or not key.pressed:
+		return
+	if key.keycode == KEY_TAB:
+		entry.accept_event()
+		if not key.echo:
+			_complete()
+		return
+	_forget_names()
+	if key.keycode not in [KEY_UP, KEY_DOWN]:
 		return
 	entry.accept_event()
 	var next := clampi(_at + (-1 if key.keycode == KEY_UP else 1), 0, _sent.size())
@@ -106,6 +156,7 @@ func close() -> void:
 		return
 	opened = false
 	Game.ui_open = false
+	_forget_names()
 	entry.release_focus()
 	entry.visible = false
 

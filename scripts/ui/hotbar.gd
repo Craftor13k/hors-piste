@@ -5,6 +5,7 @@ extends Control
 
 const CELL := 58.0
 const GAP := 6.0
+const SPACE := 18.0 ## Entre l'armure et la seconde main, et entre elle et la barre.
 const YELLOW := Color("ffd52e") ## Barre de sprint.
 
 var player: Player
@@ -24,7 +25,16 @@ func _ready() -> void:
 func cell(index: int) -> Rect2:
 	if index >= Game.GEAR:
 		# À gauche de la barre : casque, plastron, pantalon, bottes, seconde main.
-		return Rect2(cell(0).position - Vector2(8 + CELL + (Game.OFFHAND - index) * (CELL + GAP), 0), Vector2.ONE * CELL)
+		var second := cell(0).position - Vector2(SPACE + CELL, 0)
+		if index == Game.OFFHAND:
+			return Rect2(second, Vector2.ONE * CELL)
+		# Fermé, les pièces portées se serrent contre celle de droite, sans trou.
+		var after := Game.OFFHAND - 1 - index
+		if not opened:
+			after = 0
+			for other in range(index + 1, Game.OFFHAND):
+				after += int(not Game.slots[other].is_empty())
+		return Rect2(second - Vector2(SPACE + CELL + after * (CELL + GAP), 0), Vector2.ONE * CELL)
 	var width := 9 * CELL + 8 * GAP
 	var at := Vector2((size.x - width) / 2 + (index % 9) * (CELL + GAP), size.y - CELL - 12)
 	if index >= 9:
@@ -169,8 +179,9 @@ func _draw() -> void:
 		draw_string_outline(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0.03, 0.05, 0.1, 0.9))
 		draw_string(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c9d8f4"))
 		var second := cell(Game.OFFHAND)
-		draw_string_outline(font, second.position + Vector2(-20, -10), "2e main", HORIZONTAL_ALIGNMENT_CENTER, CELL + 40, 16, 6, Color(0.03, 0.05, 0.1, 0.9))
-		draw_string(font, second.position + Vector2(-20, -10), "2e main", HORIZONTAL_ALIGNMENT_CENTER, CELL + 40, 16, Color("c9d8f4"))
+		var name := "2e main" if Game.touch else "2e main (%s)" % Controls.name_of("swap")
+		draw_string_outline(font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, 6, Color(0.03, 0.05, 0.1, 0.9))
+		draw_string(font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, Color("c9d8f4"))
 	for i in Game.slots.size():
 		# Fermé, l'armure et la seconde main ne se montrent qu'occupées.
 		if i >= 9 and (not opened or (i < Game.GEAR and catalog_open())) and not (i >= Game.GEAR and not Game.slots[i].is_empty()):

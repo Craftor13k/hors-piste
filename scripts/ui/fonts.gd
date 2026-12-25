@@ -35,6 +35,21 @@ static func apply() -> void:
 	for kind: String in ["Button", "CheckBox", "OptionButton", "CheckButton"]:
 		theme.set_font("font", kind, title())
 	ThemeDB.fallback_font = body()
+	# Champs et réglettes, assortis aux boutons du menu.
+	for state: String in ["normal", "focus", "read_only"]:
+		var field := StyleBoxFlat.new()
+		field.bg_color = Color(GlowButton.NAVY, 0.86)
+		field.border_color = GlowButton.RED if state == "focus" else Color(GlowButton.PALE, 0.4)
+		field.border_width_bottom = 3 if state == "focus" else 2
+		field.content_margin_left = 14
+		field.content_margin_right = 14
+		theme.set_stylebox(state, "LineEdit", field)
+	for part: String in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var rail := StyleBoxFlat.new()
+		rail.bg_color = Color(GlowButton.PALE, 0.25) if part == "slider" else GlowButton.RED
+		rail.content_margin_top = 3
+		rail.content_margin_bottom = 3
+		theme.set_stylebox(part, "HSlider", rail)
 
 
 ## La police des textes pour les champs HTML du navigateur, en base64.

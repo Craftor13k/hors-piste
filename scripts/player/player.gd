@@ -20,7 +20,7 @@ const PUNCH_REACH := 2.1
 const PUNCH_EVERY := 0.55
 const DAMAGE := 10.0 ## Vie retirée par un coup.
 const REVIVE_TIME := 3.0
-const BLAST_DAMAGE := 40.0
+const BLAST_DAMAGE := 80.0
 const WALL_PUSH := 4.4 ## Élan pris contre un mur.
 const VEHICLE_REACH := 3.4
 const BACK_SPEED := WALK_SPEED / 2.0 ## À reculons, sur les skis.
@@ -28,6 +28,7 @@ const ZOOM := 0.3 ## Champ de vision pendant le zoom, par rapport au réglage.
 const TAP := 0.35 ## Plus court, « Agir » traîne le corps au lieu de le réanimer.
 const STATE_EVERY := 3 ## Envoi réseau toutes les 3 images physiques (20 Hz).
 
+var level: Level
 var mode := Mode.WALK
 var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les vues.
 var outer := Camera3D.new() ## Vue à la troisième personne.
@@ -258,16 +259,15 @@ func punch() -> void:
 	var best: Avatar
 	for node in get_tree().get_nodes_in_group("avatars"):
 		var other := node as Avatar
-		if not other.can_fall():
-			continue
-		var to := other.global_position - global_position
-		if to.length() > PUNCH_REACH or (to.length() > 0.5 and to.normalized().dot(-global_basis.z) < 0.5):
-			continue
-		var ray := PhysicsRayQueryParameters3D.create(eye(), other.eye(), 1)
-		if get_world_3d().direct_space_state.intersect_ray(ray).is_empty() and (best == null or to.length() < best.global_position.distance_to(global_position)):
+		if other.can_fall() and can_hit(other.global_position, other.eye()) and (best == null or other.global_position.distance_to(global_position) < best.global_position.distance_to(global_position)):
 			best = other
-	if best:
-		Net.share("hit", [best.peer, -global_basis.z * 4.5 + Vector3.UP * 2.8], true)
+	var push := -global_basis.z * 4.5 + Vector3.UP * 2.8
+	var passer := level.npc_facing(self) if level else []
+	if best and (passer.is_empty() or best.global_position.distance_to(global_position) <= global_position.distance_to(passer[2])):
+		Net.share("hit", [best.peer, push], true)
+		return
+	if not passer.is_empty():
+		Net.request("npc_hit", passer + [push])
 		return
 	var hit := _aim(8.0, 1 | Interactable.LAYER)
 	if hit.is_empty() or eye().distance_to(hit.position) > VEHICLE_REACH:
@@ -275,6 +275,14 @@ func punch() -> void:
 	var struck: Node = hit.collider if hit.collider is Vehicle else hit.collider.get_parent()
 	if struck is Vehicle:
 		Net.request("strike", [(struck as Vehicle).id])
+
+
+## À portée de poing, devant soi, et sans mur entre les deux.
+func can_hit(feet_at: Vector3, eyes: Vector3) -> bool:
+	var to := feet_at - global_position
+	if to.length() > PUNCH_REACH or (to.length() > 0.5 and to.normalized().dot(-global_basis.z) < 0.5):
+		return false
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), eyes, 1)).is_empty()
 
 
 ## Contre un mur, en l'air : on repart de l'autre côté, et vers le haut.
@@ -587,8 +595,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		lamp.visible = not lamp.visible
 	elif event.is_action_pressed("view"):
 		Game.view = (Game.view + 1) % 3
-	elif event.is_action_pressed("swap"):
-		Game.swap_slots(Game.selected, Game.OFFHAND)
+
 	elif event.is_action_pressed("hit") and (Game.touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 		if not holds_gun() or (target and target.get_parent() is Vehicle):
 			punch()
@@ -604,7 +611,7 @@ func interact() -> void:
 	elif mode in [Mode.WALK, Mode.SKI] and target and is_instance_valid(target):
 		if target.get_parent() is Corpse and (target.get_parent() as Corpse).waiting():
 			if Net.is_creative(Net.me()):
-				Net.share("revive", [(target.get_parent() as Corpse).peer], true)
+				(target.get_parent() as Corpse).ask_revive()
 				return
 			reviving = target.get_parent()
 			_help = 0.0
@@ -753,7 +760,7 @@ func _revive(dt: float) -> void:
 	else:
 		_help += dt
 		if _help >= REVIVE_TIME:
-			Net.share("revive", [reviving.peer], true)
+			reviving.ask_revive()
 			reviving = null
 
 

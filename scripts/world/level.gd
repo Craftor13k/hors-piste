@@ -13,7 +13,7 @@ var needs_player := true
 var skiing := false ## Les autres joueurs portent des skis.
 
 
-const MAX_CORPSES := 8
+const MAX_CORPSES := 12
 
 var corpses: Dictionary[String, Corpse] = {}
 var downed: Dictionary[int, Corpse] = {} ## Joueurs à terre, à réanimer.
@@ -52,7 +52,7 @@ func snapshot() -> Dictionary:
 	var bodies := []
 	for id in corpses:
 		var corpse := corpses[id]
-		if corpse.torso():
+		if corpse.torso() and corpse.npc.is_empty():
 			bodies.append([id, corpse.peer, corpse.torso().global_position, corpse.waiting()])
 	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot()}
 
@@ -113,6 +113,16 @@ func throw_away(slot: int) -> void:
 		Net.request("throw", [index, player.throw_point()])
 
 
+## Passant à portée de poing : [sorte, numéro, position], [] s'il n'y en a pas.
+func npc_facing(_from: Player) -> Array:
+	return []
+
+
+## Mon obus vient d'exploser ici.
+func blast(_at: Vector3) -> void:
+	pass
+
+
 func peer_of(node: Node3D) -> int:
 	return (node as Avatar).peer if node is Avatar else Net.me()
 
@@ -144,10 +154,7 @@ func death(peer: int, push: Vector3, delay := 0.0) -> void:
 	var corpse := Corpse.drop(self, id, peer, skiing, at, push)
 	corpses[id] = corpse
 	downed[peer] = corpse
-	for old: String in corpses.keys():
-		if corpses.size() > MAX_CORPSES and not downed.values().has(corpses[old]):
-			corpses[old].queue_free()
-			corpses.erase(old)
+	_tidy()
 	Sfx.play("thump", -2.0, 0.7)
 	if peer == Net.me():
 		player.die(corpse)
@@ -157,6 +164,23 @@ func death(peer: int, push: Vector3, delay := 0.0) -> void:
 	if Net.is_host():
 		loot.drop(peer, _floor_below(at.origin))
 		_check_wipe()
+
+
+## Les corps les plus anciens disparaissent, jamais ceux des joueurs à réanimer.
+func _tidy() -> void:
+	for old: String in corpses.keys():
+		if corpses.size() > MAX_CORPSES and not downed.values().has(corpses[old]):
+			corpses[old].queue_free()
+			corpses.erase(old)
+
+
+## Relevé : il ne reste de ce corps que son sang.
+func _leave_stain(corpse: Corpse) -> void:
+	corpses.erase(corpse.id)
+	corpse.vacate()
+	_stains.append(corpse)
+	if _stains.size() > MAX_CORPSES:
+		_stains.pop_front().queue_free()
 
 
 func _floor_below(at: Vector3) -> Vector3:
@@ -171,12 +195,8 @@ func revive(peer: int) -> void:
 		return
 	var corpse := downed[peer]
 	downed.erase(peer)
-	corpses.erase(corpse.id)
 	var at := _floor_below(corpse.torso().global_position)
-	corpse.vacate()
-	_stains.append(corpse)
-	if _stains.size() > MAX_CORPSES:
-		_stains.pop_front().queue_free()
+	_leave_stain(corpse)
 	Sfx.play("pickup", -4.0, 0.7)
 	if peer == Net.me():
 		player.rise(at, skiing)

@@ -14,6 +14,10 @@ const COATS: Array[Color] = [Color("e2483d"), Color("3f8fd2"), Color("f0b62e"), 
 ## Petits chalets : position (x, z) et orientation de la façade en degrés.
 const COTTAGES: Array[Vector3] = [Vector3(-33, -346, 90), Vector3(34, -340, -90), Vector3(-32, -386, 75), Vector3(-4, -419, 0)]
 
+## Sortes de passants : promeneurs, skieurs, vidéaste. Leur nombre au plus.
+enum { WALKER, SKIER, GUIDE }
+const COUNTS: Array[int] = [38, 28, 1]
+
 var night := false
 var runs := 0
 var closed := false
@@ -21,6 +25,12 @@ var _on_slope := true
 var _elapsed := 0.0
 var _skiers: Array[Dictionary] = []
 var _crowd: Array[Dictionary] = []
+var _guides: Array[Dictionary] = []
+var _talk: Interactable
+## Vie des passants blessés, comme celle d'un joueur. L'hôte la décide.
+var _life: Dictionary[Vector2i, float] = {}
+var _hit_at: Dictionary[Vector2i, int] = {}
+var _punched: Dictionary[int, int] = {} ## Dernier coup de chaque joueur.
 var _chairs: Array[Node3D] = []
 var _watcher: Figure
 var _ski_tracks: SnowTracks
@@ -275,32 +285,52 @@ func _is_free(p: Vector3) -> bool:
 	return true
 
 
+func _list(kind: int) -> Array[Dictionary]:
+	return [_crowd, _skiers, _guides][kind]
+
+
+## Le même personnage pour tous les joueurs, debout ou à terre.
+func _dressed(kind: int, i: int) -> Figure:
+	var f: Figure
+	if kind == SKIER:
+		f = Figure.skier(COATS[i % 6], Color("2d3a4f"), COATS[(i + 2) % 6])
+	elif kind == WALKER:
+		f = Figure.skier(COATS[(i + 1) % 6], Color("39424e"), COATS[(i + 4) % 6], false)
+	else:
+		f = Figure.climber(Color("e8452e"))
+	f.ground = ground
+	return f
+
+
+## Ajoute un passant debout ; who garde son but et son allure.
+func _stand(kind: int, i: int, who: Dictionary, at: Vector3) -> void:
+	var f := _dressed(kind, i)
+	f.position = at
+	who.node = f
+	add_child(f)
+	if kind == SKIER:
+		f.pose(0.0, -0.5)
+		who.spray = Fx.spray(f, 14)
+		who.spray.position.z = 0.7
+
+
 func _people() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	for i in 18 if Game.low_quality else 28:
-		var f := Figure.skier(COATS[i % 6], Color("2d3a4f"), COATS[(i + 2) % 6])
-		f.ground = ground
-		f.pose(0.0, -0.5)
-		add_child(f)
-		var spray := Fx.spray(f, 14)
-		spray.position.z = 0.7
-		_skiers.append({"node": f, "spray": spray, "lane": rng.randf_range(-28, 28), "z": rng.randf_range(-255, -12), "speed": rng.randf_range(6, 11), "sway": rng.randf() * TAU})
+		_skiers.append({"lane": rng.randf_range(-28, 28), "z": rng.randf_range(-255, -12), "speed": rng.randf_range(6, 11), "sway": rng.randf() * TAU})
+		_stand(SKIER, i, _skiers[i], Vector3.ZERO)
 	for i in 24 if Game.low_quality else 38:
-		var f := Figure.skier(COATS[(i + 1) % 6], Color("39424e"), COATS[(i + 4) % 6], false)
-		f.ground = ground
 		var home := Vector3(rng.randf_range(-32, 32), 0, rng.randf_range(-390, -274))
 		while not _is_free(home):
 			home = Vector3(rng.randf_range(-32, 32), 0, rng.randf_range(-390, -274))
-		f.position = ground(home)
-		add_child(f)
-		_crowd.append({"node": f, "home": home, "goal": home, "speed": rng.randf_range(0.8, 1.5)})
-	var hero := Figure.climber(Color("e8452e"))
-	hero.position = ground(Vector3(-8, 0, -284))
-	hero.rotation.y = PI
-	hero.pose(0, -0.4)
-	add_child(hero)
-	Interactable.create(self, hero.position + Vector3.UP, "Parler au vidéaste",
+		_crowd.append({"home": home, "goal": home, "speed": rng.randf_range(0.8, 1.5)})
+		_stand(WALKER, i, _crowd[i], ground(home))
+	var post := Vector3(-8, 0, -284)
+	_guides.append({"home": post, "goal": post, "speed": 1.2})
+	_stand(GUIDE, 0, _guides[0], ground(post))
+	_guides[0].node.rotation.y = PI
+	_talk = Interactable.create(self, ground(post) + Vector3.UP, "Parler au vidéaste",
 		func() -> void: Game.say("« Ce soir je filme le vieux chalet, là-bas. Il paraît qu'on y entend des grelots… »"), 3.5, Vector3(0.9, 2.0, 0.9))
 
 
@@ -327,11 +357,174 @@ func on_request(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
 	if what == "close" and not closed:
 		Net.event("close")
+	elif what.begins_with("npc_") and not night and not downed.has(sender):
+		_judge(sender, what, args)
+
+
+# --- Passants : ils ont une vie, saignent et se réaniment comme les joueurs ------
+
+func _is_npc(kind: Variant, i: Variant) -> bool:
+	return kind is int and i is int and kind >= 0 and kind < COUNTS.size() and i >= 0 and i < COUNTS[kind]
+
+
+## Hôte. Les passants ne sont pas exactement au même endroit chez tout le monde :
+## celui qui frappe dit où il voit sa victime, et tous la remettent là.
+func _judge(sender: int, what: String, args: Array) -> void:
+	var body := body_of(sender)
+	if body == null:
+		return
+	var now := Time.get_ticks_msec()
+	match what:
+		"npc_hit":
+			if args.size() != 4 or not _is_npc(args[0], args[1]) or not Vehicles._fine(args[2]) or not Vehicles._fine(args[3]):
+				return
+			var key := Vector2i(args[0], args[1])
+			if body.global_position.distance_to(args[2]) > 6.0 or now - _punched.get(sender, -9999) < 300 or _life.get(key, 100.0) <= 0.0:
+				return
+			_punched[sender] = now
+			# Au calme, la vie revient, comme pour un joueur.
+			var rested := maxf(0.0, (now - _hit_at.get(key, now) - Game.REST) / 1000.0)
+			_hit_at[key] = now
+			var left := maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - Player.DAMAGE)
+			Net.event("npc", [args[0], args[1], left, args[2], (args[3] as Vector3).limit_length(8.0)])
+		"npc_blast":
+			var burst: Array = vehicles.bursts.get(sender, [])
+			if args.size() != 1 or not args[0] is Array or burst.is_empty() or now - burst[1] > 5000:
+				return
+			vehicles.bursts.erase(sender) # Une explosion ne sert qu'une fois.
+			for one: Variant in args[0]:
+				if not one is Array or one.size() != 3 or not _is_npc(one[0], one[1]) or not Vehicles._fine(one[2]):
+					continue
+				var away: Vector3 = one[2] + Vector3.UP * 0.9 - burst[0]
+				if away.length() < Vehicles.BLAST + 1.0 and _life.get(Vector2i(one[0], one[1]), 100.0) > 0.0:
+					Net.event("npc", [one[0], one[1], 0.0, one[2], Vector3(away.x, 0, away.z).limit_length(1.0) * 6.0 + Vector3.UP * 5.0])
+		"npc_up":
+			if args.size() == 2 and _is_npc(args[0], args[1]):
+				var corpse: Corpse = corpses.get("npc:%d:%d" % args)
+				if corpse and corpse.torso().global_position.distance_to(body.global_position) < 6.0:
+					Net.event("npc_up", args)
+
+
+func npc_facing(from: Player) -> Array:
+	var best := []
+	for kind in COUNTS.size():
+		var list := _list(kind)
+		for i in list.size():
+			var figure: Figure = list[i].node
+			if figure == null or figure.down or not from.can_hit(figure.position, figure.position + Vector3.UP * 1.6):
+				continue
+			if best.is_empty() or figure.position.distance_to(from.global_position) < best[2].distance_to(from.global_position):
+				best = [kind, i, figure.position]
+	return best
+
+
+func blast(at: Vector3) -> void:
+	var caught := []
+	for kind in COUNTS.size():
+		var list := _list(kind)
+		for i in list.size():
+			var figure: Figure = list[i].node
+			if figure and (_where(figure) + Vector3.UP * 0.9).distance_to(at) < Vehicles.BLAST:
+				caught.append([kind, i, _where(figure)])
+	if not caught.is_empty():
+		Net.request("npc_blast", [caught])
+
+
+## Ses pieds, même s'il est en train de tomber.
+func _where(figure: Figure) -> Vector3:
+	return _floor_below(figure.body().global_position) if figure.body() else figure.position
+
+
+func _strike(kind: int, i: int, left: float, at: Vector3, push: Vector3) -> void:
+	_life[Vector2i(kind, i)] = left
+	var list := _list(kind)
+	var who: Dictionary = list[i] if i < list.size() else {} # Moins de passants sur téléphone.
+	var figure: Figure = who.get("node")
+	if left > 0.0:
+		if push != Vector3.ZERO:
+			Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
+		if figure and not figure.down:
+			_bring(kind, who, at)
+			figure.redden()
+			who.push = Vector3(push.x, 0, push.z)
+		return
+	var id := "npc:%d:%d" % [kind, i]
+	if corpses.has(id):
+		return
+	var turn := figure.rotation.y if figure else 0.0
+	if figure:
+		figure.queue_free()
+		who.node = null
+	if kind == GUIDE and _talk:
+		_talk.enabled = false
+	corpses[id] = Corpse.drop_npc(self, id, [kind, i], _dressed(kind, i), Transform3D(Basis(Vector3.UP, turn), at), push)
+	corpses[id].figure.redden()
+	Sfx.play("thump", -2.0, 0.7)
+	_tidy()
+
+
+func _bring(kind: int, who: Dictionary, at: Vector3) -> void:
+	who.node.position = ground(at)
+	if kind == SKIER:
+		who.z = at.z
+		who.lane = at.x - sin(who.sway) * 4.0
+
+
+func _get_up(kind: int, i: int) -> void:
+	var corpse: Corpse = corpses.get("npc:%d:%d" % [kind, i])
+	if corpse == null:
+		return
+	var at := ground(corpse.torso().global_position)
+	_leave_stain(corpse)
+	_life[Vector2i(kind, i)] = 50.0
+	Sfx.play("pickup", -4.0, 0.7)
+	if i < _list(kind).size():
+		_stand(kind, i, _list(kind)[i], at)
+		_bring(kind, _list(kind)[i], at)
+	if kind == GUIDE and _talk:
+		_talk.enabled = true
+
+
+## Repoussé par un coup, comme un joueur. Vrai tant que l'élan dure.
+func _recoil(kind: int, who: Dictionary, dt: float) -> bool:
+	var push: Vector3 = who.get("push", Vector3.ZERO)
+	if push == Vector3.ZERO:
+		return false
+	_bring(kind, who, who.node.position + push * dt)
+	who.push = push.move_toward(Vector3.ZERO, 10.0 * dt)
+	return true
+
+
+func snapshot() -> Dictionary:
+	var now := super()
+	now.npcs = []
+	for key in _life:
+		var corpse: Corpse = corpses.get("npc:%d:%d" % [key.x, key.y])
+		now.npcs.append([key.x, key.y, _life[key], corpse.torso().global_position - Vector3.UP * 0.9 if corpse else Vector3.INF])
+	return now
+
+
+func restore(sender: int, what: String, args: Array) -> void:
+	super(sender, what, args)
+	for one: Array in args[0].get("npcs", []):
+		_life[Vector2i(one[0], one[1])] = one[2]
+		if one[2] > 0.0:
+			_get_up(one[0], one[1])
+			_life[Vector2i(one[0], one[1])] = one[2]
+		elif one[3].is_finite():
+			_strike(one[0], one[1], 0.0, one[3], Vector3.ZERO)
+		elif one[1] < _list(one[0]).size() and _list(one[0])[one[1]].node:
+			_list(one[0])[one[1]].node.queue_free() # Son corps a déjà disparu.
+			_list(one[0])[one[1]].node = null
 
 
 func on_event(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
-	if what == "close" and not closed:
+	if what == "npc":
+		_strike(args[0], args[1], args[2], args[3], args[4])
+	elif what == "npc_up":
+		_get_up(args[0], args[1])
+	elif what == "close" and not closed:
 		closed = true
 		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
 		Game.say("« Mesdames et messieurs, les vestiaires sont ouverts. Le télésiège tourne encore pour les courageux. »")
@@ -340,10 +533,11 @@ func on_event(sender: int, what: String, args: Array) -> void:
 
 func on_told(_sender: int, what: String, args: Array) -> void:
 	if what == "knock" and args.size() == 3:
-		var list := _skiers if args[0] else _crowd
-		var index: int = args[1]
-		if index >= 0 and index < list.size():
-			_knock(list[index].node, args[2])
+		if not args[2] is Vector3 or not _is_npc(int(args[0]), args[1]):
+			return
+		var list := _list(int(args[0]))
+		if args[1] < list.size() and list[args[1]].node:
+			_knock(list[args[1]].node, args[2])
 
 
 func _knock(figure: Figure, impulse: Vector3) -> void:
@@ -365,30 +559,34 @@ func _bump() -> void:
 		Net.share("bump", [other.peer, player.velocity * 0.8 + Vector3(away.x, 0, away.z).normalized() * 1.5 + Vector3.UP * (1.6 + player.ski_speed * 0.16)], true)
 		player.ski_speed *= 0.72
 		player.shake(0.8)
-	for skiers: bool in [true, false]:
-		var list := _skiers if skiers else _crowd
+	for kind in COUNTS.size():
+		var list := _list(kind)
 		for i in list.size():
 			var figure: Figure = list[i].node
+			if figure == null:
+				continue
 			var away := figure.position - p
 			if figure.down or absf(away.y) > 1.6 or Vector2(away.x, away.z).length() > 1.0:
 				continue
 			var impulse := player.velocity * 0.8 + Vector3(away.x, 0, away.z).normalized() * 1.5 + Vector3.UP * (1.6 + player.ski_speed * 0.16)
 			_knock(figure, impulse)
-			Net.tell("knock", [skiers, i, impulse])
+			Net.tell("knock", [kind, i, impulse])
 			player.ski_speed *= 0.72
 			player.shake(0.8)
 
 
 ## Renversés par un véhicule.
 func run_over(at: Vector3, push: Vector3, reach: float) -> void:
-	for skiers: bool in [true, false]:
-		var list := _skiers if skiers else _crowd
+	for kind in COUNTS.size():
+		var list := _list(kind)
 		for i in list.size():
 			var figure: Figure = list[i].node
+			if figure == null:
+				continue
 			var away := figure.position - at
 			if not figure.down and absf(away.y) < 1.6 and Vector2(away.x, away.z).length() < reach:
 				_knock(figure, push)
-				Net.tell("knock", [skiers, i, push])
+				Net.tell("knock", [kind, i, push])
 
 
 func _physics_process(dt: float) -> void:
@@ -454,19 +652,25 @@ func _update_day(dt: float, p: Vector3) -> void:
 	for i in _skiers.size():
 		_move_skier(i, dt, p)
 	for c in _crowd:
-		_move_walker(c, dt)
+		_move_walker(WALKER, c, dt)
+	for c in _guides:
+		_move_walker(GUIDE, c, dt)
 	_move_chairs()
 
 
 func _move_skier(i: int, dt: float, p: Vector3) -> void:
 	var s := _skiers[i]
 	var node: Figure = s.node
+	if node == null:
+		return
 	var spray: CPUParticles3D = s.spray
 	if node.down:
 		spray.emitting = false
 		# Il reprendra sa descente là où il s'est relevé.
 		s.z = node.position.z
 		s.lane = node.position.x - sin(s.sway) * 4.0
+		return
+	if _recoil(SKIER, s, dt):
 		return
 	s.z -= s.speed * dt
 	if s.z < -268.0:
@@ -480,15 +684,15 @@ func _move_skier(i: int, dt: float, p: Vector3) -> void:
 	_ski_tracks.follow(i, node.position)
 
 
-func _move_walker(c: Dictionary, dt: float) -> void:
+func _move_walker(kind: int, c: Dictionary, dt: float) -> void:
 	var node: Figure = c.node
-	if node.down:
+	if node == null or node.down or _recoil(kind, c, dt):
 		return
 	var to: Vector3 = c.goal - node.position
 	to.y = 0
 	if to.length() < 0.4:
 		node.walk(dt, 0.0)
-		if randf() < 0.3 * dt:
+		if kind == WALKER and randf() < 0.3 * dt:
 			var goal: Vector3 = c.home + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
 			if _is_free(goal):
 				c.goal = goal
