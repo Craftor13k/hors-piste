@@ -63,8 +63,9 @@ func _hittable(target: Node3D) -> bool:
 	return target.mode not in [Player.Mode.HIDDEN, Player.Mode.FROZEN, Player.Mode.DEAD]
 
 
+## Distance au sol ; un autre étage est toujours loin.
 func _flat_distance(to: Vector3) -> float:
-	return Vector2(global_position.x - to.x, global_position.z - to.z).length()
+	return Vector2(global_position.x - to.x, global_position.z - to.z).length() + (50.0 if absf(global_position.y - to.y) > 2.2 else 0.0)
 
 
 func _blocked(from: Vector3, to: Vector3) -> bool:
@@ -148,10 +149,16 @@ func _physics_process(dt: float) -> void:
 				_wait -= dt
 				if _wait <= 0.0:
 					_wait = randf_range(0.5, 2.0)
-					_go_to(maze.random_floor())
+					_go_to(maze.random_floor(_busy_storey() if randf() < 0.65 else -1))
 	_follow(dt)
 	# Vérifié aussi après le déplacement : le contact ne peut pas être manqué.
 	_grab()
+
+
+## Étage d'un joueur pris au hasard : sa ronde ne l'éloigne jamais trop.
+func _busy_storey() -> int:
+	var players := get_tree().get_nodes_in_group("players")
+	return Maze.storey_at(players.pick_random().global_position.y) if not players.is_empty() else -1
 
 
 func _grab() -> bool:
@@ -198,6 +205,8 @@ func _go_to(where: Vector3) -> void:
 
 ## Passage dégagé en ligne droite, sur la largeur de ses épaules.
 func _straight_way(to: Vector3) -> bool:
+	if absf(to.y - Maze.ground(global_position)) > 0.5 or not Maze._stair(global_position).is_empty():
+		return false
 	var from := global_position + Vector3.UP * 0.6
 	var end := Vector3(to.x, from.y, to.z)
 	var side := (end - from).cross(Vector3.UP).normalized() * 0.45
@@ -224,6 +233,7 @@ func _follow(dt: float) -> void:
 	global_position = global_position.move_toward(next, step)
 	if not direct and global_position.distance_to(next) < 0.05:
 		_path.remove_at(0)
+	global_position.y = Maze.ground(global_position)
 	_walk_sound(dt, step)
 
 

@@ -7,7 +7,6 @@ signal note(text: String)
 
 var pseudo := LineEdit.new()
 var password := LineEdit.new()
-var code := LineEdit.new()
 var _info := Label.new()
 var _guest: Button
 var _register: Button
@@ -24,7 +23,7 @@ func setup(make_button: Callable) -> void:
 	_info.custom_minimum_size.x = 560
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	add_child(_info)
-	for spec: Array in [[pseudo, "Pseudo (3 à 16 caractères)", 16], [password, "Mot de passe (8 caractères ou plus)", 128], [code, "Code secret d'admin", 200]]:
+	for spec: Array in [[pseudo, "Pseudo (3 à 16 caractères)", 16], [password, "Mot de passe (8 caractères ou plus)", 128]]:
 		var field: LineEdit = spec[0]
 		field.placeholder_text = spec[1]
 		field.max_length = spec[2]
@@ -40,7 +39,7 @@ func setup(make_button: Callable) -> void:
 	_login = make_button.call("Se connecter", 21)
 	_logout = make_button.call("Se déconnecter", 21)
 	_guest.pressed.connect(func() -> void: _send(func() -> String: return await Account.guest(pseudo.text.strip_edges())))
-	_register.pressed.connect(func() -> void: _send(func() -> String: return await Account.register(pseudo.text.strip_edges(), password.text, code.text)))
+	_register.pressed.connect(func() -> void: _send(func() -> String: return await Account.register(pseudo.text.strip_edges(), password.text)))
 	_login.pressed.connect(func() -> void: _send(func() -> String: return await Account.login(pseudo.text.strip_edges(), password.text)))
 	_logout.pressed.connect(Account.logout)
 	for button: Button in [_guest, _register, _login, _logout]:
@@ -64,8 +63,6 @@ func _refresh() -> void:
 	for node: Control in [pseudo, password, _guest, _register, _login]:
 		node.visible = not member
 	_logout.visible = member
-	code.visible = false
-	code.text = ""
 
 
 func _send(action: Callable) -> void:
@@ -80,8 +77,6 @@ func _send(action: Callable) -> void:
 		note.emit("")
 		done.emit()
 		return
-	if error == "code":
-		code.visible = true
 	note.emit(Account.ERRORS.get(error, Account.ERRORS.server))
 	if error == "offline":
 		Account.set_meta("skip", true)

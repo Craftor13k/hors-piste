@@ -22,6 +22,10 @@ Au premier lancement, choisir un pseudo : personne d'autre ne pourra le prendre.
 
 Cliquer sur le personnage du menu ouvre le vestiaire.
 
+### Amis
+
+**Amis**, dans le menu, permet d'ajouter un joueur par son pseudo. Une fois la demande acceptée, on voit s'il est en ligne, et **Rejoindre** entre directement dans son salon.
+
 ### À plusieurs
 
 Tout le monde doit avoir la même version du jeu.
@@ -39,7 +43,7 @@ Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer 
 |---|---|---|
 | Bouger / tourner | ZQSD ou flèches | Stick gauche |
 | Regarder | Souris | pas encore |
-| Interagir (viser l'objet) | E | A |
+| Interagir (viser l'objet) ; à maintenir pour réanimer | E | A |
 | Courir | Maj | Clic stick gauche |
 | S'accroupir | Ctrl ou C | B |
 | Sauter | Espace | RB |
@@ -50,12 +54,16 @@ Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer 
 | Cases de la barre | 1 à 9, ou molette | |
 | Chat | T | |
 | Commande (admins) | / | |
-| Pause | Échap | Start |
+| Pause, retour, reprendre | Échap | Start |
 | Plein écran | F11 ou Alt+Entrée | |
 
 Sur un clavier AZERTY, « ' » et 4 sont la même touche : la case 4 utilise donc le 4 du pavé numérique. Tout se change dans **Contrôles**.
 
-Sur écran tactile, un joystick et des boutons s'affichent.
+Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**, dans le menu, permet de les déplacer et de changer leur taille.
+
+### Vie
+
+Un coup retire 10 % de vie. Sous 30 %, l'écran rougit et le cœur bat ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Commandes d'admin
 
@@ -76,8 +84,8 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
 1. **Station** : ski, foule que l'on peut bousculer, musique calme, jusqu'à la fermeture des pistes.
 2. **Vestiaire** : on retire l'équipement, la musique s'arrête.
 3. **Nuit** : station déserte, un chalet éclairé au loin.
-4. **Chalet** : labyrinthe fermé, trois objets à trouver, le Père Noël traque au bruit et à la vue.
-5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée.
+4. **Chalet** : trois niveaux, des clés, un coffre et des énigmes pour obtenir trois objets ; le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
+5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
 
 ## Développer
 

@@ -10,7 +10,7 @@ extends RefCounted
 ## qui les tape, et son jeton ne doit jamais passer par la machine de l'hôte.
 
 const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "descente": "descent"}
-const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2}
+const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2, "grenier": 3, "coffre": 4}
 const OWN := ["op", "deop"]
 const REFUSED := "Les commandes sont réservées aux admins."
 const FORMER := Color("ff5148") ## Ceux qui ont été admins et ne le sont plus.
@@ -27,12 +27,12 @@ func _init(owner: Node) -> void:
 	_add("op", "<pseudo> ou list", "donne les droits d'admin, ou liste les admins", Callable())
 	_add("deop", "<pseudo>", "retire les droits d'admin", Callable())
 	_add("tp", "<joueur> [vers]", "va vers un joueur, ou l'envoie vers un autre", _tp)
-	_add("donner", "<pied|fusible|cle|tout> [joueur]", "donne un objet du chalet", _give)
+	_add("donner", "<pied|fusible|cle|grenier|coffre|tout> [joueur]", "donne un objet du chalet", _give)
 	_add("phase", "<ski|vestiaire|nuit|chalet|descente>", "change de phase", _phase)
 	_add("chances", "<1-9>", "règle le nombre de chances", _chances)
 	_add("vitesse", "<0.2-4> [joueur]", "change la vitesse", _speed)
 	_add("assommer", "<joueur>", "fait tomber un joueur", _stun)
-	_add("tuer", "<joueur>", "tue un joueur, qui réapparaît", _kill)
+	_add("tuer", "<joueur>", "met un joueur à terre", _kill)
 	_add("noel", "<stop|go>", "arrête ou relance le Père Noël", _santa)
 	_add("annonce", "<texte>", "affiche un message à tous", _announce)
 	_add("expulser", "<joueur>", "retire un joueur de la partie", _kick)
@@ -150,8 +150,8 @@ func _give(sender: int, args: PackedStringArray) -> String:
 	if main.phase != "chalet":
 		return "Les objets n'existent que dans le chalet."
 	var given := 0
-	for index: int in ([0, 1, 2] if args[0].to_lower() == "tout" else [ITEMS[args[0].to_lower()]]):
-		if main.level.pickups[index].enabled:
+	for index: int in ([0, 1, 2, 3, 4] if args[0].to_lower() == "tout" else [ITEMS[args[0].to_lower()]]):
+		if main.level.loot.things[index].holder in [Loot.LYING, Loot.HIDDEN]:
 			Net.event("taken", [index, who])
 			given += 1
 	return "%d objet(s) donné(s) à %s." % [given, Net.title(who)] if given > 0 else "Déjà ramassé."

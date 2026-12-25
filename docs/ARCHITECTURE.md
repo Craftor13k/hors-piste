@@ -9,6 +9,7 @@
 | `scripts/core/relay_peer.gd` | Transport par internet (WebSocket vers le relais) |
 | `scripts/core/controls.gd` | Touches personnalisables |
 | `scripts/core/account.gd` | Pseudo, compte et session du joueur |
+| `scripts/core/friends.gd` | Liste d'amis et présence |
 | `scripts/core/commands.gd` | Commandes d'admin du chat |
 | `scripts/core/web_text.gd` | Saisie de texte sur téléphone dans un navigateur |
 | `relay/` | Serveur (Cloudflare Workers) : relais `worker.js`, comptes `accounts.js` |
@@ -22,11 +23,19 @@
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
+| `scripts/world/loot.gd` | Objets posés, portés, enfermés ou lâchés |
 | `scripts/world/block_cloud.gd` | Ciel de nuages en blocs ; formes calculées d'avance par `tools/clouds.gd` |
+| `scripts/world/sun_shafts.gd` | Rayons de soleil entre les nuages |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
-| `scripts/ui/` | Barre et inventaire, chat, profil, vestiaire, contrôles |
+| `scripts/ui/danger.gd`, `health_bar.gd` | Barre de vie ; effets sous 30 % |
+| `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
+| `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
-Le plan du chalet est un simple texte dans `maze.gd` : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible.
+Le plan du chalet est un simple texte dans `maze.gd`, un par niveau : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible. L'origine de chaque objet est décrite en tête de `chalet.gd`. La suite `puzzles` joue douze parties en n'utilisant que ce qui est déjà atteignable : une clé enfermée derrière sa propre serrure la ferait échouer.
+
+## Vie et mort
+
+Chaque joueur tient le compte de sa propre vie. Un coup est annoncé par `share("hit")` ; à 0 %, la victime annonce `share("fell")`. Tous appellent alors `Level.death`, qui pose le corps et inscrit le joueur dans `downed`. L'hôte fait tomber ses objets (`Loot.drop`). `share("revive")` le relève ; si tout le monde est à terre, l'hôte appelle `wiped()`.
 
 ## Multijoueur
 
@@ -58,14 +67,15 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 
 `relay/accounts.js` : un seul Durable Object pour tout le jeu, donc un pseudo n'a qu'un propriétaire, en solo comme à plusieurs et quelle que soit la version. Majuscules et accents ne comptent pas.
 
-- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`.
+- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`, `friends`, `friend`, `unfriend`.
+- Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 30 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
 - Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
 - Sans serveur, on joue sans pseudo.
 
 ### Admins
 
-`ADMINS`, dans `accounts.js`, liste les pseudos d'admin. Créer un de ces comptes demande un code secret, sinon le premier venu pourrait les prendre. Dans Cloudflare, ouvrir le Worker puis Settings → Variables and Secrets, et ajouter `ADMIN_CODE` avec le type **Secret** (un simple « Text » serait effacé au déploiement suivant). Tant qu'il manque, ces comptes ne peuvent pas être créés.
+`ADMINS`, dans `accounts.js`, liste les pseudos d'admin. Il n'y a pas de code secret : chacun de ces comptes appartient au premier qui le crée, puis seul son mot de passe l'ouvre. Il faut donc les créer dès la mise en ligne du serveur.
 
 Toute commande passe par `Net._command`, qui refuse les non-admins : une nouvelle commande ajoutée à la liste de `commands.gd` est protégée d'office.
 
@@ -80,6 +90,10 @@ Limites : la foule de la station est simulée par chaque joueur ; si l'hôte par
 ## Nuages
 
 `tools/clouds.gd` calcule six formes de cumulus sur une grille de cubes, avec la lumière de chaque bloc, et les enregistre dans `assets/clouds`. En jeu, il ne reste qu'à afficher ces maillages : pas de calcul volumique, donc utilisable sur téléphone. Chaque face connaît l'intervalle d'érosion où elle est visible ; faire varier cette érosion ajoute et retire des blocs au bord des nuages. Le style s'inspire du mod Minecraft « Create: Sky » (tous droits réservés) : aucun de ses fichiers ni de son code n'est repris ici.
+
+## Rayons de soleil
+
+`sun_shafts.gd` dessine d'abord une petite carte vue du ciel : où sont les ombres des nuages, et leurs trouées. Un seul rectangle plein écran avance ensuite dans la brume, pixel par pixel, et additionne la lumière des trouées, plus vive face au soleil. Le nombre de pas est écrit en dur dans le shader : avec une valeur variable, les navigateurs sous Windows se figent plusieurs secondes à la compilation. Le principe vient de l'observation de « Create: Sky » ; le code est original.
 
 ## iPhone
 
@@ -101,8 +115,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.5.0
-       git push origin v0.5.0
+       git tag v0.6.0
+       git push origin v0.6.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

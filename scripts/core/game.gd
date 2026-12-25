@@ -8,13 +8,17 @@ signal prompt_changed(text: String)
 signal inventory_changed
 signal item_wanted(item: String) ## Pris dans l'inventaire créatif.
 signal fullscreen_changed
+signal hurt_taken(amount: float)
 signal noise_made(position: Vector3, radius: float)
 
 const MAX_CHANCES := 3
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
-const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage"]
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre"]
+const MAX_HEALTH := 100.0
+const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
+const REST := 10000 ## Millisecondes sans coup avant de récupérer.
 const BAG_SIZE := 27 ## 9 cases de barre + 18 de sac.
 
 ## Une case vide contient "".
@@ -28,6 +32,8 @@ var look: Array[int] = Look.DEFAULT.duplicate()
 var view := 0 ## 0 première personne, 1 de dos, 2 de face.
 var ui_open := false ## Chat ou inventaire ouvert : le personnage n'obéit plus.
 var chances := MAX_CHANCES
+var health := MAX_HEALTH
+var _hurt_at := -REST
 var fast := false ## Vrai dans les tests : aucun fondu ni attente.
 var on_web := OS.has_feature("web")
 ## Commandes tactiles : téléphones, et navigateurs de téléphone (iPhone).
@@ -35,6 +41,7 @@ var touch := OS.has_feature("mobile")
 var low_quality := OS.has_feature("mobile") or OS.has_feature("web") ## Moins de détails et d'ombres sur téléphone.
 var can_fullscreen := not OS.has_feature("mobile") and not OS.has_feature("web")
 var fullscreen := false
+var pads := {} ## Boutons tactiles déplacés : nom -> [x, y, taille].
 var joystick := Vector2.ZERO
 var look_delta := Vector2.ZERO
 
@@ -64,6 +71,7 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless" and settings.load(SETTINGS) == OK:
 		Controls.load_from(settings)
 		look = Look.clean(settings.get_value("joueur", "look", []))
+		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
 		if can_fullscreen and not on_web and settings.get_value("display", "fullscreen", false):
 			set_fullscreen(true)
 
@@ -121,6 +129,7 @@ func save_settings() -> void:
 	var settings := ConfigFile.new()
 	settings.set_value("display", "fullscreen", fullscreen and not on_web)
 	settings.set_value("joueur", "look", look)
+	settings.set_value("tactile", "boutons", pads)
 	Controls.save_to(settings)
 	settings.save(SETTINGS)
 
@@ -162,6 +171,18 @@ func swap_slots(a: int, b: int) -> void:
 	slots[a] = slots[b]
 	slots[b] = item
 	inventory_changed.emit()
+
+
+func hurt(amount: float) -> void:
+	health = maxf(0.0, health - amount)
+	_hurt_at = Time.get_ticks_msec()
+	hurt_taken.emit(amount)
+
+
+## Au calme, la vie revient doucement.
+func rest(dt: float) -> void:
+	if health < MAX_HEALTH and Time.get_ticks_msec() - _hurt_at > REST:
+		health = minf(MAX_HEALTH, health + 3.0 * dt)
 
 
 func reset() -> void:

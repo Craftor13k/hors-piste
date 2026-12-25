@@ -1,6 +1,13 @@
 extends Level
-## Le chalet-labyrinthe : trouver trois objets, ouvrir le garage, survivre.
-## L'hôte décide des ramassages, des serrures et des captures.
+## Le chalet-labyrinthe, sur trois niveaux : trouver trois objets, ouvrir le
+## garage, survivre. L'hôte décide des ramassages, des serrures et des captures.
+##
+## D'où vient chaque objet (les tests vérifient que tout reste faisable) :
+##   Clé du grenier   posée au rez-de-chaussée
+##   Clé du coffre    posée au grenier, derrière la porte de la Clé du grenier
+##   Fusible          dans le coffre (Clé du coffre)
+##   Pied-de-biche    dans le placard aux leviers ; l'ordre est sur un tableau
+##   Clé du garage    dans le coffre-fort ; un chiffre du code à chaque niveau
 
 const HEIGHT := 3.0
 const SYNC_EVERY := 4 ## Position du Père Noël toutes les 4 images (15 Hz).
@@ -10,14 +17,33 @@ const LOCKS := {
 	"Fusible": ["le boîtier électrique", "Le moteur de la porte ronronne."],
 	"Clé du garage": ["le cadenas", "Le cadenas tombe."],
 }
+## Ce qui s'ouvre avec une clé, et ce que contient chaque cachette.
+const NEEDS := {"attic": "Clé du grenier", "chest": "Clé du coffre"}
+const GIVES := {"chest": "Fusible", "safe": "Clé du garage", "levers": "Pied-de-biche"}
+const OPENED := {
+	"attic": "La porte du grenier est ouverte.",
+	"chest": "Le coffre s'ouvre : il y a un fusible !",
+	"safe": "Clac ! Le coffre-fort s'ouvre : une clé !",
+	"levers": "Un placard s'ouvre : un pied-de-biche !",
+}
+const LEVER_COLORS: Array[Color] = [Color("d8453a"), Color("3f8fd2"), Color("f0b62e"), Color("58a65c")]
+const SPECIAL := "/_gcklo123"
 
 var maze := Maze.new()
 var santa := Santa.new()
 var remaining: Array[String] = []
-var pickups: Array[Interactable] = []
 var exit_door: Interactable
-var carried: Dictionary[int, Array] = {} ## Joueur -> numéros d'objets portés.
-var conjured: Dictionary[int, Array] = {} ## Joueur -> objets de l'inventaire créatif.
+var opened: Dictionary[String, bool] = {}
+var code: Array[int] = [] ## Les trois chiffres du coffre-fort.
+var order: Array[int] = [] ## Les leviers, dans l'ordre où les baisser.
+var dials: Array[int] = [0, 0, 0]
+var pulled: Array[int] = []
+var gates: Dictionary[String, Interactable] = {}
+var _storeys: Array[Node3D] = []
+var _leaves: Dictionary[String, Node3D] = {} ## Ce qui pivote à l'ouverture.
+var _attic_wall: StaticBody3D
+var _digits: Array[Label3D] = []
+var _handles: Array[Node3D] = []
 var _traps: Array[Dictionary] = []
 var _lock_nodes: Dictionary[String, Node3D] = {}
 var _lights: Array[OmniLight3D] = []
@@ -35,30 +61,52 @@ func spawn_offset(slot: int) -> Vector3:
 
 
 func status() -> String:
-	return "Chances : " + "• ".repeat(Game.chances)
+	return "Chances : %s\n%s" % ["• ".repeat(Game.chances), ["Rez-de-chaussée", "1er étage", "Grenier"][Maze.storey_at(player.global_position.y)]]
 
 
 func _ready() -> void:
 	remaining.assign(LOCKS.keys())
 	sky(Color("05060a"), Color("10131f"), 0.5, Color("0a0b12"), 0.028)
-	_build_walls()
-	_build_lights()
-	_decorate()
+	for f in Maze.PLANS.size():
+		var storey := Node3D.new()
+		add_child(storey)
+		_storeys.append(storey)
+		_build_walls(f)
+		_build_lights(f)
+		_decorate(f)
+	for stair in Maze.STAIRS:
+		_staircase(stair)
+	_front_door()
 	for cell in Maze.find("h"):
 		_wardrobe(cell)
 	for cell in Maze.find("b"):
 		_bell_trap(Maze.world(cell))
 	# Même tirage chez tous les joueurs grâce à la graine de l'hôte.
-	var spots := Maze.find("i")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Net.level_seed
-	for i in range(spots.size() - 1, 0, -1):
+	code = [rng.randi_range(1, 9), rng.randi_range(0, 9), rng.randi_range(0, 9)]
+	order = [0, 1, 2, 3]
+	for i in range(3, 0, -1):
 		var j := rng.randi_range(0, i)
-		var swap := spots[i]
-		spots[i] = spots[j]
-		spots[j] = swap
-	for i in remaining.size():
-		_pickup(i, remaining[i], Maze.world(spots[i]))
+		var swap := order[i]
+		order[i] = order[j]
+		order[j] = swap
+	_attic_door(Maze.find("g")[0])
+	var homes := {"levers": _lever_wall(Maze.find("l")[0]), "chest": _chest(Maze.find("c")[0]), "safe": _safe(Maze.find("k")[0])}
+	_order_painting(Maze.find("o")[0])
+	for i in 3:
+		_clue(Maze.find(str(i + 1))[0], i)
+	# Même ordre que Game.ITEMS : les numéros servent aux commandes.
+	for item: String in LOCKS:
+		loot.add(item, homes[GIVES.find_key(item)], Loot.HIDDEN)
+	for spec: Array in [["Clé du grenier", 0], ["Clé du coffre", 2]]:
+		var spots := Maze.find("i").filter(func(cell: Vector2i) -> bool: return Maze.storey(cell) == spec[1])
+		var at := Maze.world(spots[rng.randi_range(0, spots.size() - 1)])
+		_table(at)
+		loot.add(spec[0], at + Vector3.UP * 0.78)
+	loot.taken.connect(func(_index: int, peer: int) -> void:
+		if peer == Net.me() and Game.items.size() == 1:
+			Game.say("Chaque objet porté fait du bruit quand tu marches…"))
 	_exit()
 	santa.maze = maze
 	santa.puppet = not Net.is_host()
@@ -73,7 +121,6 @@ func begin() -> void:
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
 	player.lamp.visible = true
-	Game.clear_items()
 	Game.chances = Game.MAX_CHANCES + Net.peers().size() - 1
 	Sfx.music("horror")
 	Sfx.play("slam", 4.0)
@@ -84,39 +131,83 @@ func begin() -> void:
 # --- Construction -----------------------------------------------------------------
 
 func _is_wall(cell: Vector2i) -> bool:
-	return cell.y < 0 or cell.y >= Maze.PLAN.size() or cell.x < 0 or cell.x >= Maze.PLAN[0].length() or Maze.PLAN[cell.y][cell.x] == "#"
+	return Maze.symbol(cell) == "#"
 
 
 ## Une rangée = un maillage, pour rester sous la limite de lumières par objet.
-func _build_walls() -> void:
-	var width := Maze.PLAN[0].length()
-	var size := Vector2(width, Maze.PLAN.size()) * Maze.CELL
+func _build_walls(f: int) -> void:
+	var plan: Array = Maze.PLANS[f]
+	var width: int = plan[0].length()
+	var size := Vector2(width, plan.size()) * Maze.CELL
 	var center := Vector3(size.x - Maze.CELL, 0, size.y - Maze.CELL) * 0.5
-	LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.DOWN * 0.1)
-	LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.UP * (HEIGHT + 0.1))
-	for z in Maze.PLAN.size():
+	if f == 0:
+		LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.DOWN * 0.1)
+	for z in plan.size():
 		var lp := LowPoly.new()
 		for x in width:
-			var at := Maze.world(Vector2i(x, z))
-			if _is_wall(Vector2i(x, z)):
-				_wall_block(lp, x, z, at)
+			var cell := Vector2i(f * Maze.SHIFT + x, z)
+			var symbol := Maze.symbol(cell)
+			var at := Vector3(x * Maze.CELL, f * Maze.STOREY, z * Maze.CELL)
+			if symbol == "#":
+				_wall_block(lp, cell, at)
 				continue
-			for k in 4:
-				var tone := Color("6b4a33") if (x * 4 + k) % 2 == 0 else Color("5e402c")
-				lp.box(Vector3(Maze.CELL / 4 - 0.015, 0.2, Maze.CELL), at + Vector3((k - 1.5) * Maze.CELL / 4, -0.1, 0), tone)
-			lp.box(Vector3(Maze.CELL, 0.2, Maze.CELL), at + Vector3.UP * (HEIGHT + 0.1), Color("33261f"))
-			lp.box(Vector3(0.2, 0.22, Maze.CELL), at + Vector3(-Maze.CELL / 2, HEIGHT - 0.1, 0), Color("2c1d15"))
-			lp.box(Vector3(Maze.CELL, 0.18, 0.18), at + Vector3(0, HEIGHT - 0.09, -Maze.CELL / 2), Color("2c1d15"))
-		lp.node(self)
-		var x := 0
-		while x < width:
-			if not _is_wall(Vector2i(x, z)):
-				x += 1
-				continue
-			var start := x
-			while x < width and _is_wall(Vector2i(x, z)):
-				x += 1
-			LowPoly.solid_box(self, Vector3((x - start) * Maze.CELL, HEIGHT, Maze.CELL), Vector3((start + x - 1) * 0.5 * Maze.CELL, HEIGHT / 2, z * Maze.CELL))
+			if symbol != "_":
+				for k in 4:
+					var tone := Color("6b4a33") if (x * 4 + k) % 2 == 0 else Color("5e402c")
+					lp.box(Vector3(Maze.CELL / 4 - 0.015, 0.1, Maze.CELL), at + Vector3((k - 1.5) * Maze.CELL / 4, -0.05, 0), tone)
+			if symbol != "/":
+				lp.box(Vector3(Maze.CELL, 0.1, Maze.CELL), at + Vector3.UP * (HEIGHT + 0.05), Color("33261f"))
+				lp.box(Vector3(0.2, 0.22, Maze.CELL), at + Vector3(-Maze.CELL / 2, HEIGHT - 0.1, 0), Color("2c1d15"))
+				lp.box(Vector3(Maze.CELL, 0.18, 0.18), at + Vector3(0, HEIGHT - 0.09, -Maze.CELL / 2), Color("2c1d15"))
+		lp.node(_storeys[f])
+		# Murs, puis plafond percé au-dessus des escaliers.
+		_solid_runs(f, z, "#", true, 0.0, Maze.STOREY)
+		_solid_runs(f, z, "/", false, HEIGHT, Maze.STOREY - HEIGHT)
+
+
+## Une boîte par suite de cases qui valent (ou non) ce symbole.
+func _solid_runs(f: int, z: int, symbol: String, equal: bool, from: float, tall: float) -> void:
+	var width: int = Maze.PLANS[f][z].length()
+	var x := 0
+	while x < width:
+		if (Maze.PLANS[f][z][x] == symbol) != equal:
+			x += 1
+			continue
+		var start := x
+		while x < width and (Maze.PLANS[f][z][x] == symbol) == equal:
+			x += 1
+		LowPoly.solid_box(self, Vector3((x - start) * Maze.CELL, tall, Maze.CELL), Vector3((start + x - 1) * 0.5 * Maze.CELL, f * Maze.STOREY + from + tall / 2, z * Maze.CELL))
+
+
+func _staircase(stair: Array) -> void:
+	var f := Maze.storey(stair[0])
+	var dir := Vector3(stair[1].x, 0, stair[1].y)
+	var side := dir.cross(Vector3.UP)
+	var foot := Vector3(posmod(stair[0].x, Maze.SHIFT) * Maze.CELL, f * Maze.STOREY, stair[0].y * Maze.CELL) - dir * Maze.CELL / 2
+	var length := Maze.CELL * 2
+	var lp := LowPoly.new()
+	const STEPS := 13
+	for i in STEPS:
+		var top := Maze.STOREY * (i + 1) / STEPS
+		var at := foot + dir * length * (i + 0.5) / STEPS
+		var tone := Color("7a5236") if i % 2 == 0 else Color("6b4730")
+		lp.box((dir.abs() * length / STEPS + side.abs() * (Maze.CELL - 0.12)) + Vector3.UP * 0.12, at + Vector3.UP * (top - 0.06), tone)
+		lp.box((dir.abs() * 0.05 + side.abs() * (Maze.CELL - 0.14)) + Vector3.UP * top, at - dir * length * 0.4 / STEPS + Vector3.UP * top / 2, Color("3f2a1e"))
+	for s: float in [-1.0, 1.0]:
+		var edge := side * s * (Maze.CELL / 2 - 0.1)
+		lp.rod(foot + edge + Vector3.UP * 0.95, foot + edge + dir * length + Vector3.UP * (Maze.STOREY + 0.95), 0.08, Color("a5794a"))
+		# Tranche du plancher, autour de la trémie.
+		lp.box(dir.abs() * length + side.abs() * 0.2 + Vector3.UP * 0.4, foot + edge + dir * length / 2 + Vector3.UP * (HEIGHT + 0.1), Color("2c1d15"))
+	lp.box(side.abs() * Maze.CELL + dir.abs() * 0.12 + Vector3.UP * 0.4, foot + Vector3.UP * (HEIGHT + 0.12), Color("2c1d15"))
+	lp.node(self)
+	# On monte sur une rampe lisse, sous les marches.
+	var along := (dir * length + Vector3.UP * Maze.STOREY)
+	var ramp := LowPoly.solid_box(self, Vector3(Maze.CELL, 0.3, along.length() + 0.1), Vector3.ZERO)
+	var up := along.cross(side).normalized() * signf(along.cross(side).y)
+	ramp.global_transform = Transform3D(Basis(up.cross(along.normalized()), up, along.normalized()), foot + along / 2 - up * 0.15)
+
+
+func _front_door() -> void:
 	# Porte d'entrée, verrouillée derrière le joueur.
 	var door := LowPoly.new().at(spawn().origin + Vector3(0, 0, Maze.CELL / 2), PI)
 	door.box(Vector3(1.7, 2.5, 0.08), Vector3(0, 1.25, 0.02), Color("23150e"))
@@ -134,41 +225,50 @@ func _build_walls() -> void:
 
 
 ## Mur en rondins : seules les faces visibles sont construites.
-func _wall_block(lp: LowPoly, x: int, z: int, at: Vector3) -> void:
+func _wall_block(lp: LowPoly, cell: Vector2i, at: Vector3) -> void:
 	for dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		if _is_wall(Vector2i(x, z) + dir):
+		if _is_wall(cell + dir):
 			continue
 		var face := at + Vector3(dir.x, 0, dir.y) * (Maze.CELL / 2 - 0.05)
 		lp.at(face, atan2(dir.x, dir.y))
 		for row in 7:
 			var tone := Color("8a6244") if row % 2 == 0 else Color("7a553a")
-			lp.box(Vector3(Maze.CELL, 0.42, 0.1 if row % 2 == 0 else 0.07), Vector3(0, 0.21 + row * 0.43, 0), tone.darkened(0.12 * LowPoly.rand(x, z, row)))
+			lp.box(Vector3(Maze.CELL, 0.42, 0.1 if row % 2 == 0 else 0.07), Vector3(0, 0.21 + row * 0.43, 0), tone.darkened(0.12 * LowPoly.rand(cell.x, cell.y, row)))
 		lp.box(Vector3(Maze.CELL, 0.26, 0.16), Vector3(0, 0.13, 0.02), Color("3f2a1e"))
 		lp.box(Vector3(0.18, HEIGHT, 0.16), Vector3(-Maze.CELL / 2 + 0.06, HEIGHT / 2, 0.02), Color("3f2a1e"))
 	lp.at(Vector3.ZERO)
 
 
-func _build_lights() -> void:
-	for cell: Vector2i in [Vector2i(3, 1), Vector2i(9, 3), Vector2i(16, 3), Vector2i(4, 5), Vector2i(11, 7), Vector2i(3, 9), Vector2i(16, 9), Vector2i(7, 11), Vector2i(12, 13), Vector2i(3, 13)]:
+func _build_lights(f: int) -> void:
+	var cells: Array[Vector2i] = [Vector2i(3, 1), Vector2i(9, 3), Vector2i(16, 3), Vector2i(4, 5), Vector2i(11, 7), Vector2i(3, 9), Vector2i(16, 9), Vector2i(7, 11), Vector2i(12, 13), Vector2i(3, 13), Vector2i(19, 7), Vector2i(21, 1), Vector2i(21, 11)]
+	if f > 0:
+		cells.clear()
+		for cell in maze.floors:
+			if Maze.storey(cell) == f and Maze.symbol(cell) == "." and cells.all(func(other: Vector2i) -> bool: return Vector2(other - cell).length() > 4.6):
+				cells.append(cell)
+	for cell in cells:
 		var at := Maze.world(cell) + Vector3.UP * 2.45
-		_lights.append(bulb(at, Color("ffa95a"), 1.5, 7.5))
+		var light := bulb(at, Color("ffa95a"), 1.5, 7.5)
+		light.reparent(_storeys[f])
+		_lights.append(light)
 		var lamp := LowPoly.new()
 		lamp.cyl(0.02, 0.02, 0.45, Vector3(0, 0.35, 0), Color("20242c"), 4)
 		lamp.cyl(0.06, 0.24, 0.16, Vector3(0, 0.14, 0), Color("39424e"), 7)
-		lamp.node(self, at)
+		lamp.node(_storeys[f], at)
 		var lp := LowPoly.new()
 		lp.ball(0.1, Vector3.ZERO, Color("ffd08a"))
-		lp.node(self, at, "glow")
+		lp.node(_storeys[f], at, "glow")
 
 
-func _decorate() -> void:
-	for z in Maze.PLAN.size():
+func _decorate(f: int) -> void:
+	for z in Maze.PLANS[f].size():
 		var lp := LowPoly.new()
 		var glow := LowPoly.new()
-		for x in Maze.PLAN[z].length():
+		for column in Maze.PLANS[f][z].length():
+			var x: int = f * Maze.SHIFT + column
 			var cell := Vector2i(x, z)
-			var symbol := Maze.PLAN[z][x]
-			if symbol in "#hPX":
+			var symbol := Maze.symbol(cell)
+			if symbol in "#hPX" or symbol in SPECIAL:
 				continue
 			var at := Maze.world(cell)
 			if LowPoly.rand(x, z, 4) < 0.24 and symbol != "b":
@@ -180,7 +280,7 @@ func _decorate() -> void:
 				if not _is_wall(cell + dir) or LowPoly.rand(x + dir.x * 0.37, z + dir.y * 0.61, 9) > 0.62:
 					continue
 				var kind := int(LowPoly.rand(z + dir.x * 0.7, x + dir.y * 0.3, 5) * 12.0)
-				var outer := cell.x + dir.x in [0, Maze.PLAN[0].length() - 1] or cell.y + dir.y in [0, Maze.PLAN.size() - 1]
+				var outer: bool = column + dir.x in [0, Maze.PLAN[0].length() - 1] or cell.y + dir.y in [0, Maze.PLAN.size() - 1]
 				if kind == 11 and not outer:
 					kind = 0
 				# Près d'un objet à ramasser, uniquement du décor accroché en hauteur.
@@ -195,8 +295,8 @@ func _decorate() -> void:
 				for k in 3:
 					var r := 0.25 + k * 0.2
 					lp.box(Vector3(r * 1.5, 0.012, 0.012), Vector3(r * 0.5, -k * 0.05, r * 0.5), Color("b9bec8"), Vector3(0, PI / 4, 0))
-		lp.node(self)
-		glow.node(self, Vector3.ZERO, "glow")
+		lp.node(_storeys[f])
+		glow.node(_storeys[f], Vector3.ZERO, "glow")
 
 
 func _wardrobe(cell: Vector2i) -> void:
@@ -249,8 +349,7 @@ func _bell_trap(at: Vector3) -> void:
 	_traps.append({"at": at, "cooldown": 0.0})
 
 
-func _pickup(index: int, item: String, at: Vector3) -> void:
-	var it := Interactable.create(self, at + Vector3.UP * 0.78, "Prendre : " + item, Callable(), 2.6, Vector3(0.95, 0.6, 0.8))
+func _table(at: Vector3) -> void:
 	var table := LowPoly.new()
 	table.box(Vector3(0.95, 0.07, 0.72), Vector3(0, 0.6, 0), Color("7a5236"))
 	for x: float in [-0.4, 0.4]:
@@ -259,23 +358,178 @@ func _pickup(index: int, item: String, at: Vector3) -> void:
 	table.box(Vector3(0.8, 0.05, 0.6), Vector3(0, 0.2, 0), Color("5f3f2a"))
 	table.box(Vector3(0.6, 0.012, 0.45), Vector3(0, 0.642, 0), Color("8f2a34"))
 	table.node(self, at)
+
+
+# --- Énigmes ----------------------------------------------------------------------
+
+## Repère posé contre le mur de la case : +Z vers la pièce.
+func _against(cell: Vector2i) -> Transform3D:
+	var side := Maze.wall_side(cell)
+	return Transform3D(Basis(Vector3.UP, atan2(-side.x, -side.y)), Maze.world(cell) + Vector3(side.x, 0, side.y) * (Maze.CELL / 2 - 0.1))
+
+
+func _text(text: String, at: Transform3D, size: int, color: Color) -> Label3D:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = size
+	label.pixel_size = 0.004
+	label.modulate = color
+	label.outline_modulate = Color("1b120c")
+	label.outline_size = 10
+	label.transform = at
+	add_child(label)
+	return label
+
+
+func _frame(xf: Transform3D, size: Vector2, y: float) -> void:
 	var lp := LowPoly.new()
-	match item:
-		"Pied-de-biche":
-			lp.box(Vector3(0.7, 0.05, 0.05), Vector3.ZERO, Color("d2452f"))
-			lp.box(Vector3(0.05, 0.05, 0.18), Vector3(0.35, 0, 0.08), Color("d2452f"))
-			lp.box(Vector3(0.1, 0.03, 0.12), Vector3(-0.38, 0, 0), Color("9aa2ad"))
-		"Fusible":
-			lp.cyl(0.07, 0.07, 0.28, Vector3.ZERO, Color("dfe8ea"), 8, Vector3(0, 0, PI / 2))
-			for x: float in [-0.14, 0.14]:
-				lp.cyl(0.08, 0.08, 0.07, Vector3(x, 0, 0), Color("e0ad45"), 8, Vector3(0, 0, PI / 2))
-		_:
-			lp.box(Vector3(0.3, 0.05, 0.05), Vector3.ZERO, Color("e3bf4d"))
-			lp.box(Vector3(0.05, 0.04, 0.12), Vector3(0.11, 0, 0.06), Color("e3bf4d"))
-			lp.cyl(0.1, 0.1, 0.05, Vector3(-0.18, 0, 0), Color("e3bf4d"), 7)
-	lp.node(it, Vector3(0, -0.08, 0))
-	it.action = func() -> void: Net.request("take", [index])
-	pickups.append(it)
+	lp.box(Vector3(size.x + 0.16, size.y + 0.16, 0.06), Vector3(0, y, 0.06), Color("b8892f"))
+	lp.box(Vector3(size.x, size.y, 0.06), Vector3(0, y, 0.08), Color("e9dfc6"))
+	lp.node(self).transform = xf
+
+
+func _attic_door(cell: Vector2i) -> void:
+	var at := Maze.world(cell)
+	maze.block(cell, true)
+	_attic_wall = LowPoly.solid_box(self, Vector3(0.2, HEIGHT, Maze.CELL), at + Vector3.UP * HEIGHT / 2)
+	var frame := LowPoly.new()
+	for side: float in [-1.0, 1.0]:
+		frame.box(Vector3(0.26, HEIGHT, 0.4), Vector3(0, HEIGHT / 2, side * 1.1), Color("3f2a1e"))
+	frame.box(Vector3(0.26, 0.6, Maze.CELL), Vector3(0, HEIGHT - 0.3, 0), Color("3f2a1e"))
+	frame.node(self, at)
+	var hinge := Node3D.new()
+	hinge.position = at + Vector3(0, 0, -0.9)
+	add_child(hinge)
+	var door := LowPoly.new()
+	for i in 5:
+		door.box(Vector3(0.1, 2.4, 0.34), Vector3(0, 1.2, 0.18 + i * 0.36), Color("5b4a63") if i % 2 == 0 else Color("66546f"))
+	for y: float in [0.5, 1.9]:
+		door.box(Vector3(0.16, 0.14, 1.7), Vector3(0, y, 0.9), Color("3b4048"))
+	for x: float in [-0.1, 0.1]:
+		door.box(Vector3(0.08, 0.3, 0.22), Vector3(x, 1.15, 1.6), Loot.key_color("Clé du grenier"))
+	door.node(hinge)
+	_leaves["attic"] = hinge
+	gates["attic"] = Interactable.create(self, at + Vector3.UP * 1.25, "Ouvrir la porte du grenier", _try_open.bind("attic"), 2.8, Vector3(0.4, 2.5, 2.0))
+	gates["attic"].auto = true
+
+
+func _chest(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var body := LowPoly.new()
+	body.box(Vector3(1.3, 0.55, 0.8), Vector3(0, 0.3, 0.5), Color("7a4a2a"))
+	for x: float in [-0.5, 0.0, 0.5]:
+		body.box(Vector3(0.1, 0.58, 0.84), Vector3(x, 0.3, 0.5), Color("8d949e"))
+	body.node(self).transform = xf
+	var hinge := Node3D.new()
+	add_child(hinge)
+	hinge.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.58, 0.1))
+	var lid := LowPoly.new()
+	lid.box(Vector3(1.32, 0.22, 0.82), Vector3(0, 0.1, 0.4), Color("8d5832"))
+	lid.box(Vector3(0.24, 0.26, 0.08), Vector3(0, 0.0, 0.84), Loot.key_color("Clé du coffre"))
+	lid.node(hinge)
+	_leaves["chest"] = hinge
+	gates["chest"] = Interactable.create(self, xf * Vector3(0, 0.45, 0.55), "Ouvrir le coffre", _try_open.bind("chest"), 2.8, Vector3(1.4, 0.95, 1.0), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.85, 0.7)
+
+
+func _safe(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var yaw := xf.basis.get_euler().y
+	var body := LowPoly.new()
+	body.box(Vector3(1.7, 1.7, 0.5), Vector3(0, 0.95, 0.2), Color("3b444f"))
+	body.box(Vector3(1.4, 1.4, 0.06), Vector3(0, 0.95, 0.45), Color("14171d"))
+	body.node(self).transform = xf
+	var hinge := Node3D.new()
+	add_child(hinge)
+	hinge.transform = xf * Transform3D(Basis.IDENTITY, Vector3(-0.78, 0.95, 0.5))
+	var door := LowPoly.new()
+	door.box(Vector3(1.5, 1.5, 0.08), Vector3(0.78, 0, 0), Color("5a6673"))
+	door.box(Vector3(1.3, 0.5, 0.04), Vector3(0.78, 0.2, 0.05), Color("20262e"))
+	door.cyl(0.16, 0.16, 0.08, Vector3(0.78, -0.35, 0.08), Color("c9ced6"), 9, Vector3(PI / 2, 0, 0))
+	door.node(hinge)
+	_leaves["safe"] = hinge
+	for i in 3:
+		var at := Vector3((i - 1) * 0.42, 1.15, 0.6)
+		var digit := _text("0", Transform3D.IDENTITY, 96, Color("ffe9a0"))
+		digit.reparent(hinge)
+		digit.position = Vector3(0.78 + (i - 1) * 0.42, 0.2, 0.09)
+		digit.rotation = Vector3.ZERO
+		_digits.append(digit)
+		_text(["I", "II", "III"][i], xf * Transform3D(Basis.IDENTITY, Vector3(at.x, 1.98, 0.3)), 48, Color("c9ced6"))
+		gates["dial_%d" % i] = Interactable.create(self, xf * at, "Tourner la molette %s" % ["I", "II", "III"][i], func() -> void: Net.request("dial", [i]), 2.6, Vector3(0.4, 0.55, 0.2), yaw)
+	return xf * Vector3(0, 0.8, 0.85)
+
+
+func _lever_wall(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var board := LowPoly.new()
+	board.box(Vector3(2.2, 0.75, 0.1), Vector3(0, 1.45, 0.05), Color("39424e"))
+	board.box(Vector3(1.0, 0.8, 0.5), Vector3(0, 0.42, 0.15), Color("4a3022"))
+	board.box(Vector3(0.86, 0.66, 0.06), Vector3(0, 0.42, 0.4), Color("14100c"))
+	board.node(self).transform = xf
+	var hinge := Node3D.new()
+	add_child(hinge)
+	hinge.transform = xf * Transform3D(Basis.IDENTITY, Vector3(-0.45, 0.42, 0.45))
+	var door := LowPoly.new()
+	door.box(Vector3(0.9, 0.7, 0.05), Vector3(0.45, 0, 0), Color("6b4730"))
+	door.node(hinge)
+	_leaves["levers"] = hinge
+	for i in 4:
+		var x := (i - 1.5) * 0.52
+		var pivot := Node3D.new()
+		add_child(pivot)
+		pivot.transform = xf * Transform3D(Basis.IDENTITY, Vector3(x, 1.42, 0.12))
+		var lp := LowPoly.new()
+		lp.rod(Vector3.ZERO, Vector3(0, 0.26, 0.12), 0.05, Color("c9ced6"))
+		lp.ball(0.085, Vector3(0, 0.28, 0.13), LEVER_COLORS[i])
+		lp.node(pivot)
+		_handles.append(pivot)
+		gates["lever_%d" % i] = Interactable.create(self, xf * Vector3(x, 1.45, 0.2), "Baisser le levier %s" % ["rouge", "bleu", "jaune", "vert"][i], func() -> void: Net.request("lever", [i]), 2.6, Vector3(0.44, 0.7, 0.3), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.7, 0.85)
+
+
+## Le tableau qui donne l'ordre des leviers, de gauche à droite.
+func _order_painting(cell: Vector2i) -> void:
+	var xf := _against(cell)
+	_frame(xf, Vector2(1.7, 0.9), 1.6)
+	var lp := LowPoly.new()
+	for i in 4:
+		lp.box(Vector3(0.3, 0.42, 0.04), Vector3((i - 1.5) * 0.4, 1.68, 0.12), LEVER_COLORS[order[i]])
+		_text(str(i + 1), xf * Transform3D(Basis.IDENTITY, Vector3((i - 1.5) * 0.4, 1.33, 0.13)), 42, Color("4a3022"))
+	lp.node(self, Vector3.ZERO, "glow").transform = xf
+
+
+func _clue(cell: Vector2i, i: int) -> void:
+	var xf := _against(cell)
+	_frame(xf, Vector2(0.8, 0.95), 1.6)
+	_text(["I", "II", "III"][i], xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.9, 0.13)), 48, Color("8f2a34"))
+	_text(str(code[i]), xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.52, 0.13)), 130, Color("4a3022"))
+
+
+func _try_open(what: String) -> void:
+	if Game.items.has(NEEDS[what]):
+		Net.request("open", [what])
+		return
+	Sfx.play("slam", -14.0, 1.5)
+	Game.say("Fermé à clé. Il faut : %s." % NEEDS[what])
+
+
+## Ouvre une porte ou une cachette, chez tous les joueurs.
+func _open(what: String) -> void:
+	opened[what] = true
+	Sfx.play("slam", -8.0, 1.3)
+	Game.say(OPENED[what])
+	var turn := {"attic": Vector3(0, 1.5, 0), "chest": Vector3(-1.9, 0, 0), "safe": Vector3(0, -1.9, 0), "levers": Vector3(0, -1.9, 0)}[what] as Vector3
+	var leaf := _leaves[what]
+	leaf.basis = leaf.basis * Basis.from_euler(turn)
+	for name in gates:
+		if name == what or (what == "safe" and name.begins_with("dial")) or (what == "levers" and name.begins_with("lever")):
+			gates[name].enabled = false
+	if what == "attic":
+		_attic_wall.queue_free()
+		maze.block(Maze.find("g")[0], false)
+	elif Net.is_host():
+		loot.reveal(LOCKS.keys().find(GIVES[what]))
 
 
 func _exit() -> void:
@@ -316,94 +570,96 @@ func _try_exit() -> void:
 	Game.say("Il manque : " + ", ".join(missing))
 
 
-func conjure(item: String) -> void:
-	Net.request("conjure", [LOCKS.keys().find(item)])
-
-
 ## Hôte : valide les demandes des joueurs.
 func on_request(sender: int, what: String, args: Array) -> void:
+	if loot.request(sender, what, args) or downed.has(sender):
+		return
 	match what:
 		"noise":
 			if not Net.is_creative(sender):
 				santa.hear(args[0], minf(args[1], 25.0))
-		"conjure":
-			var wanted: Variant = args[0]
-			if Net.is_creative(sender) and wanted is int and wanted >= 0 and wanted < LOCKS.size() and conjured.get(sender, []).size() < Game.BAG_SIZE:
-				Net.event("conjured", [wanted, sender])
-		"take":
-			var index: int = args[0]
-			if index >= 0 and index < pickups.size() and pickups[index].enabled:
-				Net.event("taken", [index, sender])
+		"open":
+			var key := loot.held(sender, NEEDS.get(args[0], ""))
+			if key >= 0 and not opened.has(args[0]):
+				loot.spend(key)
+				Net.event("opened", [args[0]])
+		"dial":
+			if args[0] is int and args[0] in [0, 1, 2] and not opened.has("safe"):
+				var turned := dials.duplicate()
+				turned[args[0]] = (turned[args[0]] + 1) % 10
+				Net.event("dials", [turned])
+				if turned == code:
+					Net.event("opened", ["safe"])
+		"lever":
+			if args[0] is int and args[0] in order and not opened.has("levers") and not pulled.has(args[0]):
+				var down := pulled.duplicate()
+				down.append(args[0])
+				var right: bool = order[pulled.size()] == args[0]
+				Net.event("levers", [down if right else [], args[0]])
+				if right and down.size() == 4:
+					Net.event("opened", ["levers"])
+				elif not right:
+					santa.hear(Maze.world(Maze.find("l")[0]), 25.0)
 		"unlock":
 			if remaining.is_empty():
 				santa.active = false
 				Net.travel("descent")
 				return
-			for index: int in carried.get(sender, []) + conjured.get(sender, []):
-				if remaining.has(LOCKS.keys()[index]):
-					Net.event("unlocked", [index, sender])
+			for index in loot.carried(sender):
+				var item: String = loot.things[index].item
+				if remaining.has(item):
+					loot.spend(index)
+					Net.event("unlocked", [item, sender])
 					return
 
 
-func on_event(_sender: int, what: String, args: Array) -> void:
+func on_event(sender: int, what: String, args: Array) -> void:
+	super(sender, what, args)
 	match what:
+		"wipe":
+			Game.say("Tu te réveilles dans l'entrée. Tes objets sont restés là où tu es tombé.")
 		"santa":
 			santa.follow_host(args[0], args[1], args[2])
 		"spotted":
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
-		"taken":
-			_taken(args[0], args[1])
-		"conjured":
-			if not conjured.has(args[1]):
-				conjured[args[1]] = []
-			conjured[args[1]].append(args[0])
-			if args[1] == Net.me():
-				Game.add_item(LOCKS.keys()[args[0]])
-				Sfx.play("pickup", -8.0)
-		"returned":
-			for index: int in args[0]:
-				pickups[index].enabled = true
-				pickups[index].visible = true
+		"opened":
+			_open(args[0])
+		"dials":
+			dials.assign(args[0])
+			for i in 3:
+				_digits[i].text = str(dials[i])
+			Sfx.play("step", -8.0, 1.8)
+		"levers":
+			var wrong: bool = args[0].is_empty()
+			pulled.assign(args[0])
+			for i in 4:
+				_handles[i].rotation.x = 0.0
+				if pulled.has(i):
+					_handles[i].rotate_object_local(Vector3.RIGHT, 1.7)
+			Sfx.play("bell" if wrong else "slam", 0.0 if wrong else -12.0, 1.0 if wrong else 1.6)
+			if wrong:
+				Game.say("Mauvais ordre ! Les leviers remontent… et ça fait du bruit.")
 		"unlocked":
-			_unlocked(LOCKS.keys()[args[0]], args[0], args[1])
+			_unlocked(args[0], args[1])
 		"caught":
-			_caught(args[0], args[1])
+			_caught(args[0])
 
 
-func _taken(index: int, peer: int) -> void:
-	var item: String = LOCKS.keys()[index]
-	pickups[index].enabled = false
-	pickups[index].visible = false
-	if not carried.has(peer):
-		carried[peer] = []
-	carried[peer].append(index)
-	if peer != Net.me():
-		Game.say("%s a trouvé : %s" % [Net.title(peer), item])
-		return
-	Game.add_item(item)
-	Sfx.play("pickup")
-	if Game.items.size() == 1:
-		Game.say("Chaque objet porté fait du bruit quand tu marches…")
-
-
-func _unlocked(item: String, index: int, peer: int) -> void:
+func _unlocked(item: String, peer: int) -> void:
 	remaining.erase(item)
-	var pockets: Array = carried.get(peer, [])
-	(pockets if pockets.has(index) else conjured.get(peer, [])).erase(index)
 	_lock_nodes[item].visible = false
 	if peer == Net.me():
-		Game.use_item(item)
 		Game.noise(player.global_position, 10.0)
 	Sfx.play("slam", -10.0, 1.4)
 	Game.say(LOCKS[item][1])
 
 
-## Hôte : les objets d'un joueur parti retournent à leur place.
-func on_peer_left(peer: int) -> void:
-	if Net.is_host() and carried.has(peer) and not carried[peer].is_empty():
-		Net.event("returned", [carried[peer].duplicate()])
-	carried.erase(peer)
-	conjured.erase(peer)
+## Plus personne debout : une chance de moins.
+func wiped() -> void:
+	if Game.chances <= 1:
+		Net.travel("lose")
+	else:
+		Net.event("wipe", [Game.chances - 1])
 
 
 ## Hôte : le Père Noël vient d'attraper quelqu'un.
@@ -412,10 +668,7 @@ func _on_caught(victim: Node3D) -> void:
 		return
 	_catching = true
 	santa.active = false
-	Net.event("caught", [peer_of(victim), Game.chances - 1])
-	if Game.chances <= 0:
-		Net.travel("lose")
-		return
+	Net.event("caught", [peer_of(victim)])
 	if not Game.fast:
 		await get_tree().create_timer(2.6, false).timeout
 	if not is_inside_tree():
@@ -425,26 +678,21 @@ func _on_caught(victim: Node3D) -> void:
 	_catching = false
 
 
-func _caught(peer: int, chances: int) -> void:
-	Game.chances = chances
+func _caught(peer: int) -> void:
 	Sfx.play("caught", 3.0)
 	var victim := body_of(peer)
 	var push := Vector3.UP * 1.5
 	if victim:
 		push += (victim.feet() - santa.global_position).normalized() * 2.0
 	if peer != Net.me():
-		Game.say("Le Père Noël a tué %s !" % Net.title(peer))
-		if chances > 0:
-			death(peer, push, 0.7)
+		death(peer, push, 0.7)
 		return
 	player.set_mode(Player.Mode.FROZEN)
 	var face := santa.global_position + Vector3.UP * 1.8
 	if face.distance_to(player.camera.global_position) > 0.2:
 		player.camera.look_at(face)
 	player.shake(1.0)
-	if chances <= 0:
-		return
-	Game.say("Il t'a eu… Tu te réveilles dans l'entrée.")
+	Game.say("Il t'a eu…")
 	if player.hide_spot:
 		player.hide_spot.prompt = "Se cacher"
 	death(peer, push, 0.7)
@@ -454,6 +702,8 @@ func _physics_process(dt: float) -> void:
 	var chasing := santa.active and santa.state == Santa.State.CHASE
 	Sfx.music("chase" if chasing else "horror", -5.0 if chasing else -8.0)
 	_tick += 1
+	if _tick % 10 == 1:
+		_show_storeys()
 	if _tick % SYNC_EVERY == 0:
 		Net.stream("santa", [santa.global_position, santa.rotation.y, santa.state])
 	# Les ampoules vacillent, surtout quand il approche.
@@ -463,8 +713,22 @@ func _physics_process(dt: float) -> void:
 	for trap in _traps:
 		trap.cooldown -= dt
 		var p := player.global_position
-		if trap.cooldown <= 0.0 and Vector2(p.x - trap.at.x, p.z - trap.at.z).length() < 0.8 and not player.crouching:
+		if trap.cooldown <= 0.0 and absf(p.y - trap.at.y) < 0.5 and Vector2(p.x - trap.at.x, p.z - trap.at.z).length() < 0.8 and not player.crouching:
 			trap.cooldown = 3.0
 			Sfx.play("bell", 2.0)
 			Game.noise(trap.at, 20.0)
 			Game.say("Des grelots au sol ! Passe accroupi pour ne pas les faire sonner.")
+
+
+## Seul le niveau du joueur est affiché, et le voisin près d'un escalier.
+func _show_storeys() -> void:
+	var p := player.global_position
+	var here := Maze.storey_at(p.y)
+	for f in _storeys.size():
+		_storeys[f].visible = f == here
+	for stair in Maze.STAIRS:
+		var f := Maze.storey(stair[0])
+		var at := Maze.world(stair[0])
+		if here in [f, f + 1] and Vector2(at.x - p.x, at.z - p.z).length() < 13.0:
+			_storeys[f].visible = true
+			_storeys[f + 1].visible = true

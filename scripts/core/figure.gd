@@ -45,7 +45,7 @@ static func skier(coat: Color, pants: Color, hat: Color, with_skis := true) -> F
 	return f
 
 
-## Vidéaste-alpiniste original : sac à dos, corde et caméra sur perche.
+## Alpiniste original : sac à dos et corde.
 static func dressed(look: Array[int], skis := false) -> Figure:
 	var f := Figure.new()
 	f.skin = Look.SKINS[look[Look.SKIN]]
@@ -66,9 +66,6 @@ func _climber(coat: Color, pants: Color, hat: Color, bag: Color, skis: bool) -> 
 	gear.cyl(0.09, 0.09, 0.5, Vector3(0, 0.7, 0.33), Color("5b3fa8"), 6, Vector3(0, 0, PI / 2))
 	for side: float in [-0.15, 0.15]:
 		gear.box(Vector3(0.06, 0.5, 0.03), Vector3(side, 0.36, -0.27), Color("2f3b18"))
-	gear.cyl(0.02, 0.02, 0.8, Vector3(0.42, 0.42, -0.4), Color("303030"), 5, Vector3(-1.0, 0, 0))
-	gear.box(Vector3(0.14, 0.1, 0.1), Vector3(0.42, 0.67, -0.74), Color("18181c"))
-	gear.cyl(0.035, 0.035, 0.05, Vector3(0.42, 0.67, -0.81), Color("5fd6e8"), 6, Vector3(PI / 2, 0, 0))
 	if skis:
 		f._add_skis(hat)
 	f._finish()
@@ -190,6 +187,10 @@ func head() -> Node3D:
 
 func body() -> RigidBody3D:
 	return null if _bodies.is_empty() else _bodies[TORSO]
+
+
+func bodies() -> Array[RigidBody3D]:
+	return _bodies
 
 
 ## Coup de poing : le bras part vers l'avant pendant un tiers de seconde.

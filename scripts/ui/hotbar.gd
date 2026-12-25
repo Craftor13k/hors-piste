@@ -176,9 +176,10 @@ func _icon(item: String, box: Rect2) -> void:
 			draw_rect(Rect2(c + Vector2(-13, -6), Vector2(26, 12)), Color("dfe8ea"))
 			draw_rect(Rect2(c + Vector2(-19, -8), Vector2(8, 16)), Color("e0ad45"))
 			draw_rect(Rect2(c + Vector2(11, -8), Vector2(8, 16)), Color("e0ad45"))
-		"Clé du garage":
-			draw_arc(c + Vector2(-10, 0), 7, 0, TAU, 20, Color("e3bf4d"), 4.0, true)
-			draw_line(c + Vector2(-3, 0), c + Vector2(18, 0), Color("e3bf4d"), 4.0)
-			draw_line(c + Vector2(13, 0), c + Vector2(13, 8), Color("e3bf4d"), 4.0)
+		"Clé du garage", "Clé du grenier", "Clé du coffre":
+			var metal := Loot.key_color(item)
+			draw_arc(c + Vector2(-10, 0), 7, 0, TAU, 20, metal, 4.0, true)
+			draw_line(c + Vector2(-3, 0), c + Vector2(18, 0), metal, 4.0)
+			draw_line(c + Vector2(13, 0), c + Vector2(13, 8), metal, 4.0)
 		_:
 			draw_string(get_theme_default_font(), box.position + Vector2(0, 38), item.left(3), HORIZONTAL_ALIGNMENT_CENTER, CELL, 18)

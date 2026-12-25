@@ -13,6 +13,8 @@ const GUEST_LIFE = 90 * DAY; // Un pseudo d'invité inutilisé redevient libre.
 const TICKET_LIFE = 60_000;
 const ITERATIONS = 100_000; // Maximum accepté par Cloudflare.
 const MAX_SESSIONS = 10;
+const MAX_FRIENDS = 100;
+const HERE = 75_000; // Le jeu se signale toutes les 30 s ; au-delà, il est fermé.
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const random = (size) => hex(crypto.getRandomValues(new Uint8Array(size)));
@@ -43,6 +45,9 @@ export class Accounts extends DurableObject {
 			CREATE TABLE IF NOT EXISTS tickets (ticket TEXT PRIMARY KEY, key TEXT, expires INTEGER);
 			CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER, expires INTEGER);
 			CREATE TABLE IF NOT EXISTS ops (key TEXT PRIMARY KEY, active INTEGER, author TEXT, changed INTEGER);
+			CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, accepted INTEGER, created INTEGER, PRIMARY KEY (a, b));
+			CREATE INDEX IF NOT EXISTS friends_b ON friends (b);
+			CREATE TABLE IF NOT EXISTS presence (key TEXT PRIMARY KEY, room TEXT, seen INTEGER);
 		`);
 	}
 
@@ -77,7 +82,7 @@ export class Accounts extends DurableObject {
 			case "guest":
 				return this.guest(text("name", 40), token, ip);
 			case "register":
-				return this.register(text("name", 40), text("password", 200), text("code", 200), token, ip);
+				return this.register(text("name", 40), text("password", 200), token, ip);
 			case "login":
 				return this.login(text("name", 40), text("password", 200), ip);
 			case "check":
@@ -92,6 +97,12 @@ export class Accounts extends DurableObject {
 				return this.setRights(token, keyOf(text("name", 40)), ask.op === "op");
 			case "ops":
 				return this.listAdmins(token);
+			case "friends":
+				return this.friends(this.owner(token), text("room", 6));
+			case "friend":
+				return this.befriend(this.owner(token), keyOf(text("name", 40)), text("room", 6));
+			case "unfriend":
+				return this.unfriend(this.owner(token), keyOf(text("name", 40)), text("room", 6));
 			case "redeem":
 				return (await this.redeem(text("ticket", 128))) ?? { error: "session" };
 		}
@@ -149,8 +160,70 @@ export class Accounts extends DurableObject {
 		return names.map((name) => this.isAdmin(this.one("SELECT * FROM players WHERE key = ?", keyOf(name))));
 	}
 
+	/** Note que le joueur est là, puis renvoie ses amis. Le salon n'est dit qu'à eux. */
+	friends(mine, room) {
+		if (!mine) return { error: "session" };
+		const now = Date.now();
+		this.sql.exec(
+			"INSERT INTO presence VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET room = excluded.room, seen = excluded.seen",
+			mine.key, /^\d{6}$/.test(room) ? room : "", now,
+		);
+		const rows = [...this.sql.exec(
+			`SELECT p.name, f.a = ? AS sent, f.accepted, s.room, s.seen FROM friends f
+			JOIN players p ON p.key = CASE WHEN f.a = ? THEN f.b ELSE f.a END
+			LEFT JOIN presence s ON s.key = p.key
+			WHERE f.a = ? OR f.b = ? ORDER BY f.accepted, p.key LIMIT 300`,
+			mine.key, mine.key, mine.key, mine.key,
+		)];
+		return {
+			ok: true,
+			list: rows.map((r) => {
+				const state = r.accepted ? "friend" : r.sent ? "sent" : "received";
+				const online = state === "friend" && now - (r.seen ?? 0) < HERE;
+				return { name: r.name, state, online, room: online ? r.room : "" };
+			}),
+		};
+	}
+
+	countFriends(key) {
+		return this.one("SELECT COUNT(*) AS n FROM friends WHERE a = ? OR b = ?", key, key).n;
+	}
+
+	/** Demande un ami, ou accepte sa demande si elle existe déjà. */
+	befriend(mine, key, room) {
+		if (!mine) return { error: "session" };
+		if (key === mine.key) return { error: "self" };
+		const theirs = this.one("SELECT accepted FROM friends WHERE a = ? AND b = ?", key, mine.key);
+		const ours = this.one("SELECT accepted FROM friends WHERE a = ? AND b = ?", mine.key, key);
+		if (theirs?.accepted || ours?.accepted) return { error: "friend" };
+		if (ours) return { error: "asked" };
+		if (theirs) this.sql.exec("UPDATE friends SET accepted = 1 WHERE a = ? AND b = ?", key, mine.key);
+		else {
+			if (!this.allow("friend:" + mine.key, 40)) return { error: "busy" };
+			if (!this.one("SELECT key FROM players WHERE key = ?", key)) return { error: "unknown" };
+			if (this.countFriends(mine.key) >= MAX_FRIENDS || this.countFriends(key) >= MAX_FRIENDS * 2) return { error: "many" };
+			this.sql.exec("INSERT INTO friends VALUES (?, ?, 0, ?)", mine.key, key, Date.now());
+		}
+		return this.friends(mine, room);
+	}
+
+	/** Retire un ami, refuse une demande ou annule la sienne. */
+	unfriend(mine, key, room) {
+		if (!mine) return { error: "session" };
+		this.sql.exec("DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", mine.key, key, key, mine.key);
+		return this.friends(mine, room);
+	}
+
 	forget(key) {
-		for (const table of ["players", "sessions", "tickets"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
+		for (const table of ["players", "sessions", "tickets", "presence"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
+		this.sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", key, key);
+	}
+
+	/** Un invité change de pseudo ou crée un compte : ses amis le suivent. */
+	replace(old, key) {
+		const bonds = [...this.sql.exec("SELECT * FROM friends WHERE a = ? OR b = ?", old, old)];
+		this.forget(old);
+		for (const f of bonds) this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?, ?, ?, ?)", f.a === old ? key : f.a, f.b === old ? key : f.b, f.accepted, f.created);
 	}
 
 	/** Le pseudo est pris par quelqu'un d'autre que `mine` ? */
@@ -171,7 +244,7 @@ export class Accounts extends DurableObject {
 		// À partir d'ici, plus aucune attente : deux joueurs ne peuvent pas passer ensemble.
 		if (fresh) {
 			if (this.taken(player.key, mine)) return { error: "taken" };
-			if (mine?.kind === "guest") this.forget(mine.key);
+			if (mine?.kind === "guest") this.replace(mine.key, player.key);
 			const now = Date.now();
 			this.sql.exec("INSERT INTO players VALUES (?, ?, ?, ?, ?, ?, ?)", player.key, player.name, player.kind, player.salt, player.hash, now, now);
 		}
@@ -193,17 +266,12 @@ export class Accounts extends DurableObject {
 		return this.open({ key, name, kind: "guest", salt: "", hash: "" }, mine?.kind === "guest" ? mine : null, true);
 	}
 
-	async register(name, password, code, token, ip) {
+	async register(name, password, token, ip) {
 		const key = keyOf(name);
 		if (!NAME.test(name)) return { error: "name" };
 		if (password.length < 8 || password.length > 128) return { error: "password" };
 		if (RESERVED.has(key)) return { error: "reserved" };
-		if (ADMINS.has(key)) {
-			// Sans ce code, n'importe qui pourrait prendre un pseudo d'admin en premier.
-			if (!code || !this.env.ADMIN_CODE) return { error: "code" };
-			if (!this.allow("code:" + ip, 10)) return { error: "busy" };
-			if (!same(await digest(code), await digest(this.env.ADMIN_CODE))) return { error: "code" };
-		}
+		// Scorpion et Craftor reviennent au premier qui crée le compte.
 		const owner = this.owner(token);
 		const mine = owner?.kind === "guest" ? owner : null;
 		if (this.taken(key, mine)) return { error: "taken" };

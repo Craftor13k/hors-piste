@@ -6,7 +6,7 @@ config/name="Hors-Piste"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.svg"
 config/quit_on_go_back=false
-config/version="0.5.0"
+config/version="0.6.0"
 config/features=PackedStringArray("4.8", "Mobile")
 
 [autoload]
@@ -15,6 +15,7 @@ Game="*res://scripts/core/game.gd"
 Sfx="*res://scripts/core/sfx.gd"
 Net="*res://scripts/core/net.gd"
 Account="*res://scripts/core/account.gd"
+Friends="*res://scripts/core/friends.gd"
 
 [display]
 

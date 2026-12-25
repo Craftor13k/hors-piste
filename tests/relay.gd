@@ -26,6 +26,8 @@ var _players := {} ## pseudo en minuscules -> {name, kind, password}
 var _sessions := {} ## jeton -> pseudo en minuscules
 var _tickets := {}
 var _ops := {} ## pseudo en minuscules -> encore admin ?
+var _bonds := {} ## [demandeur, invité] -> accepté ?
+var _presence := {} ## pseudo en minuscules -> [salon, instant]
 
 
 func _initialize() -> void:
@@ -182,6 +184,47 @@ func _set_rights(mine: String, key: String, active: bool) -> Dictionary:
 	return {"ok": true, "name": _players[key].name}
 
 
+func _friends(mine: String, room: String) -> Dictionary:
+	if not _players.has(mine):
+		return {"error": "session"}
+	_presence[mine] = [room, Time.get_ticks_msec()]
+	var list := []
+	for bond: Array in _bonds:
+		if mine in bond:
+			var other: String = bond[1] if bond[0] == mine else bond[0]
+			var state := "friend" if _bonds[bond] else ("sent" if bond[0] == mine else "received")
+			var seen: Array = _presence.get(other, ["", -999999])
+			var online: bool = state == "friend" and Time.get_ticks_msec() - seen[1] < 75000
+			list.append({"name": _players[other].name, "state": state, "online": online, "room": seen[0] if online else ""})
+	return {"ok": true, "list": list}
+
+
+func _befriend(mine: String, key: String, room: String) -> Dictionary:
+	if not _players.has(mine):
+		return {"error": "session"}
+	if key == mine:
+		return {"error": "self"}
+	if _bonds.get([key, mine], false) or _bonds.get([mine, key], false):
+		return {"error": "friend"}
+	if _bonds.has([mine, key]):
+		return {"error": "asked"}
+	if _bonds.has([key, mine]):
+		_bonds[[key, mine]] = true
+	elif not _players.has(key):
+		return {"error": "unknown"}
+	else:
+		_bonds[[mine, key]] = false
+	return _friends(mine, room)
+
+
+func _follow(old: String, key: String) -> void:
+	for bond: Array in _bonds.keys():
+		if old in bond:
+			var accepted: bool = _bonds[bond]
+			_bonds.erase(bond)
+			_bonds[bond.map(func(name: String) -> String: return key if name == old else name)] = accepted
+
+
 func _redeem(ticket: String) -> Dictionary:
 	if not _tickets.has(ticket):
 		return {"error": "session"}
@@ -201,13 +244,14 @@ func _answer(ask: Dictionary) -> Dictionary:
 				return {"error": "name"}
 			if not guest and ask.password.length() < 8:
 				return {"error": "password"}
-			if key in ["scorpion", "craftor"] and (guest or ask.get("code", "") != "code-de-test"):
-				return {"error": "reserved" if guest else "code"}
+			if key in ["scorpion", "craftor"] and guest:
+				return {"error": "reserved"}
 			var from_guest: bool = _players.has(mine) and _players[mine].kind == "guest"
 			if _players.has(key) and not (from_guest and mine == key):
 				return {"error": "taken"}
 			if from_guest:
 				_players.erase(mine)
+				_follow(mine, key)
 			_players[key] = {"name": name, "kind": "guest" if guest else "account", "password": ask.get("password", "")}
 			return _session(key)
 		"login":
@@ -234,6 +278,14 @@ func _answer(ask: Dictionary) -> Dictionary:
 			for op: String in _ops:
 				all.append({"name": _players[op].name, "active": _ops[op]})
 			return {"ok": true, "list": all}
+		"friends":
+			return _friends(mine, ask.get("room", ""))
+		"friend":
+			return _befriend(mine, key, ask.get("room", ""))
+		"unfriend":
+			_bonds.erase([mine, key])
+			_bonds.erase([key, mine])
+			return _friends(mine, ask.get("room", ""))
 		"redeem":
 			return _redeem(ask.ticket)
 	return {"error": "server"}

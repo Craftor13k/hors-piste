@@ -1,0 +1,96 @@
+extends Node
+## Amis : la liste est gardée par le serveur, et relue régulièrement. Le même
+## message dit aux amis qu'on est là, et dans quel salon ils peuvent venir.
+
+signal changed
+
+const EVERY := 30.0
+const ERRORS := {
+	"self": "C'est ton propre pseudo.",
+	"unknown": "Aucun joueur n'a ce pseudo.",
+	"friend": "Vous êtes déjà amis.",
+	"asked": "Demande déjà envoyée. Il faut attendre sa réponse.",
+	"many": "Ta liste d'amis est pleine.",
+	"busy": "Trop de demandes. Réessaie dans une heure.",
+}
+
+## {name, state: "friend" | "received" | "sent", online, room}
+var list: Array[Dictionary] = []
+var _left := 1.0
+var _busy := false
+var _room := ""
+var _known: Dictionary[String, bool] = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Account.changed.connect(func() -> void:
+		if Account.token.is_empty():
+			list.clear()
+			_known.clear()
+			changed.emit()
+		_left = 0.0)
+
+
+func waiting() -> int:
+	return list.filter(func(friend: Dictionary) -> bool: return friend.state == "received").size()
+
+
+## Le code n'est donné que tant qu'on peut encore entrer dans le salon.
+func open_room() -> String:
+	return Net.room if Net.online and not Net.playing and Net._joining <= 0.0 else ""
+
+
+func _process(dt: float) -> void:
+	_left -= dt
+	if _left <= 0.0 or open_room() != _room:
+		refresh()
+
+
+func refresh() -> void:
+	if _busy or Account.token.is_empty():
+		_left = maxf(_left, 1.0)
+		return
+	_busy = true
+	_left = EVERY
+	_room = open_room()
+	var token := Account.token
+	var answer := await Account.ask({"op": "friends", "token": token, "room": _room})
+	_busy = false
+	if token == Account.token and answer.has("ok"):
+		_accept(answer)
+
+
+## Renvoie "" si tout va bien, sinon l'explication.
+func add(pseudo: String) -> String:
+	return await _ask("friend", pseudo)
+
+
+func remove(pseudo: String) -> String:
+	return await _ask("unfriend", pseudo)
+
+
+func _ask(op: String, pseudo: String) -> String:
+	if Account.token.is_empty():
+		return "Choisis d'abord un pseudo dans Profil."
+	var answer := await Account.ask({"op": op, "token": Account.token, "name": pseudo.strip_edges(), "room": open_room()})
+	if not answer.has("ok"):
+		var error := str(answer.get("error", "server"))
+		return ERRORS.get(error, Account.ERRORS.get(error, Account.ERRORS.server))
+	_accept(answer)
+	return ""
+
+
+func _accept(answer: Dictionary) -> void:
+	list.clear()
+	for entry: Variant in answer.get("list", []):
+		if entry is Dictionary and entry.get("state") in ["friend", "received", "sent"]:
+			list.append({"name": str(entry.name), "state": entry.state, "online": entry.get("online") == true, "room": str(entry.get("room", ""))})
+	for friend in list:
+		if friend.state == "received" and not _known.has(friend.name):
+			Game.say("%s veut être ton ami : menu Amis." % friend.name)
+	_known.clear()
+	for friend in list:
+		if friend.state == "received":
+			_known[friend.name] = true
+	changed.emit()

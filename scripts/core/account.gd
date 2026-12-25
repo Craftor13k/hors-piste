@@ -11,7 +11,6 @@ const ERRORS := {
 	"name": "Pseudo : 3 à 16 lettres, chiffres, - ou _ (sans espace).",
 	"password": "Le mot de passe doit faire au moins 8 caractères.",
 	"reserved": "Ce pseudo est réservé.",
-	"code": "Pseudo d'admin : entre le code secret.",
 	"login": "Pseudo ou mot de passe incorrect.",
 	"busy": "Trop d'essais. Réessaie dans une heure.",
 	"admin": "Les commandes sont réservées aux admins.",
@@ -59,8 +58,8 @@ func guest(name_wanted: String) -> String:
 	return _enter(await ask({"op": "guest", "name": name_wanted, "token": token}))
 
 
-func register(name_wanted: String, password: String, code: String) -> String:
-	return _enter(await ask({"op": "register", "name": name_wanted, "password": password, "code": code, "token": token}))
+func register(name_wanted: String, password: String) -> String:
+	return _enter(await ask({"op": "register", "name": name_wanted, "password": password, "token": token}))
 
 
 func login(name_wanted: String, password: String) -> String:
