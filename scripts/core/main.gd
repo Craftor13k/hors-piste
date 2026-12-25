@@ -2,6 +2,7 @@ extends Node3D
 ## Chef d'orchestre : charge les phases et gère fondus, menu, salon et pause.
 ## Pour les développeurs :
 ##   godot --path . -- --phase=chalet   démarre sur une phase
+##   godot --path . -- --code=123456   rejoint une partie en ligne
 ##   godot --path . -- --smoke          charge chaque phase puis quitte
 
 const PHASES := {
@@ -28,6 +29,8 @@ func _ready() -> void:
 	hud.host_pressed.connect(_on_host)
 	hud.join_pressed.connect(_on_join)
 	hud.leave_pressed.connect(_on_leave_lobby)
+	hud.online_pressed.connect(_on_online)
+	hud.code_entered.connect(_on_code)
 	Net.travelling.connect(go)
 	Net.lost.connect(_on_lost)
 	Net.roster_changed.connect(_update_lobby)
@@ -41,6 +44,9 @@ func _ready() -> void:
 			go(arg.trim_prefix("--phase="))
 			return
 	_title()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--code="):
+			_on_code(arg.trim_prefix("--code="))
 
 
 func _title() -> void:
@@ -89,6 +95,24 @@ func _on_host() -> void:
 		hud.note("Impossible d'héberger : le port est déjà utilisé.")
 
 
+func _on_online() -> void:
+	if Net.host_online():
+		hud.show_lobby("Création de la partie…", false)
+	else:
+		_no_relay()
+
+
+func _on_code(code: String) -> void:
+	if Net.join_online(code):
+		hud.show_lobby("Connexion à la partie %s…" % Hud.spaced(code), false)
+	else:
+		_no_relay()
+
+
+func _no_relay() -> void:
+	hud.note("Le jeu en ligne n'est pas encore disponible." if Net.relay_url.is_empty() else "Connexion impossible.")
+
+
 func _on_join(address: String) -> void:
 	if address.is_empty():
 		Net.leave()
@@ -115,10 +139,12 @@ func _on_lost(reason: String) -> void:
 func _update_lobby() -> void:
 	if not Net.online or phase != "menu":
 		return
-	var text := ""
+	var text := "" if Net.room.is_empty() else "Code de la partie :   %s\n\n" % Hud.spaced(Net.room)
 	for id in Net.peers():
-		text += "●  %s%s\n" % [Net.title(id), "  (toi)" if id == Net.me() else ""]
-	if Net.is_host():
+		text += "•  %s%s\n" % [Net.title(id), "  (toi)" if id == Net.me() else ""]
+	if Net.is_host() and not Net.room.is_empty():
+		text += "\nDonne ce code aux autres joueurs."
+	elif Net.is_host():
 		text += "\nTon adresse : " + ("  ou  ".join(Net.addresses()) if not Net.addresses().is_empty() else "aucun réseau")
 	else:
 		text += "\nEn attente du lancement par l'hôte…"
@@ -256,6 +282,9 @@ func _process(_dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		_pause()
+	elif Game.on_web and not Game.touch and event is InputEventMouseButton and event.pressed and not hud.menu_open():
+		# Échap libère la souris dans un navigateur : un clic la reprend.
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## Bouton Retour d'Android, ou application mise en arrière-plan.

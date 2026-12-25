@@ -39,7 +39,7 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 	env.sky.sky_material = material
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = horizon.lerp(Color.WHITE, 0.3)
-	env.ambient_light_energy = ambient
+	env.ambient_light_energy = ambient * (0.85 if Game.on_web else 1.0)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = fog_density > 0.0
 	env.fog_light_color = fog
@@ -61,7 +61,8 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 func sun(color: Color, energy: float, angles: Vector3) -> DirectionalLight3D:
 	var light := DirectionalLight3D.new()
 	light.light_color = color
-	light.light_energy = energy
+	# Le moteur des navigateurs additionne les lumières plus fort.
+	light.light_energy = energy * (0.45 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0)
 	light.rotation_degrees = angles
 	light.shadow_enabled = true
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if Game.low_quality else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS

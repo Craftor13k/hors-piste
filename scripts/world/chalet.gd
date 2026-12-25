@@ -34,7 +34,7 @@ func spawn_offset(slot: int) -> Vector3:
 
 
 func status() -> String:
-	return "Chances : " + "● ".repeat(Game.chances)
+	return "Chances : " + "• ".repeat(Game.chances)
 
 
 func _ready() -> void:
@@ -312,6 +312,7 @@ func _exit() -> void:
 				lp.cyl(0.08, 0.08, 0.04, Vector3(0, 0.15, 0), Color("9aa2ad"), 7, Vector3(0, 0, PI / 2))
 		_lock_nodes[item] = lp.node(self, at + specs[item])
 	exit_door = Interactable.create(self, at + Vector3(-0.25, 1.3, 0), "Ouvrir la porte du garage", _try_exit, 3.0, Vector3(0.4, 2.6, 2.4))
+	exit_door.auto = true
 
 
 # --- Règles -------------------------------------------------------------------------

@@ -5,11 +5,14 @@ param([string]$Godot = "godot", [string]$Only = "", [int]$Seconds = 85)
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path ([IO.Path]::GetTempPath()) "hors-piste-tests"
 New-Item -ItemType Directory -Force $out | Out-Null
-$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "host", "join"
+$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "host", "join", "online_host", "online_join"
 if ($Only) { $names = $Only -split "," }
+# Relais local pour les deux processus « online ».
+$relay = Start-Process $Godot -ArgumentList "--headless --path `"$root`" --script res://tests/relay.gd -- --port=8787" -PassThru -NoNewWindow -RedirectStandardOutput "$out\relay.log" -RedirectStandardError "$out\relay.err"
+$null = $relay.Handle
 $runs = foreach ($name in $names) {
     $arguments = "--headless --fixed-fps 60 --path `"$root`" res://tests/tests.tscn -- --suite=$name"
-    if ($name -in "host", "join") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name" }
+    if ($name -match "host|join") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name --relay=ws://127.0.0.1:8787" }
     $process = Start-Process $Godot -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$out\$name.log" -RedirectStandardError "$out\$name.err"
     $null = $process.Handle
     @{ Name = $name; Process = $process }
@@ -24,8 +27,11 @@ foreach ($run in $runs) {
     $errors = @(Get-Content "$out\$($run.Name).err" -Encoding utf8 | Where-Object { $_ -match "ERROR" })
     $bad = $late -or $run.Process.ExitCode -ne 0 -or $errors.Count -gt 0
     if ($bad) { $failed = $true }
-    "{0,-8} {1}  ({2} ok)" -f $run.Name, $(if ($late) { "DELAI" } elseif ($bad) { "ECHEC" } else { "OK" }), @($log -match "^  ok").Count
+    "{0,-12} {1}  ({2} ok)" -f $run.Name, $(if ($late) { "DELAI" } elseif ($bad) { "ECHEC" } else { "OK" }), @($log -match "^  ok").Count
     $log | Where-Object { $_ -match "^  ECHEC" }
     if ($bad) { Get-Content "$out\$($run.Name).err" -Encoding utf8 | Select-Object -First 12 }
 }
+Stop-Process -Id $relay.Id -Force
+$errors = @(Get-Content "$out\relay.err" -Encoding utf8 | Where-Object { $_ -match "ERROR" })
+if ($errors) { $failed = $true; "relais : $($errors[0..5])" }
 exit [int]$failed

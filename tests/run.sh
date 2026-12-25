@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # Lance toutes les suites en parallèle (Linux, CI). Code de sortie 1 en cas d'échec.
 #   tests/run.sh chemin/vers/godot
+#   RELAY=ws://127.0.0.1:8787  utilise un relais déjà lancé (relay/worker.js dans la CI)
 godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
-suites=(maze story chalet descent touch crash aim catch)
-nets=(host join)
+suites=(maze story chalet descent touch crash aim catch screen controls doors)
+nets=(host join online_host online_join)
 declare -A pids
+
+if [ -z "$RELAY" ]; then
+	RELAY=ws://127.0.0.1:8788
+	"$godot" --headless --path "$root" --script res://tests/relay.gd -- --port=8788 >"$out/relay.log" 2>&1 &
+	trap "kill $! 2>/dev/null" EXIT
+fi
 
 for name in "${suites[@]}"; do
 	timeout 240 "$godot" --headless --fixed-fps 60 --path "$root" res://tests/tests.tscn -- "--suite=$name" >"$out/$name.log" 2>&1 &
@@ -14,7 +21,7 @@ for name in "${suites[@]}"; do
 done
 # Une vraie partie à deux : deux processus reliés par le réseau local.
 for name in "${nets[@]}"; do
-	timeout 240 "$godot" --headless --path "$root" res://tests/tests.tscn -- "--net=$name" >"$out/$name.log" 2>&1 &
+	timeout 240 "$godot" --headless --path "$root" res://tests/tests.tscn -- "--net=$name" "--relay=$RELAY" >"$out/$name.log" 2>&1 &
 	pids[$name]=$!
 done
 
