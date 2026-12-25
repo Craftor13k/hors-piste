@@ -1,0 +1,468 @@
+extends Level
+## La station : bondée et ensoleillée le jour, déserte sous la lune.
+
+const LODGE := Vector3(-20, 0, -306)
+const LIFT := Vector3(24, 0, -290)
+const CHALET := Vector3(26, 0, -402)
+const SLOPE_END := -260.0
+const RUNS_BEFORE_CLOSING := 2
+const GRID_FROM := Vector2(-90, -460)
+const GRID_STEP := 5.0
+const KNOCK_SPEED := 3.0
+const COATS: Array[Color] = [Color("e2483d"), Color("3f8fd2"), Color("f0b62e"), Color("58a65c"), Color("a45bb8"), Color("f07fa8")]
+## Petits chalets : position (x, z) et orientation de la façade en degrés.
+const COTTAGES: Array[Vector3] = [Vector3(-33, -346, 90), Vector3(34, -340, -90), Vector3(-32, -386, 75), Vector3(-4, -419, 0)]
+
+var night := false
+var runs := 0
+var closed := false
+var _on_slope := true
+var _elapsed := 0.0
+var _skiers: Array[Dictionary] = []
+var _crowd: Array[Dictionary] = []
+var _chairs: Array[Node3D] = []
+var _watcher: Figure
+var _ski_tracks: SnowTracks
+var _foot_tracks: SnowTracks
+var _props := LowPoly.new()
+var _glow := LowPoly.new()
+
+
+static func height(x: float, z: float) -> float:
+	var t := clampf(-z / 260.0, 0.0, 1.0)
+	var slope := 60.0 * pow(1.0 - t, 1.3)
+	var bumps := sin(x * 0.3) * sin(z * 0.21) * 0.35 * (1.0 - t)
+	var bank := maxf(0.0, absf(x) - 40.0)
+	return slope + bumps + bank * 0.55 + (sin(x * 0.7 + z * 0.4) * 0.9 if bank > 2.0 else 0.0)
+
+
+func ground(p: Vector3) -> Vector3:
+	return Vector3(p.x, LowPoly.surface(height, GRID_FROM, GRID_STEP, p.x, p.z), p.z)
+
+
+func spawn() -> Transform3D:
+	if night:
+		return Transform3D(Basis.IDENTITY, ground(LODGE + Vector3(11, 0, 5)) + Vector3.UP * 0.1).looking_at(CHALET * Vector3(1, 0, 1) + Vector3.UP * 0.1)
+	return Transform3D(Basis.IDENTITY, ground(Vector3(0, 0, -4)) + Vector3.UP * 0.3)
+
+
+func _ready() -> void:
+	skiing = not night
+	LowPoly.terrain(self, height, GRID_FROM, Vector2(90, 40), GRID_STEP, _tint)
+	_ski_tracks = SnowTracks.create(self, "skis", 2600)
+	_foot_tracks = SnowTracks.create(self, "feet", 500)
+	_nature()
+	_slope_props()
+	_lodge()
+	_lift()
+	_chalet_outside()
+	for c in COTTAGES:
+		Scenery.cabin(self, ground(Vector3(c.x, 0, c.y)), Vector3(8, 3.4, 7), Color("8f5f3d").lerp(Color("a8794f"), LowPoly.rand(c.x)), false, deg_to_rad(c.z))
+	_village()
+	if night:
+		sky(Color("060b1f"), Color("1d2c58"), 0.42, Color("16224a"), 0.0042)
+		var moon := sun(Color("8db8ff"), 0.75, Vector3(-28, 160, 0))
+		Scenery.night_sky(self, moon.basis.z)
+		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18, Color("3a4870"))
+		Scenery.clouds(self, Vector3(0, 0, -210), moon.basis.z, 8, false, Color("5f76a8"))
+		_watcher = Figure.santa()
+		_watcher.position = ground(Vector3(-6, 0, -392))
+		add_child(_watcher)
+	else:
+		sky(Color("2f78d8"), Color("bfe0fa"), 0.42, Color("cfe4f6"), 0.0009)
+		var light := sun(Color("ffeccb"), 0.85, Vector3(-38, 38, 0))
+		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18)
+		Scenery.clouds(self, Vector3(0, 40, -210), light.basis.z, 14, true)
+		_people()
+	_props.node(self)
+	_glow.node(self, Vector3.ZERO, "glow" if night else "lit")
+
+
+func _tint(x: float, z: float) -> Color:
+	var groomed := absf(x) < 36.0 and z > SLOPE_END
+	var base := Color("eef5fc") if groomed else Color("e2ecf7")
+	if absf(x) > 41.0:
+		base = Color("cfdeee")
+	return base.darkened(0.05 * LowPoly.rand(x, z))
+
+
+func begin() -> void:
+	Fx.snowfall(player)
+	if night:
+		player.set_mode(Player.Mode.WALK)
+		player.cold = true
+		Sfx.music("horror")
+		Game.objective("Trouver quelqu'un")
+		Game.say("Il fait déjà nuit ? Et… où est passé tout le monde ?")
+	else:
+		player.set_mode(Player.Mode.SKI)
+		Sfx.music("chill")
+		Game.objective("Profite de la descente !")
+		Game.say("Gauche/droite : tourner.  Arrière : freiner.")
+
+
+# --- Décor --------------------------------------------------------------------
+
+func _put(x: float, z: float, yaw := 0.0, size := 1.0) -> LowPoly:
+	return _props.at(ground(Vector3(x, 0, z)), yaw, size)
+
+
+func _label(text: String, at: Vector3, size: float) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = 96
+	label.pixel_size = size
+	label.position = at
+	add_child(label)
+
+
+func _nature() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 24
+	var spots: Array[Transform3D] = []
+	while spots.size() < 460:
+		var x := rng.randf_range(-86, 86)
+		var z := rng.randf_range(-455, 30)
+		if absf(x) < 41.5 and z > -434.0:
+			continue
+		spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.9, 2.0)), ground(Vector3(x, 0, z))))
+	# Quelques bosquets au bord de la piste.
+	for i in 34:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var spot := Vector3(side * rng.randf_range(36.5, 40), 0, rng.randf_range(-250, -12))
+		spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.6, 1.0)), ground(spot)))
+	LowPoly.forest(self, spots)
+	for i in 70:
+		var x := (-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(36, 62)
+		_put(x, rng.randf_range(-430, 20), rng.randf() * TAU).rock(rng.randf_range(0.5, 2.6), Vector3(0, 0.2, 0), Color("6f7788").lerp(Color("8a7d74"), rng.randf()), i, Vector3(1.2, 0.85, 1.0))
+	for i in 130:
+		var x := rng.randf_range(-44, 44)
+		var z := rng.randf_range(-425, 10)
+		if absf(x) > 31.0 or z < -268.0:
+			Scenery.grass(_put(x, z, 0, rng.randf_range(0.8, 1.5)), i)
+
+
+## Jalons, portes de slalom, canons à neige, panneaux et arche de départ.
+func _slope_props() -> void:
+	for i in 24:
+		for side: float in [-1.0, 1.0]:
+			var lp := _put(side * 34.0, -10.0 - i * 10.5)
+			var color := Color("e8752a") if i % 2 == 0 else Color("d23c36")
+			lp.cyl(0.04, 0.05, 1.7, Vector3(0, 0.85, 0), color, 5)
+			lp.box(Vector3(0.5, 0.3, 0.03), Vector3(0.25, 1.5, 0), color)
+	for i in 9:
+		var x := (6.0 if i % 2 == 0 else -6.0) + 16.0
+		var z := -45.0 - i * 21.0
+		var color := Color("d23c36") if i % 2 == 0 else Color("2d7fd1")
+		for side: float in [-1.3, 1.3]:
+			_put(x + side, z).cyl(0.035, 0.035, 1.8, Vector3(0, 0.9, 0), color, 5)
+		_put(x, z).box(Vector3(2.6, 0.5, 0.03), Vector3(0, 1.35, 0), color)
+	for i in 5:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		Scenery.cannon(_put(side * 35.0, -40.0 - i * 45.0, -side * PI / 2))
+	Scenery.signpost(_put(-7, -9))
+	Scenery.signpost(_put(9, -272, 0.4))
+	var arch := _put(0, -14)
+	for side: float in [-7.0, 7.0]:
+		arch.cyl(0.14, 0.2, 5.0, Vector3(side, 2.5, 0), Color("2d3a5a"), 7)
+	arch.box(Vector3(14.4, 1.1, 0.12), Vector3(0, 4.6, 0), Color("ff7a1a"))
+	arch.box(Vector3(14.4, 0.16, 0.14), Vector3(0, 4.0, 0), Scenery.SNOW)
+	_label("DÉPART", ground(Vector3(0, 0, -14)) + Vector3(0, 4.62, 0.08), 0.011)
+
+
+func _village() -> void:
+	for i in 8:
+		var at := ground(Vector3(-9.0 if i % 2 == 0 else 12.0, 0, -276.0 - i * 15.0))
+		var on := night and i % 3 != 1
+		Scenery.lamp_post(_props.at(at), _glow.at(at), on)
+		if on:
+			bulb(at + Vector3(0.6, 2.6, 0), Color("ffc27a"), 1.3, 9)
+	for p: Vector3 in [Vector3(-12, -287, 0.3), Vector3(-7, -322, 1.7), Vector3(15, -318, -1.2), Vector3(-22, -330, 0.0)]:
+		Scenery.bench(_put(p.x, p.y, p.z))
+	var cloths := [Color("d23c36"), Color("2d7fd1"), Color("f0b62e"), Color("2f9e5a")]
+	for i in 6:
+		Scenery.table(_put(-30.0 + (i % 3) * 5.0, -322.0 - (i / 3) * 5.5, 0.2 * i), cloths[i % 4])
+	for i in 3:
+		var at := Vector3(30, 0, -306.0 - i * 6.0)
+		Scenery.stall(_put(at.x, at.z, -PI / 2), cloths[i])
+		LowPoly.solid_box(self, Vector3(2.2, 3, 3.2), ground(at) + Vector3.UP * 1.5)
+	for p: Vector3 in [Vector3(-11, -298.5, 0), Vector3(14, -286, 0.5), Vector3(-26, -297, 0)]:
+		Scenery.ski_rack(_put(p.x, p.y, p.z))
+	for p: Vector3 in [Vector3(-14, -340, 0.6), Vector3(20, -330, 2.5), Vector3(-21, -372, 1.2)]:
+		Scenery.snowman(_put(p.x, p.y, p.z))
+	for p: Vector3 in [Vector3(-27, -352, 0.0), Vector3(32, -352, 0.7), Vector3(16, -408, 0.2)]:
+		Scenery.log_pile(_put(p.x, p.y, p.z))
+	for p: Vector3 in [Vector3(-26, -362, 0), Vector3(30, -365, 0.2), Vector3(10, -414, 0)]:
+		Scenery.fence(_put(p.x, p.y, p.z), 9.0)
+	var fire := ground(Vector3(-18, 0, -356))
+	# La nuit, le feu est éteint : les flammes ne sont pas ajoutées au décor.
+	Scenery.campfire(_props.at(fire), LowPoly.new() if night else _glow.at(fire))
+	Scenery.tent(_put(-24, -360, 0.8), Color("d8662c"))
+	if not night:
+		bulb(fire + Vector3.UP, Color("ff9a3c"), 2.0, 8)
+		Fx.embers(self, fire + Vector3.UP * 0.6)
+	for i in 26:
+		_put(-36.0 + 72.0 * LowPoly.rand(i, 31), -276.0 - 145.0 * LowPoly.rand(i, 32), i).rock(0.35 + 0.8 * LowPoly.rand(i, 33), Vector3.ZERO, Scenery.SNOW, i, Vector3(1.6, 0.5, 1.2))
+
+
+func _lodge() -> void:
+	var at := ground(LODGE)
+	Scenery.cabin(self, at, Vector3(14, 4.2, 9), Color("a87447"), false)
+	_props.at(at).box(Vector3(4.6, 0.9, 0.12), Vector3(0, 3.3, 4.75), Color("2d3a5a"))
+	_label("VESTIAIRES", at + Vector3(0, 3.3, 4.83), 0.0072)
+	Interactable.create(self, at + Vector3(0, 1.3, 4.8), "Entrer au vestiaire", _enter_lodge, 4.0, Vector3(2.0, 2.6, 0.5))
+
+
+func _enter_lodge() -> void:
+	if night:
+		Game.say("Fermé à clé. De l'intérieur.")
+	elif closed:
+		Net.ready_for("locker")
+	else:
+		Game.say("Encore une descente avant la fermeture !")
+
+
+func _lift() -> void:
+	var at := ground(LIFT)
+	var lp := _props.at(at)
+	lp.box(Vector3(5, 3, 4), Vector3(0, 1.5, 0), Color("3d7fa8"))
+	lp.box(Vector3(5.1, 0.35, 4.1), Vector3(0, 0.9, 0), Color("f0f5fa"))
+	lp.roof(4.8, 1.2, 5.8, Vector3(0, 3.6, 0), Color("2d5a78"))
+	lp.roof(5.2, 1.2, 5.5, Vector3(0, 3.85, 0), Scenery.SNOW)
+	lp.box(Vector3(0.12, 2.2, 1.3), Vector3(-2.5, 1.15, 0), Color("22303f"))
+	lp.box(Vector3(0.1, 0.9, 1.0), Vector3(-2.55, 1.7, 0), Color("9fd0e8"))
+	LowPoly.solid_box(self, Vector3(5, 4, 4), at + Vector3(0, 2, 0))
+	var towers := LowPoly.new()
+	var last := Vector3.ZERO
+	for i in 9:
+		var p := ground(Vector3(LIFT.x + 12, 0, -285.0 + i * 36.0))
+		towers.cyl(0.18, 0.32, 8.0, p + Vector3.UP * 4, Color("8b949e"), 7)
+		towers.box(Vector3(3.6, 0.22, 0.34), p + Vector3.UP * 8, Color("6b7480"))
+		for side: float in [-1.4, 1.4]:
+			towers.cyl(0.22, 0.22, 0.12, p + Vector3(side, 8.2, 0), Color("e8b52e"), 8, Vector3(0, 0, PI / 2))
+			if i > 0:
+				towers.rod(last + Vector3(side, 8.35, 0), p + Vector3(side, 8.35, 0), 0.05, Color("30363c"))
+		last = p
+	towers.node(self)
+	for i in 12:
+		var chair := LowPoly.new()
+		chair.box(Vector3(0.05, 1.7, 0.05), Vector3(0, 0.85, -0.2), Color("30363c"))
+		for k in 3:
+			chair.box(Vector3(1.6, 0.05, 0.15), Vector3(0, 0, -0.18 + k * 0.17), Color("b9763f"))
+			chair.box(Vector3(1.6, 0.14, 0.05), Vector3(0, 0.2 + k * 0.2, -0.28), Color("d8463a"))
+		_chairs.append(chair.node(self))
+	_move_chairs()
+	if not night:
+		Interactable.create(self, at + Vector3(-2.6, 1.3, 0), "Prendre le télésiège", _ride, 4.5, Vector3(0.5, 2.6, 2.4))
+
+
+func _ride() -> void:
+	if closed:
+		Game.say("Le télésiège est arrêté. Direction les vestiaires.")
+		return
+	player.place(Transform3D(Basis.IDENTITY, ground(Vector3(0, 0, -4)) + Vector3.UP * 0.3))
+	player.set_mode(Player.Mode.SKI)
+	_on_slope = true
+	Game.objective("Dernière descente !")
+
+
+func _is_free(p: Vector3) -> bool:
+	for spot: Vector3 in [Vector3(LODGE.x, LODGE.z, 11), Vector3(LIFT.x, LIFT.z, 6), Vector3(CHALET.x, CHALET.z, 11), Vector3(30, -312, 9)]:
+		if Vector2(p.x - spot.x, p.z - spot.y).length() < spot.z:
+			return false
+	for c in COTTAGES:
+		if Vector2(p.x - c.x, p.z - c.y).length() < 8.5:
+			return false
+	return true
+
+
+func _people() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 18 if Game.low_quality else 28:
+		var f := Figure.skier(COATS[i % 6], Color("2d3a4f"), COATS[(i + 2) % 6])
+		f.ground = ground
+		f.pose(0.0, -0.5)
+		add_child(f)
+		var spray := Fx.spray(f, 14)
+		spray.position.z = 0.7
+		_skiers.append({"node": f, "spray": spray, "lane": rng.randf_range(-28, 28), "z": rng.randf_range(-255, -12), "speed": rng.randf_range(6, 11), "sway": rng.randf() * TAU})
+	for i in 24 if Game.low_quality else 38:
+		var f := Figure.skier(COATS[(i + 1) % 6], Color("39424e"), COATS[(i + 4) % 6], false)
+		f.ground = ground
+		var home := Vector3(rng.randf_range(-32, 32), 0, rng.randf_range(-390, -274))
+		while not _is_free(home):
+			home = Vector3(rng.randf_range(-32, 32), 0, rng.randf_range(-390, -274))
+		f.position = ground(home)
+		add_child(f)
+		_crowd.append({"node": f, "home": home, "goal": home, "speed": rng.randf_range(0.8, 1.5)})
+	var hero := Figure.climber(Color("e8452e"))
+	hero.position = ground(Vector3(-8, 0, -284))
+	hero.rotation.y = PI
+	hero.pose(0, -0.4)
+	add_child(hero)
+	Interactable.create(self, hero.position + Vector3.UP, "Parler au vidéaste",
+		func() -> void: Game.say("« Ce soir je filme le vieux chalet, là-bas. Il paraît qu'on y entend des grelots… »"), 3.5, Vector3(0.9, 2.0, 0.9))
+
+
+func _chalet_outside() -> void:
+	var at := ground(CHALET)
+	Scenery.cabin(self, at, Vector3(12, 4.5, 10), Color("5e3f2c"), night)
+	if not night:
+		return
+	bulb(at + Vector3(0, 2.4, 7), Color("ffb347"), 3.0, 18)
+	for i in 8:
+		var p := ground(LODGE.lerp(CHALET, 0.2 + i * 0.1) + Vector3(-1.5, 0, 6))
+		_props.at(p).cyl(0.05, 0.08, 1.4, Vector3(0, 0.7, 0), Color("2a1d16"), 5)
+		_props.box(Vector3(0.3, 0.04, 0.3), Vector3(0, 1.4, 0), Color("2a1d16"))
+		_props.cyl(0.02, 0.22, 0.16, Vector3(0, 1.78, 0), Color("2a1d16"), 6)
+		_glow.at(p).ball(0.12, Vector3(0, 1.56, 0), Color("ffb347"))
+		if i % 2 == 0:
+			bulb(p + Vector3.UP * 1.6, Color("ffa347"), 1.0, 6)
+	Interactable.create(self, at + Vector3(0, 1.3, 5.3), "Entrer dans le chalet", func() -> void: Net.ready_for("chalet"), 4.0, Vector3(2.0, 2.6, 0.5))
+
+
+# --- Déroulement ----------------------------------------------------------------
+
+func on_request(_sender: int, what: String, _args: Array) -> void:
+	if what == "close" and not closed:
+		Net.event("close")
+
+
+func on_event(_sender: int, what: String, _args: Array) -> void:
+	if what == "close" and not closed:
+		closed = true
+		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
+		Game.say("« Mesdames et messieurs, les pistes ferment. Merci de rejoindre les vestiaires. »")
+		Sfx.play("bell")
+
+
+func on_told(_sender: int, what: String, args: Array) -> void:
+	if what == "knock" and args.size() == 3:
+		var list := _skiers if args[0] else _crowd
+		var index: int = args[1]
+		if index >= 0 and index < list.size():
+			_knock(list[index].node, args[2])
+
+
+func _knock(figure: Figure, impulse: Vector3) -> void:
+	figure.knock(impulse)
+	Fx.burst(self, figure.position)
+	Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
+
+
+## Percuter quelqu'un à ski le projette ; il se relèvera tout seul.
+func _bump() -> void:
+	if player.mode != Player.Mode.SKI or player.ski_speed < KNOCK_SPEED:
+		return
+	var p := player.global_position
+	for skiers: bool in [true, false]:
+		var list := _skiers if skiers else _crowd
+		for i in list.size():
+			var figure: Figure = list[i].node
+			var away := figure.position - p
+			if figure.down or absf(away.y) > 1.6 or Vector2(away.x, away.z).length() > 1.0:
+				continue
+			var impulse := player.velocity * 0.8 + Vector3(away.x, 0, away.z).normalized() * 1.5 + Vector3.UP * (1.6 + player.ski_speed * 0.16)
+			_knock(figure, impulse)
+			Net.tell("knock", [skiers, i, impulse])
+			player.ski_speed *= 0.72
+			player.shake(0.8)
+
+
+func _physics_process(dt: float) -> void:
+	if player == null or not player.is_inside_tree():
+		return
+	var p := player.global_position
+	player.global_position.x = clampf(p.x, -46, 46)
+	player.global_position.z = clampf(p.z, -428, 15)
+	if p.y < height(p.x, p.z) - 3.0:
+		player.global_position.y = height(p.x, p.z) + 0.5
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Player and not (node as Player).is_on_floor():
+			continue
+		var tracks := _ski_tracks if node.mode == Player.Mode.SKI else _foot_tracks
+		tracks.follow(node.get_instance_id(), ground(node.global_position))
+	if night:
+		_update_night(p)
+	else:
+		_update_day(dt, p)
+
+
+func _update_night(p: Vector3) -> void:
+	if _watcher == null:
+		return
+	_watcher.look_at(Vector3(p.x, _watcher.position.y, p.z))
+	if _watcher.position.distance_to(p) < 48.0:
+		Fx.burst(self, _watcher.position)
+		_watcher.queue_free()
+		_watcher = null
+		Sfx.play("bell", -6)
+		Game.objective("Aller vers la lumière du chalet")
+		Game.say("Il y avait quelqu'un, là… Vite, le chalet est éclairé.")
+
+
+func _move_chairs() -> void:
+	for i in _chairs.size():
+		var z := -285.0 + fmod(_elapsed * 3.0 + i * 24.0, 288.0)
+		_chairs[i].position = Vector3(LIFT.x + 10.6, height(LIFT.x + 12, z) + 6.55, z)
+
+
+func _update_day(dt: float, p: Vector3) -> void:
+	_elapsed += dt
+	if _on_slope and p.z < SLOPE_END:
+		_on_slope = false
+		runs += 1
+		if runs >= RUNS_BEFORE_CLOSING:
+			Net.request("close")
+		elif not closed:
+			Game.objective("Reprendre le télésiège (cabane bleue)")
+			Game.say("Belle descente ! On remonte ?")
+	if not closed and not _on_slope and _elapsed > 150.0:
+		Net.request("close")
+	_bump()
+	for i in _skiers.size():
+		_move_skier(i, dt, p)
+	for c in _crowd:
+		_move_walker(c, dt)
+	_move_chairs()
+
+
+func _move_skier(i: int, dt: float, p: Vector3) -> void:
+	var s := _skiers[i]
+	var node: Figure = s.node
+	var spray: CPUParticles3D = s.spray
+	if node.down:
+		spray.emitting = false
+		# Il reprendra sa descente là où il s'est relevé.
+		s.z = node.position.z
+		s.lane = node.position.x - sin(s.sway) * 4.0
+		return
+	s.z -= s.speed * dt
+	if s.z < -268.0:
+		s.z = -12.0
+		s.lane = clampf(s.lane, -28.0, 28.0)
+	s.sway += dt * 1.3
+	node.position = ground(Vector3(s.lane + sin(s.sway) * 4.0, 0, s.z))
+	node.rotation.y = lerp_angle(node.rotation.y, -cos(s.sway) * 0.6, minf(1.0, 6.0 * dt))
+	node.rotation.z = -cos(s.sway) * 0.14
+	spray.emitting = node.position.distance_to(p) < 60.0
+	_ski_tracks.follow(i, node.position)
+
+
+func _move_walker(c: Dictionary, dt: float) -> void:
+	var node: Figure = c.node
+	if node.down:
+		return
+	var to: Vector3 = c.goal - node.position
+	to.y = 0
+	if to.length() < 0.4:
+		node.walk(dt, 0.0)
+		if randf() < 0.3 * dt:
+			var goal: Vector3 = c.home + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
+			if _is_free(goal):
+				c.goal = goal
+	else:
+		node.position = ground(node.position + to.normalized() * c.speed * dt)
+		node.rotation.y = lerp_angle(node.rotation.y, atan2(-to.x, -to.z), minf(1.0, 6.0 * dt))
+		node.walk(dt, c.speed)

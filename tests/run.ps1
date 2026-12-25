@@ -1,0 +1,31 @@
+# Lance toutes les suites en parallèle (Windows). Code de sortie 1 en cas d'échec.
+#   powershell -File tests/run.ps1 -Godot chemin\vers\Godot_console.exe
+#   -Only crash,catch   n'en lance que certaines
+param([string]$Godot = "godot", [string]$Only = "", [int]$Seconds = 85)
+$root = Split-Path $PSScriptRoot -Parent
+$out = Join-Path ([IO.Path]::GetTempPath()) "hors-piste-tests"
+New-Item -ItemType Directory -Force $out | Out-Null
+$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "host", "join"
+if ($Only) { $names = $Only -split "," }
+$runs = foreach ($name in $names) {
+    $arguments = "--headless --fixed-fps 60 --path `"$root`" res://tests/tests.tscn -- --suite=$name"
+    if ($name -in "host", "join") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name" }
+    $process = Start-Process $Godot -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$out\$name.log" -RedirectStandardError "$out\$name.err"
+    $null = $process.Handle
+    @{ Name = $name; Process = $process }
+}
+$limit = (Get-Date).AddSeconds($Seconds)
+$failed = $false
+foreach ($run in $runs) {
+    $left = [int][Math]::Max(1, ($limit - (Get-Date)).TotalMilliseconds)
+    $late = -not $run.Process.WaitForExit($left)
+    if ($late) { Stop-Process -Id $run.Process.Id -Force }
+    $log = Get-Content "$out\$($run.Name).log" -Encoding utf8
+    $errors = @(Get-Content "$out\$($run.Name).err" -Encoding utf8 | Where-Object { $_ -match "ERROR" })
+    $bad = $late -or $run.Process.ExitCode -ne 0 -or $errors.Count -gt 0
+    if ($bad) { $failed = $true }
+    "{0,-8} {1}  ({2} ok)" -f $run.Name, $(if ($late) { "DELAI" } elseif ($bad) { "ECHEC" } else { "OK" }), @($log -match "^  ok").Count
+    $log | Where-Object { $_ -match "^  ECHEC" }
+    if ($bad) { Get-Content "$out\$($run.Name).err" -Encoding utf8 | Select-Object -First 12 }
+}
+exit [int]$failed

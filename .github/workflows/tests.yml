@@ -1,0 +1,150 @@
+name: ci
+# Chaque push sur main et chaque pull request : tests, puis construction de
+# l'APK et de la version Windows, puis démarrage réel de la version Windows.
+# Un tag vX.Y.Z publie en plus une release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_URL: https://github.com/godotengine/godot/releases/download/4.8-stable
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Installer Godot
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/godot.zip" "$GODOT_URL/Godot_v4.8-stable_linux.x86_64.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot"
+      - name: Importer
+        run: '"$RUNNER_TEMP/godot" --headless --path . --import'
+      - name: Tester (dont une partie à deux en réseau)
+        run: bash tests/run.sh "$RUNNER_TEMP/godot"
+
+  build:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Vérifier que le tag correspond à la version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          grep -qx "config/version=\"${GITHUB_REF_NAME#v}\"" project.godot
+          grep -qx "version/name=\"${GITHUB_REF_NAME#v}\"" export_presets.cfg
+      - name: Modèles d'export en cache
+        id: templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/4.8.stable
+          key: godot-templates-4.8-stable-1
+      - name: Installer les modèles d'export
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "$GODOT_URL/Godot_v4.8-stable_export_templates.tpz"
+          dir="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$dir"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" templates/version.txt templates/android_debug.apk templates/windows_release_x86_64.exe -d "$dir"
+      - name: Installer Godot et le SDK Android
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/godot.zip" "$GODOT_URL/Godot_v4.8-stable_linux.x86_64.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.1.0" "cmake;3.22.1" "ndk;29.0.14206865" > /dev/null
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > ~/.config/godot/editor_settings-4.8.tres
+      - name: Clé de signature
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          # Toujours la même clé, sinon Android refuse la mise à jour du jeu.
+          # Une pull request venant d'un fork n'a pas accès au secret : clé jetable.
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::Le secret ANDROID_KEYSTORE_BASE64 manque : release impossible."
+            exit 1
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Construire
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build/windows
+          "$RUNNER_TEMP/godot" --headless --path . --import
+          "$RUNNER_TEMP/godot" --headless --path . --export-debug "Android" build/hors-piste-android-arm64.apk
+          "$RUNNER_TEMP/godot" --headless --path . --export-debug "Android universel" build/hors-piste-android-universel.apk
+          "$RUNNER_TEMP/godot" --headless --path . --export-release "Windows" build/windows/HorsPiste.exe
+          test -s build/windows/HorsPiste.exe
+          (cd build/windows && zip -q ../hors-piste-windows.zip HorsPiste.exe)
+      - name: Vérifier les APK
+        run: |
+          for apk in build/*.apk; do
+            "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose "$apk" | head -n 5
+            "$ANDROID_HOME/build-tools/36.1.0/zipalign" -c 4 "$apk"
+            "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | grep "package: name='com.horspiste.jeu'"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hors-piste
+          path: |
+            build/*.apk
+            build/*.zip
+          retention-days: 7
+
+  # L'application exportée doit démarrer et charger toutes ses phases.
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hors-piste
+      - name: Lancer la version Windows
+        shell: pwsh
+        run: |
+          Expand-Archive hors-piste-windows.zip jeu
+          $p = Start-Process jeu/HorsPiste.exe -ArgumentList "--headless","--log-file","$PWD/jeu.log","--","--smoke" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content jeu.log; throw "Le jeu ne s'est pas terminé." }
+          Get-Content jeu.log
+          if ($p.ExitCode -ne 0) { throw "Code de sortie $($p.ExitCode)" }
+          if (Select-String -Path jeu.log -Pattern "ERROR") { throw "Erreurs pendant le chargement." }
+          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 5) { throw "Toutes les phases n'ont pas été chargées." }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hors-piste
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Hors-Piste ${GITHUB_REF_NAME#v}" --generate-notes *.apk *.zip

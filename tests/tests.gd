@@ -1,0 +1,601 @@
+extends Node
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch
+## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
+## Multijoueur : lancer --net=host et --net=join dans deux processus.
+## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
+
+const MainScene := preload("res://scenes/main.tscn")
+
+var failures := 0
+var main: Node
+
+
+func _ready() -> void:
+	Game.fast = true
+	var suite := "all"
+	var shots := ""
+	var net := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--suite="):
+			suite = arg.trim_prefix("--suite=")
+		if arg.begins_with("--shots="):
+			shots = arg.trim_prefix("--shots=")
+		if arg == "--low":
+			Game.low_quality = true ## Réglages du téléphone.
+		if arg.begins_with("--net="):
+			net = arg.trim_prefix("--net=")
+	main = MainScene.instantiate()
+	add_child(main)
+	await _frames(3)
+	if not shots.is_empty():
+		await _screenshots(shots)
+	elif not net.is_empty():
+		await _test_net(net == "host")
+		print("ECHECS : %d" % failures)
+	else:
+		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch"]:
+			if suite == "all" or suite == name:
+				print("== ", name)
+				await call("_test_" + name)
+		print("ECHECS : %d" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func check(ok: bool, what: String) -> void:
+	print("  ok     " if ok else "  ECHEC  ", what)
+	if not ok:
+		failures += 1
+
+
+func _frames(count: int) -> void:
+	for i in count:
+		await get_tree().physics_frame
+
+
+func _until(condition: Callable, max_frames: int) -> bool:
+	for i in max_frames:
+		if condition.call():
+			return true
+		await get_tree().physics_frame
+	return condition.call()
+
+
+func _open(phase: String) -> void:
+	main.busy = false
+	main.go(phase)
+	await _frames(3)
+
+
+func _release() -> void:
+	for action: String in ["left", "right", "forward", "back", "run", "crouch"]:
+		Input.action_release(action)
+
+
+func _test_maze() -> void:
+	var maze := Maze.new()
+	for row in Maze.PLAN:
+		check(row.length() == Maze.PLAN[0].length(), "ligne de largeur correcte")
+	var start := Maze.world(Maze.find("P")[0])
+	var reachable := 0
+	for cell in maze.floors:
+		if not maze.path(start, Maze.world(cell)).is_empty():
+			reachable += 1
+	check(reachable == maze.floors.size(), "toutes les cases sont accessibles (%d/%d)" % [reachable, maze.floors.size()])
+	check(Maze.find("i").size() >= 3, "assez d'emplacements d'objets")
+	for cell in Maze.find("h"):
+		check(maze.beside(cell) != cell, "armoire %s accessible" % cell)
+
+
+func _test_story() -> void:
+	await _open("ski")
+	var player: Player = main.player
+	check(player.mode == Player.Mode.SKI, "on commence à ski")
+	check(main.level._crowd.size() > 20, "la station est bondée le jour")
+	# Première descente réellement skiée, tout droit.
+	Input.action_press("forward")
+	var arrived := await _until(func() -> bool: return main.level.runs == 1, 60 * 60)
+	_release()
+	check(arrived, "la piste se descend jusqu'en bas (z=%.0f)" % player.global_position.z)
+	main.level._enter_lodge()
+	await _frames(2)
+	check(main.phase == "ski", "vestiaire refusé avant la fermeture")
+	main.level._ride()
+	await _frames(2)
+	check(player.global_position.z > -10, "le télésiège remonte")
+	player.global_position = main.level.ground(Vector3(0, 0, -265)) + Vector3.UP
+	await _frames(3)
+	check(main.level.closed, "la station ferme après deux descentes")
+	main.level._enter_lodge()
+	await _frames(3)
+	check(main.phase == "locker", "entrée au vestiaire")
+	main.level._leave()
+	await _frames(2)
+	check(main.phase == "locker", "sortie refusée avec l'équipement")
+	for node in get_tree().get_nodes_in_group("interactable"):
+		if node != main.level._exit:
+			node.use()
+	main.level._leave()
+	await _frames(3)
+	check(main.phase == "night" and main.level.night, "il fait nuit à la sortie")
+	check(main.level._crowd.is_empty() and main.level._skiers.is_empty(), "la station est déserte")
+	player = main.player
+	check(player.mode == Player.Mode.WALK, "on est à pied")
+	check(Sfx._music.stream == Sfx.streams["horror"], "la musique est passée à l'horreur")
+	var goal: Vector3 = main.level.ground(main.level.CHALET) + Vector3(0, 0, 6.5)
+	Input.action_press("forward")
+	Input.action_press("run")
+	var near := await _until(func() -> bool:
+		player.look_at(Vector3(goal.x, player.global_position.y, goal.z))
+		return player.target != null and player.target.prompt == "Entrer dans le chalet", 60 * 60)
+	_release()
+	check(near, "le chalet est accessible à pied (reste %.1f m)" % player.global_position.distance_to(goal))
+	player.interact()
+	await _frames(3)
+	check(main.phase == "chalet", "entrée dans le chalet")
+
+
+## Marche réellement le long du chemin calculé, collisions comprises.
+func _walk_to(goal: Vector3) -> bool:
+	var player: Player = main.player
+	var path: PackedVector3Array = main.level.maze.path(player.global_position, goal)
+	Input.action_press("forward")
+	for point in path:
+		var ok := await _until(func() -> bool:
+			var flat := Vector3(point.x, player.global_position.y, point.z)
+			if player.global_position.distance_to(flat) < 0.3:
+				return true
+			player.look_at(flat)
+			return false, 400)
+		if not ok:
+			_release()
+			return false
+	_release()
+	return true
+
+
+func _test_chalet() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var player: Player = main.player
+	var santa: Santa = level.santa
+	santa.active = false
+	check(Game.chances == 3, "trois chances au départ")
+	level._try_exit()
+	await _frames(2)
+	check(main.phase == "chalet", "la sortie est verrouillée sans objet")
+	for it: Interactable in level.pickups:
+		var reached := await _walk_to(Vector3(it.global_position.x, 0, it.global_position.z))
+		check(reached, "accès à pied : " + it.prompt)
+		it.use()
+	check(Game.items.size() == 3, "les trois objets sont ramassés")
+	# Ouïe : un bruit proche attire, un bruit lointain non.
+	santa.reset_to(Maze.world(Vector2i(8, 7)))
+	santa.active = true
+	santa.hear(santa.global_position + Vector3(20, 0, 0), 5.0)
+	check(santa.state == Santa.State.PATROL, "bruit lointain ignoré")
+	santa.hear(Maze.world(Vector2i(5, 5)), 30.0)
+	check(santa.state == Santa.State.INVESTIGATE, "bruit proche : il enquête")
+	check(Player.step_noise(true, false, 0) < Player.step_noise(false, false, 0), "accroupi, on est plus discret")
+	# Vue : couloir dégagé, puis caché dans une armoire.
+	santa.active = false
+	santa.reset_to(Maze.world(Vector2i(14, 13)))
+	santa.rotation.y = PI / 2
+	player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(11, 13)) + Vector3.UP * 0.05))
+	await _frames(3)
+	check(santa.sees(player), "il voit le joueur dans le couloir")
+	santa.rotation.y = -PI / 2
+	check(not santa.sees(player), "il ne voit pas dans son dos")
+	santa.rotation.y = PI / 2
+	player.set_mode(Player.Mode.HIDDEN)
+	check(not santa.sees(player), "un joueur caché est invisible")
+	player.set_mode(Player.Mode.WALK)
+	santa.active = true
+	var got := await _until(func() -> bool: return Game.chances == 2, 60 * 8)
+	check(got, "il poursuit et attrape")
+	await _frames(3)
+	check(player.global_position.distance_to(level.spawn().origin) < 1.5, "retour à l'entrée après capture")
+	santa.active = false
+	check(await _walk_to(Maze.world(Maze.find("X")[0])), "la porte du garage est accessible")
+	for i in 4:
+		level._try_exit()
+	await _frames(3)
+	check(main.phase == "descent", "l'évasion mène à la descente")
+	await _open("chalet")
+	for i in 3:
+		main.level._on_caught(main.player)
+		await _frames(3)
+	check(main.phase == "menu", "trois captures : partie perdue")
+
+
+## Pilote automatique : évite l'obstacle le plus proche devant.
+func _steer(level: Node, obstacles: Array[Vector3], margin: float, look: float, home: float) -> void:
+	var want := home
+	var nearest := look
+	for o in obstacles:
+		var ahead: float = level.pos.z - o.z
+		if ahead > -2.0 and ahead < nearest and absf(o.x - level.pos.x) < margin:
+			nearest = ahead
+			want = o.x + (margin + 1.0) * (1.0 if level.pos.x >= o.x else -1.0)
+			if absf(want) > 22.0 and margin < 5.0:
+				want = o.x - (margin + 1.0) * signf(want)
+	var delta: float = want - level.pos.x
+	Game.joystick.x = clampf(delta, -1.0, 1.0) if absf(delta) > 0.4 else 0.0
+
+
+func _test_descent() -> void:
+	await _open("descent")
+	var level: Node = main.level
+	Game.joystick = Vector2(0, 1)
+	var before: float = level.gap
+	await _frames(90)
+	check(level.gap < before, "freiner laisse le Père Noël se rapprocher")
+	level._start_sled()
+	var flying := await _until(func() -> bool:
+		_steer(level, level.trees, 2.6, 26.0, level.pos.x)
+		Game.joystick.y = -1.0
+		return level.stage == level.Stage.GLIDE, 60 * 60)
+	check(flying, "la motoneige atteint la falaise")
+	Game.joystick = Vector2.ZERO
+	var landed := await _until(func() -> bool:
+		if main.phase == "menu":
+			return true
+		_steer(main.level, main.level.pillars, 14.0, 70.0, main.level.pos.x)
+		return false, 60 * 90)
+	Game.joystick = Vector2.ZERO
+	check(landed, "le deltaplane atteint la vallée et la fin")
+
+
+func _shot(folder: String, name: String) -> void:
+	await get_tree().create_timer(0.5).timeout
+	await RenderingServer.frame_post_draw
+	print(name, " : ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " appels, ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " triangles")
+	get_viewport().get_texture().get_image().save_png(folder.path_join(name + ".png"))
+
+
+func _screenshots(folder: String) -> void:
+	await _shot(folder, "0_menu")
+	for phase: String in ["ski", "locker", "night", "chalet", "descent"]:
+		main.hud.hide_menu()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		await _open(phase)
+		if phase == "night":
+			main.player._breath.restart()
+			await _shot(folder, "2_buee")
+		if phase == "chalet":
+			main.level.santa.active = false
+			main.level.santa.global_position = main.player.global_position + Vector3(3.4, 0, 0)
+			main.level.santa.rotation.y = PI / 2
+			main.player.rotation.y = -PI / 2
+		if phase == "descent":
+			Game.joystick = Vector2(0, -1)
+		await _shot(folder, "1_" + phase)
+		if phase == "ski":
+			main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -262)) + Vector3.UP * 0.3))
+			await _shot(folder, "2_village")
+			main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -150)) + Vector3.UP * 0.2))
+			main.player.ski_speed = 11.0
+			await _frames(110)
+			main.player.place(Transform3D(Basis(Vector3.UP, PI), main.player.global_position))
+			await _shot(folder, "5_traces")
+			main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -262)) + Vector3.UP * 0.3))
+			var victim: Figure = main.level._crowd[0].node
+			victim.position = main.level.ground(Vector3(-1.2, 0, -266))
+			main.level._knock(victim, Vector3(2, 5, -5))
+			var second: Figure = main.level._crowd[1].node
+			second.position = main.level.ground(Vector3(1.4, 0, -267))
+			main.level._knock(second, Vector3(-1, 3, -2))
+			await _shot(folder, "3_ragdoll")
+			main.player.place(Transform3D(Basis(Vector3.UP, 0.9), main.level.ground(Vector3(4, 0, -312)) + Vector3.UP * 0.3))
+			await _shot(folder, "4_terrasse")
+		if phase == "night":
+			main.player._breath.restart()
+			await _shot(folder, "2_buee")
+		if phase == "chalet":
+			main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(1, 5)) + Vector3.UP * 0.05))
+			await _shot(folder, "2_couloir")
+			main.player.place(Transform3D(Basis(Vector3.UP, PI / 2), Maze.world(Vector2i(16, 9)) + Vector3.UP * 0.05))
+			await _shot(folder, "3_couloir")
+		if phase == "descent":
+			main.level._start_glide()
+			await get_tree().create_timer(2.0).timeout
+			await _shot(folder, "2_glide")
+	Game.joystick = Vector2.ZERO
+
+
+func _finger(index: int, at: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = get_viewport().get_final_transform() * at
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	await _frames(3)
+
+
+func _slide(index: int, at: Vector2, by: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = get_viewport().get_final_transform() * (at + by)
+	event.relative = get_viewport().get_final_transform().basis_xform(by)
+	Input.parse_input_event(event)
+	await _frames(3)
+
+
+func _test_touch() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	main.hud.hide_menu()
+	main.hud._touch.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _frames(3)
+	var player: Player = main.player
+	var screen := get_viewport().get_visible_rect().size
+	var left := Vector2(180, screen.y - 180)
+	var right := Vector2(screen.x * 0.6, screen.y * 0.4)
+	player.rotation.y = -PI / 2
+	var from := player.global_position
+	await _finger(0, left, true)
+	await _slide(0, left, Vector2(0, -90))
+	check(Game.joystick.y < -0.9, "le joystick répond au pouce gauche")
+	await _frames(40)
+	check(player.global_position.distance_to(from) > 0.8, "le joueur avance")
+	var yaw := player.rotation.y
+	await _finger(1, right, true)
+	await _slide(1, right, Vector2(80, 0))
+	check(absf(player.rotation.y - yaw) > 0.2, "le pouce droit tourne la caméra en marchant")
+	for child in main.hud._touch.get_children():
+		if child is TouchScreenButton and child.action in ["run", "crouch"]:
+			await _finger(2, child.position + Vector2(55, 55), true)
+			check(Input.is_action_pressed(child.action), "bouton tactile : " + child.action)
+			await _finger(2, child.position + Vector2(55, 55), false)
+			check(not Input.is_action_pressed(child.action), "bouton relâché : " + child.action)
+	await _finger(1, right, false)
+	await _finger(0, left, false)
+	check(Game.joystick == Vector2.ZERO, "relâcher arrête le joueur")
+	var lamp: bool = player.lamp.visible
+	for child in main.hud._touch.get_children():
+		if child is TouchScreenButton and child.action == "lamp":
+			await _finger(0, child.position + Vector2(55, 55), true)
+			await _finger(0, child.position + Vector2(55, 55), false)
+	check(player.lamp.visible != lamp, "le bouton Lampe fonctionne")
+	main._pause()
+	check(get_tree().paused and main.hud._menu.visible, "la pause affiche le menu")
+	main._on_play()
+	check(not get_tree().paused, "Reprendre relance la partie")
+
+
+## Percuter un passant : ragdoll, puis il se relève seul.
+func _test_crash() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var victim: Figure = level._crowd[0].node
+	var spot: Vector3 = level.ground(Vector3(0, 0, -262))
+	victim.position = spot
+	level._crowd[0].home = spot
+	level._crowd[0].goal = spot
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0, 0, -258.5)) + Vector3.UP * 0.1))
+	player.ski_speed = 11.0
+	player.velocity = Vector3(0, 0, -11)
+	var hit := await _until(func() -> bool: return victim.down, 90)
+	check(hit, "percuter quelqu'un à ski le fait tomber")
+	check(player.ski_speed < 11.0, "le choc ralentit le joueur")
+	await _frames(25)
+	var head := victim.head().global_position
+	check(victim._bodies.size() == 6, "le corps est un ragdoll de six membres")
+	check(victim._parts[0].global_position.distance_to(spot + Vector3.UP * 0.9) > 0.8, "il est projeté")
+	await _frames(70)
+	check(victim.head().global_position.distance_to(head) > 0.01, "le ragdoll bouge")
+	check(victim.head().global_position.y - level.ground(victim.head().global_position).y < 1.3, "il est au sol")
+	var up := await _until(func() -> bool: return not victim.down, 60 * 9)
+	check(up, "il se relève tout seul")
+	check(victim._bodies.is_empty(), "les corps physiques sont retirés")
+	check(absf(victim.head().global_position.y - victim.global_position.y - 1.66) < 0.1, "il est de nouveau debout")
+	check(absf(victim.global_position.y - level.ground(victim.global_position).y) < 0.2, "il est posé sur la neige")
+	player.ski_speed = 1.0
+	victim.position = player.global_position + Vector3(0.4, 0, 0)
+	level._bump()
+	check(not victim.down, "à très basse vitesse, personne ne tombe")
+	check(level._ski_tracks._next > 20, "les skis laissent des traces")
+
+
+func _aim_at(player: Player, point: Vector3) -> void:
+	var to := point - player.camera.global_position
+	player.rotation.y = atan2(-to.x, -to.z)
+	player._pitch = atan2(to.y, Vector2(to.x, to.z).length())
+
+
+## Il faut viser l'objet, et les murs bloquent.
+func _test_aim() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	var player: Player = main.player
+	var it: Interactable = main.level.pickups[0]
+	var at := Vector3(it.global_position.x, 0.05, it.global_position.z)
+	var side := Vector3.ZERO
+	for dir: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		if not main.level._is_wall(Maze.cell_of(at + dir * Maze.CELL)):
+			side = dir
+	player.place(Transform3D(Basis.IDENTITY, at + side * 1.4))
+	_aim_at(player, it.global_position)
+	await _frames(3)
+	check(player.target == it, "viser l'objet permet de le prendre")
+	player.rotation.y += 0.9
+	await _frames(3)
+	check(player.target != it, "regarder à côté ne suffit pas")
+	_aim_at(player, it.global_position)
+	var wall := LowPoly.solid_box(main.level, Vector3(1.5, 3, 1.5) * Vector3(0.1 if side.x != 0 else 1.0, 1, 0.1 if side.z != 0 else 1.0), at + side * 0.9 + Vector3.UP)
+	await _frames(3)
+	check(player.target != it, "un mur bloque la visée")
+	wall.queue_free()
+	await _frames(3)
+	player.interact()
+	check(Game.items.size() == 1, "l'interaction ramasse l'objet visé")
+
+
+## Régression : le contact doit toujours attraper, surtout en sprint.
+func _test_catch() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var santa: Santa = level.santa
+	var player: Player = main.player
+	var hall := Maze.world(Vector2i(11, 13))
+	for case: Array in [["de face", PI / 2, 0.0], ["de dos", -PI / 2, 0.0], ["collé au mur", PI / 2, 0.9], ["de dos et collé au mur", -PI / 2, -0.9]]:
+		Game.chances = 3
+		santa.active = false
+		player.set_mode(Player.Mode.WALK)
+		santa.reset_to(hall)
+		santa.rotation.y = case[1]
+		player.place(Transform3D(Basis.IDENTITY, hall + Vector3(-0.8, 0.05, case[2])))
+		await _frames(1)
+		santa.active = true
+		check(await _until(func() -> bool: return Game.chances == 2, 5), "contact %s : attrapé" % case[0])
+		await _frames(3)
+	# Le joueur sprinte droit sur lui et tente de le traverser.
+	Game.chances = 3
+	santa.active = false
+	santa.reset_to(hall)
+	santa.rotation.y = -PI / 2
+	player.stamina = 1.0
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), hall + Vector3(-5.0, 0.05, 0.7)))
+	Input.action_press("forward")
+	Input.action_press("run")
+	await _frames(20)
+	santa.active = true
+	var got := await _until(func() -> bool: return Game.chances == 2, 150)
+	_release()
+	check(got, "le traverser en sprintant ne marche plus")
+	await _frames(3)
+	# Immobile au bord d'une case : il doit venir jusqu'au joueur.
+	Game.chances = 3
+	santa.active = false
+	santa.reset_to(hall + Vector3(6, 0, 0))
+	santa.rotation.y = PI / 2
+	player.place(Transform3D(Basis.IDENTITY, hall + Vector3(1.28, 0.05, 0.95)))
+	await _frames(2)
+	santa.active = true
+	check(await _until(func() -> bool: return Game.chances == 2, 60 * 6), "il attrape un joueur au bord d'une case")
+	await _frames(3)
+	# Se cacher sous ses yeux ne sauve pas ; se cacher hors de vue, si.
+	Game.chances = 3
+	santa.active = false
+	var closet := Maze.find("h")[0]
+	santa.reset_to(Maze.world(level.maze.beside(closet)))
+	player.place(Transform3D(Basis.IDENTITY, Maze.world(closet).lerp(santa.global_position, 0.4)))
+	player.set_mode(Player.Mode.HIDDEN)
+	santa.active = true
+	await _frames(40)
+	check(Game.chances == 3, "caché sans être vu : en sécurité")
+	santa.state = Santa.State.CHASE
+	santa._prey = player
+	santa._unseen = 0.0
+	check(await _until(func() -> bool: return Game.chances == 2, 120), "caché sous ses yeux : il ouvre l'armoire")
+	await _frames(3)
+	# Un mur protège toujours.
+	santa.active = false
+	santa.reset_to(Maze.world(Vector2i(1, 1)))
+	player.set_mode(Player.Mode.WALK)
+	player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(1, 1)) + Vector3(0.5, 0.05, 0)))
+	var wall := LowPoly.solid_box(level, Vector3(0.1, 3, 2), Maze.world(Vector2i(1, 1)) + Vector3(0.25, 1.5, 0))
+	await _frames(2)
+	check(not santa.touches(player), "il n'attrape pas à travers un mur")
+	wall.queue_free()
+
+
+# --- Deux processus ---------------------------------------------------------------
+
+func _other() -> Node3D:
+	for node in get_tree().get_nodes_in_group("avatars"):
+		if not node.is_queued_for_deletion():
+			return node
+	return null
+
+
+func _in_phase(name: String) -> bool:
+	return await _until(func() -> bool: return main.phase == name and main.level != null and not main.busy, 60 * 25)
+
+
+## Les deux côtés déroulent le même scénario et vérifient ce qu'ils voient.
+func _test_net(hosting: bool) -> void:
+	print("== net ", "hôte" if hosting else "invité")
+	const TEST_PORT := 24599
+	if hosting:
+		check(Net.host(TEST_PORT), "la partie est hébergée")
+	else:
+		await get_tree().create_timer(1.0).timeout
+		check(Net.join("127.0.0.1", TEST_PORT), "connexion à l'hôte")
+	check(await _until(func() -> bool: return Net.peers().size() == 2, 60 * 20), "les deux joueurs sont connectés")
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		main._on_play()
+	check(await _in_phase("ski"), "la partie démarre chez les deux")
+	check(await _until(func() -> bool: return _other() != null and _other().visible, 600), "chacun voit l'autre joueur")
+	# Bousculade partagée, déclenchée par l'invité.
+	var victim: Figure = main.level._crowd[3].node
+	if not hosting:
+		main.level._knock(victim, Vector3(0, 4, -4))
+		Net.tell("knock", [false, 3, Vector3(0, 4, -4)])
+	check(await _until(func() -> bool: return victim.down, 600), "la bousculade est vue par les deux")
+	if not hosting:
+		Net.request("close")
+	check(await _until(func() -> bool: return main.level.closed, 600), "la fermeture est partagée")
+	# L'hôte est prêt seul : personne ne part avant l'invité.
+	if hosting:
+		main.level._enter_lodge()
+		await get_tree().create_timer(0.6).timeout
+		check(main.phase == "ski", "on attend l'autre joueur")
+	else:
+		await get_tree().create_timer(1.6).timeout
+		main.level._enter_lodge()
+	check(await _in_phase("locker"), "vestiaire à deux")
+	await get_tree().create_timer(0.4).timeout
+	Net.ready_for("chalet")
+	check(await _in_phase("chalet"), "chalet à deux")
+	var level: Node = main.level
+	check(Game.chances == 4, "une chance de plus à deux")
+	check(level.santa.puppet != hosting, "un seul Père Noël, simulé par l'hôte")
+	if hosting:
+		level.santa.active = false
+		level.santa.reset_to(Maze.world(Vector2i(3, 5)))
+	var there := Maze.world(Vector2i(3, 5))
+	check(await _until(func() -> bool: return level.santa.global_position.distance_to(there) < 0.5, 600), "même position du Père Noël")
+	# L'invité prend tout ; l'hôte le voit et ne peut pas reprendre.
+	if not hosting:
+		for it: Interactable in level.pickups:
+			it.use()
+	check(await _until(func() -> bool: return level.pickups.all(func(it: Interactable) -> bool: return not it.enabled), 600), "les objets disparaissent chez les deux")
+	check(Game.items.size() == (0 if hosting else 3), "un objet n'appartient qu'à un joueur")
+	# Capture de l'invité, décidée par l'hôte.
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		level._on_caught(_other())
+		level.santa.active = false
+	check(await _until(func() -> bool: return Game.chances == 3, 600), "la capture est partagée")
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		level.santa.active = false
+	else:
+		check(main.player.mode == Player.Mode.WALK, "l'invité repart de l'entrée")
+		for i in 3:
+			level._try_exit()
+			await get_tree().create_timer(0.3).timeout
+	check(await _until(func() -> bool: return level.remaining.is_empty(), 900), "les serrures s'ouvrent chez les deux")
+	if not hosting:
+		level._try_exit()
+	check(await _in_phase("descent"), "évasion à deux")
+	check(await _until(func() -> bool: return main.level.others.size() == 1 and main.level.others.values()[0].visible, 600), "chacun voit la motoneige de l'autre")
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		main.level.stage = main.level.Stage.DONE
+		Net.ready_for("win")
+		await get_tree().create_timer(0.6).timeout
+		check(main.phase == "descent", "la fin attend le dernier joueur")
+	else:
+		await get_tree().create_timer(1.6).timeout
+		main.level.stage = main.level.Stage.DONE
+		Net.ready_for("win")
+	check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
+	if hosting:
+		check(await _until(func() -> bool: return Net.peers().size() == 1, 60 * 10), "le départ de l'invité est détecté")
+	else:
+		await get_tree().create_timer(0.5).timeout
+	Net.leave()
