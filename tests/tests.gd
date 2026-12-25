@@ -42,7 +42,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "clouds"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "clouds"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -593,7 +593,21 @@ func _screenshots(folder: String) -> void:
 			only = arg.trim_prefix("--only=")
 	if only.is_empty() or only == "menu":
 		await _menu_shots(folder)
-	if only == "vehicules":
+	if only == "chargement":
+		# Refait assets/chargement.png, l'écran de démarrage.
+		main.hud._root.visible = false
+		var title := Label.new()
+		title.text = "HORS-PISTE"
+		title.add_theme_font_override("font", Fonts.title())
+		title.add_theme_font_size_override("font_size", 120)
+		title.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
+		title.add_theme_constant_override("outline_size", 18)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		title.offset_top = 120
+		main.hud.add_child(title)
+		await _shot(folder, "chargement")
+	elif only == "vehicules":
 		await _vehicle_shots(folder)
 	else:
 		await _phase_shots(folder, only)
@@ -640,7 +654,7 @@ func _menu_shots(folder: String) -> void:
 	await _shot(folder, "0_vestiaire")
 	main.hud.show_home()
 	main.set_process(false)
-	main._camera.transform = Transform3D(Basis.from_euler(Vector3(0.06, 0, 0)), Vector3(0.6, 1.6, 3.4))
+	main._camera.transform = main.MENU_VIEW
 	main.hero.outline(true)
 	for i in 30:
 		main.hero.greet(true, 0.05)
@@ -648,11 +662,17 @@ func _menu_shots(folder: String) -> void:
 	main.set_process(true)
 	main.hud.show_together()
 	await _shot(folder, "0_plusieurs")
+	main.hud.show_create()
+	await _shot(folder, "0_creer")
+	main.hud.people.list = [{"name": "Craftor", "kind": "account", "admin": true, "online": true}, {"name": "Lila", "kind": "guest", "admin": false, "online": true}, {"name": "Milo", "kind": "account", "admin": false, "online": false}]
+	main.hud._show_only([main.hud.people, main.hud._back])
+	main.hud.people._fill("")
+	await _shot(folder, "0_joueurs")
 	main.hud.show_code()
 	await _shot(folder, "0_code")
 
 
-## Les dix véhicules sur la neige, puis au volant de quelques-uns.
+## Les onze véhicules sur la neige, puis au volant de quelques-uns.
 func _vehicle_shots(folder: String) -> void:
 	main.hud.hide_menu()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -661,15 +681,17 @@ func _vehicle_shots(folder: String) -> void:
 	var player: Player = main.player
 	Net.creative[1] = true
 	var garage: Vehicles = level.vehicles
-	for i in 10:
-		var at := level.ground(Vector3(-22 + (i % 5) * 9.5, 0, -300 - (i / 5) * 12)) as Vector3
+	for i in 11:
+		var at := level.ground(Vector3(-22 + (i % 6) * 9.5, 0, -300 - (i / 6) * 12)) as Vector3
 		garage.event("parked", [i + 1, i, at + Vector3.UP * 0.1, 0.8])
 	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(-3, 0, -286)) + Vector3.UP * 5.0))
 	player.flying = true
 	player._pitch = -0.3
 	player.camera.rotation.x = -0.3
+	garage.all[1].health = 70.0
+	garage.all[3].health = 30.0
 	await _shot(folder, "v_garage")
-	for kind: String in ["Moto", "Avion", "Cheval", "Dauphin", "Sous-marin", "Hélicoptère", "Voiture", "Vélo", "Bateau", "Car"]:
+	for kind: String in ["Tank", "Moto", "Avion", "Cheval", "Dauphin", "Sous-marin", "Hélicoptère", "Voiture", "Vélo", "Bateau", "Car"]:
 		player.flying = false
 		player.set_mode(Player.Mode.SKI)
 		garage.event("ridden", [Game.VEHICLES.find(kind) + 1, 1, 0])
@@ -678,6 +700,25 @@ func _vehicle_shots(folder: String) -> void:
 		await _shot(folder, "v_" + kind.to_lower().replace("é", "e").replace("è", "e"))
 		player.get_off()
 	var bar: Hotbar = main.hud.hotbar
+	Net.creative.clear()
+	Game.clear_items()
+	for item: String in ["Fusible"] + Game.ARMOR + ["Tank"]:
+		Game.add_item(item)
+	for i in range(1, 5):
+		Game.equip(i)
+	Game.swap_slots(5, Game.OFFHAND)
+	await _shot(folder, "v_equipe")
+	bar.open()
+	await _shot(folder, "v_sac")
+	bar.close()
+	Game.view = 2
+	player.set_mode(Player.Mode.WALK)
+	player.figure.redden()
+	Sfx.set_meta("x", 0)
+	await _shot(folder, "v_armure")
+	Game.view = 0
+	Game.clear_items()
+	Net.creative[1] = true
 	for item in Game.VEHICLES.slice(0, 5):
 		Game.add_item(item)
 	Game.add_item(Game.PORTALS)
@@ -1210,10 +1251,10 @@ func _test_new_keys() -> void:
 		key.location = location
 		return key.is_action(action)
 	check(hit.call("run", KEY_X) and hit.call("forward", KEY_W) and hit.call("interact", -MOUSE_BUTTON_RIGHT), "W avance, X court, clic droit agit")
-	check(hit.call("crouch", KEY_SHIFT, KEY_LOCATION_RIGHT) and not hit.call("crouch", KEY_SHIFT, KEY_LOCATION_LEFT), "seule la touche Maj de droite accroupit")
+	check(hit.call("crouch", KEY_SHIFT, KEY_LOCATION_LEFT) and hit.call("swap", KEY_H), "Maj gauche accroupit, H change de main")
 	var slots: Array[int] = [-MOUSE_BUTTON_XBUTTON2, KEY_SECTION, KEY_E, KEY_R, KEY_F, KEY_C, KEY_G, KEY_Q, -MOUSE_BUTTON_XBUTTON1]
 	check(range(9).all(func(i: int) -> bool: return hit.call("slot_%d" % (i + 1), slots[i])), "les neuf cases ont leurs touches")
-	check(Controls.name_of("slot_1") == "Souris 5" and Controls.name_of("slot_9") == "Souris 4" and Controls.name_of("slot_2") == "<" and Controls.name_of("crouch") == "Maj droite", "elles sont bien nommées")
+	check(Controls.name_of("slot_1") == "Souris 5" and Controls.name_of("slot_9") == "Souris 4" and Controls.name_of("slot_2") == "<" and Controls.name_of("crouch") == "Maj gauche", "elles sont bien nommées")
 	var french := Controls._defaults(true)
 	check(french.forward == [KEY_Z, KEY_W, KEY_UP] and french.view == [KEY_4] and not french.slot_4.has(KEY_4), "clavier français : W et Z avancent, ' change la vue")
 	for table: Dictionary in [french, Controls._defaults(false)]:
@@ -1230,8 +1271,23 @@ func _test_new_keys() -> void:
 	old.set_value("controls", "forward", [KEY_Z, KEY_UP])
 	old.set_value("controls", "crouch", [KEY_SHIFT, KEY_C])
 	Controls.load_from(old)
-	check(Controls.keys.forward == [KEY_Z, KEY_UP] and Controls.keys.crouch == [KEY_SHIFT | Controls.RIGHT_SIDE] and Controls.keys.slot_6[0] == KEY_C, "les anciens secours libèrent leur touche")
+	check(Controls.keys.forward == [KEY_Z, KEY_UP] and Controls.keys.crouch == [KEY_SHIFT] and Controls.keys.slot_6[0] == KEY_C, "les anciens secours libèrent leur touche")
 	check(Controls.keys.lamp == [KEY_L] and Controls.keys.chat == [KEY_Y], "sauf celles que le joueur avait choisies")
+	# Depuis la 0.8 : Maj droite devient Maj gauche, sauf si elle sert déjà.
+	var last := ConfigFile.new()
+	last.set_value("controls", "version", 3)
+	last.set_value("controls", "crouch", [KEY_SHIFT | Controls.RIGHT_SIDE])
+	Controls.load_from(last)
+	check(Controls.keys.crouch == [KEY_SHIFT], "s'accroupir passe à Maj gauche après la mise à jour")
+	last.set_value("controls", "run", [KEY_SHIFT])
+	Controls.load_from(last)
+	check(Controls.keys.run == [KEY_SHIFT] and Controls.keys.crouch == [KEY_SHIFT | Controls.RIGHT_SIDE], "sans prendre une touche déjà choisie")
+	last.set_value("controls", "run", [KEY_X])
+	last.set_value("controls", "crouch", [KEY_K])
+	Controls.load_from(last)
+	check(Controls.keys.crouch == [KEY_K], "ni changer un choix du joueur")
+	Controls.reset()
+	Controls.assign("crouch", KEY_SHIFT | Controls.RIGHT_SIDE)
 	Controls.assign("run", KEY_SHIFT)
 	var saved := ConfigFile.new()
 	Controls.save_to(saved)
@@ -1700,6 +1756,28 @@ func _test_hotbar() -> void:
 	check(Game.slots[1] == "Clé du garage" and Game.slots[2] == "Fusible", "deux objets échangent leur place")
 	await _press(KEY_ESCAPE)
 	check(not bar.opened and main.phase == "chalet" and not main.hud.menu_open(), "Échap ferme l'inventaire, sans mettre en pause")
+	# Navigateur : le même Échap relâche aussi la souris, un peu après.
+	bar.open()
+	main.hud._closed_at = -9999
+	await _press(KEY_ESCAPE)
+	Game.on_web = true
+	main._held_mouse = true
+	main._watch_mouse()
+	check(not bar.opened and not main.hud.menu_open(), "dans un navigateur non plus")
+	main.hud._closed_at = -9999
+	main._held_mouse = true
+	main._watch_mouse()
+	Game.on_web = false
+	check(main.hud.menu_open(), "hors inventaire, la souris relâchée met en pause")
+	main.hud.go_back()
+	Controls.assign("pause", KEY_P)
+	bar.open()
+	await _press(KEY_P)
+	check(not bar.opened and not main.hud.menu_open(), "la touche de pause choisie ferme aussi l'inventaire")
+	Controls.reset()
+	bar.open()
+	main._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	check(not bar.opened and not main.hud.menu_open(), "le bouton Retour d'Android aussi")
 	check(Game.items.size() == 5 and Game.use_item("Pied-de-biche") and Game.items.size() == 4, "un objet rangé dans le sac reste utilisable")
 	var player: Player = main.player
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
@@ -1712,6 +1790,14 @@ func _test_hotbar() -> void:
 	var loot: Loot = main.level.loot
 	var away := Vector2(30, bar.size.y / 2)
 	bar.open()
+	check(Game.slots.slice(Game.GEAR).all(func(item: String) -> bool: return item.is_empty()), "rien de porté au départ")
+	_click(bar.cell(3).get_center(), true)
+	_click(bar.cell(Game.GEAR).get_center(), false)
+	check(Game.slots[3] == "Clé du grenier" and Game.slots[Game.GEAR].is_empty(), "une clé ne va pas dans l'armure")
+	_click(bar.cell(3).get_center(), true)
+	_click(bar.cell(Game.OFFHAND).get_center(), false)
+	check(Game.slots[Game.OFFHAND] == "Clé du grenier" and bar.cell(Game.OFFHAND).end.x < bar.cell(0).position.x and bar.cell(Game.GEAR).position.x > 0.0, "mais dans la seconde main, à gauche de la barre")
+	Game.swap_slots(Game.OFFHAND, 3)
 	check(bar.outside(away) and not bar.outside(bar.cell(12).get_center()) and not bar.outside(bar.cell(3).get_center()), "le dehors est bien dehors")
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
 	_click(bar.cell(2).get_center(), true)
@@ -1756,17 +1842,23 @@ func _fake_player(at: Vector3) -> Avatar:
 func _test_escape() -> void:
 	main._title()
 	var hud: Hud = main.hud
-	for screen: Callable in [hud.show_account, hud.show_wardrobe, hud.show_friends, func() -> void: hud._controls.pressed.emit(), hud.show_together]:
+	for screen: Callable in [hud.show_account, hud.show_wardrobe, hud.show_friends, func() -> void: hud._controls.pressed.emit(), hud.show_together, func() -> void: hud._people.pressed.emit()]:
 		screen.call()
 		check(not hud.at_home(), "un sous-menu est ouvert")
 		await _press(KEY_ESCAPE)
 		check(hud.at_home(), "Échap revient à l'accueil")
 	await _press(KEY_ESCAPE)
 	check(hud.at_home(), "à l'accueil, Échap ne fait rien")
-	for screen: Callable in [hud.show_code, hud.show_join, func() -> void: hud.show_lobby("salon", true)]:
+	check(hud._together.visible and hud._together.text == "Jouer" and not hud._play.visible and not hud._subtitle.visible, "à l'accueil, un seul bouton Jouer et pas de sous-titre")
+	check(is_equal_approx(main._camera.fov, 30.0), "champ de vision de cinéma au menu")
+	hud.show_together()
+	check(hud._create.visible and hud._with_code.visible and hud._join.visible and not hud._online.visible, "Jouer : créer, rejoindre ou chercher")
+	hud._create.pressed.emit()
+	check(hud._public.visible and hud._online.visible and not hud.wants_public(), "une partie est privée, sauf si on change l'interrupteur")
+	for screen: Callable in [hud.show_code, hud.show_join, hud.show_create, func() -> void: hud.show_lobby("salon", true)]:
 		screen.call()
 		await _press(KEY_ESCAPE)
-		check(hud._online.visible and not hud._roster.visible, "Échap revient à « Jouer à plusieurs »")
+		check(hud._create.visible and not hud._roster.visible, "Échap revient à « Jouer »")
 	hud._controls.pressed.emit()
 	hud._panel._wait_for("lamp")
 	await _press(KEY_ESCAPE)
@@ -1903,12 +1995,23 @@ func _test_life() -> void:
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), here))
 	var other := _fake_player(here + Vector3(1.2, 0, 0))
 	await _frames(3)
-	check(Game.health == 100.0 and hud._health.visible and hud._health.box().end.x > hud._health.size.x - 40 and hud._health.box().position.y < 40, "barre de vie pleine, en haut à droite")
+	check(Game.health == 100.0 and hud._health.visible and hud._health.box().position.x < 40 and hud._health.box().position.y < 40, "barre de vie pleine, en haut à gauche")
+	Net.creative[1] = true
+	await _frames(2)
+	check(not hud._health.visible, "cachée en créatif")
+	Net.creative.clear()
+	await _frames(2)
 	var shade := func(part: float) -> Color: return HealthBar.color_at(part)
 	check(shade.call(1.0).g > shade.call(1.0).r and shade.call(0.66).r > 0.9 and shade.call(0.66).g > 0.75 and shade.call(0.33).g > 0.4 and shade.call(0.33).g < 0.7 and shade.call(0.0).g < 0.3, "verte, puis jaune, orange et rouge")
 	Game.last_rumble = 0.0
 	main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
 	check(Game.last_rumble == 0.6, "un coup fait vibrer")
+	var tinted := func(figure: Figure) -> bool: return (figure._parts[0] as MeshInstance3D).material_overlay != null
+	main._on_shared(99, "hit", [99, Vector3(1, 1, 0)])
+	check(tinted.call(player.figure) and tinted.call(other._figure) and hud._danger._blow.color.a == 0.5, "celui qui est frappé devient rouge")
+	await _frames(45)
+	check(not tinted.call(player.figure) and not tinted.call(other._figure) and hud._danger._blow.color.a == 0.0, "une demi-seconde seulement")
+	Game.health = 90.0
 	for i in 5:
 		main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
 	check(Game.health == 40.0 and player.mode == Player.Mode.WALK, "six coups : 40 %, toujours debout")
@@ -2114,12 +2217,33 @@ func _test_chat() -> void:
 	var refusal := "|Les commandes sont réservées aux admins."
 	var commands := Commands.new(main)
 	for name in commands.list:
-		if Commands.for_host("/" + name):
+		if Commands.for_host("/" + name) or name == "code":
 			continue # Permise à celui qui a créé la partie.
 		lines.clear()
 		await _type("/%s moi" % name)
 		check(lines == [refusal], "/%s refusée sans être admin" % name)
+	lines.clear()
+	Net.room = "123456"
+	await _type("/code")
+	Net.room = ""
+	await _type("/code")
+	check(lines.size() == 2 and lines[0].contains("123 456") and lines[1].contains("pas de code"), "/code, pour tout le monde %s" % [lines])
 	Account.admin = true
+	var guest := _fake_player(main.player.global_position + Vector3(2, 0, 0))
+	Net._names[99] = "Lila"
+	var moved := []
+	var watch := func(what: String, args: Array) -> void:
+		if what == "tp":
+			moved.append(args[0])
+	Net.effected.connect(watch)
+	Net.effect("tp", [1, main.player.global_position])
+	await _type("/tpall")
+	check(moved == [1], "/tpall ne déplace pas celui qui la tape")
+	await _type("/tphere")
+	check(lines[-1].contains("Utilisation"), "/tphere explique son usage")
+	Net.effected.disconnect(watch)
+	Net._names.erase(99)
+	guest.free()
 	lines.clear()
 	await _type("/aide")
 	check(lines.size() == 1 and lines[0].contains("/kick"), "/aide pour un admin")
@@ -2223,18 +2347,29 @@ func _test_creative() -> void:
 	bar.close()
 	check(not level.loot.things.slice(0, 5).any(func(thing: Dictionary) -> bool: return thing.item == Game.CAPE), "la cape n'est pas posée sur la carte")
 	check(level.loot.things.slice(0, 5).all(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]), "ceux du chalet restent à leur place")
+	check(Game.slots.size() == 32, "neuf cases, le sac, l'armure et la seconde main")
 	await _type("/gm 0")
 	check(not Net.is_creative(1) and not player.flying, "/gm 0 revient en survie")
 	check(level.santa.touches(player), "le Père Noël redevient dangereux")
-	# Cape d'invisibilité : clic droit pour la mettre, puis l'enlever.
+	# Cape d'invisibilité : clic droit pour l'enfiler, à la place du plastron.
 	var use := InputEventMouseButton.new()
 	use.button_index = MOUSE_BUTTON_RIGHT
 	use.pressed = true
 	player.target = null
 	player._unhandled_input(use)
 	check(not player.invisible, "sans la cape en main, le clic droit ne cache pas")
-	bar.select(Game.slots.find(Game.CAPE))
+	var chest := Game.GEAR + 1
+	bar.select(0)
+	Game.swap_slots(0, Game.slots.find("Plastron"))
 	player._unhandled_input(use)
+	check(Game.slots[chest] == "Plastron" and Game.slots[0].is_empty() and Game.worn() == 2, "clic droit : le plastron est enfilé")
+	Game.swap_slots(0, Game.slots.find(Game.CAPE))
+	await _frames(2)
+	check(not player.invisible, "la cape en main ne suffit pas")
+	player.target = null
+	player._unhandled_input(use)
+	await _frames(2)
+	check(Game.slots[chest] == Game.CAPE and Game.slots[0] == "Plastron", "la cape et le plastron échangent leur place")
 	check(player.invisible and not level.santa.touches(player) and not level.santa.sees(player), "clic droit : invisible, même pour le Père Noël")
 	Game.view = 1
 	await _frames(3)
@@ -2242,15 +2377,35 @@ func _test_creative() -> void:
 	Game.view = 0
 	player.target = null
 	player._unhandled_input(use)
-	check(not player.invisible and level.santa.touches(player), "clic droit encore : visible")
+	await _frames(2)
+	check(not player.invisible and level.santa.touches(player), "remettre le plastron rend visible")
+	var before := Game.health
+	player._grace = 0.0
+	player.hurt(Vector3.ZERO)
+	check(is_equal_approx(before - Game.health, 9.0), "le plastron arrête un dixième du coup")
+	Game.health = 100.0
+	# Seconde main : une touche échange, et son objet sert si la droite n'en a pas l'usage.
+	bar.select(Game.slots.find(Game.PORTALS))
+	await _press(KEY_H)
+	check(Game.slots[Game.OFFHAND] == Game.PORTALS and player.holds_gun(), "le pistolet passe dans la seconde main, et sert encore")
+	await _frames(2)
+	check(player._hands[1] != null and player._hands[1].visible and player._hands[1].position.x < 0.0, "on le voit à gauche")
+	await _press(KEY_H)
+	check(Game.slots[Game.OFFHAND].is_empty() and player.holds_gun(), "et revient à droite")
+	bar.select(0)
 	player.target = null
 	player._unhandled_input(use)
+	Game.equip(Game.slots.find(Game.CAPE))
+	await _frames(2)
 	var other := _fake_player(player.global_position + Vector3(1, 0, 0))
 	await _frames(2)
 	check(other.visible, "un autre joueur se voit")
 	other._apply(99, [other._goal, 0.0, 0.0, Player.Mode.WALK, false, true, 0.0, true])
 	await _frames(2)
 	check(not other.visible and not other.can_fall() and not level.santa.touches(other), "invisible, il disparaît, avec sa lampe et son nom")
+	other._apply(99, [other._goal, 0.0, 0.0, Player.Mode.WALK, false, true, 0.0, 15 << 1])
+	await _frames(2)
+	check(other.visible and other._figure._armor.size() == 6, "son armure se voit")
 	other.free()
 	Game.item_thrown.emit(Game.slots.find(Game.CAPE))
 	await _frames(3)
@@ -2263,7 +2418,7 @@ func _test_creative() -> void:
 	for i in 3:
 		level._try_exit()
 		await _frames(2)
-	check(level.remaining.is_empty() and Game.items.slice(0, 2) == ["Clé du grenier", "Clé du coffre"], "les objets reçus ouvrent la sortie")
+	check(level.remaining.is_empty() and Game.items.has("Clé du grenier") and not Game.items.has("Pied-de-biche") and not Game.items.has("Clé du garage"), "les objets reçus ouvrent la sortie")
 	# Sans clé, en créatif seulement ; réanimation immédiate.
 	Game.clear_items()
 	level._try_open("attic")
@@ -2357,7 +2512,7 @@ func _test_portals() -> void:
 
 ## Poser, monter, conduire, descendre, ranger : chacun des dix véhicules.
 func _test_vehicles() -> void:
-	check(Game.VEHICLES.size() == 10 and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "dix véhicules, tous dans la page créative")
+	check(Game.VEHICLES.size() == 11 and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "onze véhicules, tous dans la page créative")
 	await _open("ski")
 	var level: Node = main.level
 	var player: Player = main.player
@@ -2411,11 +2566,20 @@ func _test_vehicles() -> void:
 		await _frames(3)
 		check(player.vehicle == null and player.mode == Player.Mode.SKI and v.empty() and player.global_position.distance_to(v.global_position) < 9.0, "%s : on en descend" % kind)
 		player.flying = false
-		Net.request("scrap", [v.id])
-		player.global_position = v.global_position + Vector3(1.5, 0, 0)
-		Net.request("scrap", [v.id])
+		# Le casser à coups de poing : dix coups, puis son objet tombe au sol.
+		check(v._bar == null or not v._bar.visible, "%s : pas de barre de vie quand il est neuf" % kind)
+		var dropped: int = level.loot.things.size()
+		for i in 10:
+			garage._struck.clear()
+			garage.request(1, "strike", [v.id])
+			if i == 0:
+				player.global_position = v.global_position + Vector3(1.5, 0, 0)
+				check(v.health == 90.0 and v._bar.visible, "%s : un coup enlève 10 %%, sa barre apparaît" % kind)
 		await _frames(2)
-		check(garage.all.is_empty(), "%s : on peut le ranger" % kind)
+		check(garage.all.is_empty() and level.loot.things.size() == dropped + 1 and level.loot.things[-1].item == kind, "%s : détruit, il laisse son objet" % kind)
+		check(level.loot.things[-1].holder in [Loot.LYING, 1], "%s : l'objet peut être ramassé" % kind)
+	await _test_tank(level, player, garage)
+	Net.creative[1] = true
 	# S'accroupir descend ; un autre joueur prend place derrière.
 	Net.event("parked", [50, Game.VEHICLES.find("Voiture"), level.ground(Vector3(5, 0, -300)) + Vector3.UP * 0.1, 0.0])
 	var car: Vehicle = garage.all[50]
@@ -2465,6 +2629,112 @@ func _test_vehicles() -> void:
 	check(Game.steer() < -0.9, "sans capteur, le joystick tourne")
 	Game.joystick = Vector2.ZERO
 	Game.touch = false
+
+
+func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
+	Net.creative.clear()
+	player.set_mode(Player.Mode.WALK)
+	player.flying = false
+	var spot := func(x: float, z: float) -> Vector3: return level.ground(Vector3(x, 0, z)) + Vector3.UP * 0.1
+	# D'abord à la main, en visant vraiment.
+	Net.event("parked", [70, Game.VEHICLES.find("Voiture"), spot.call(0, -300), 0.0])
+	var car: Vehicle = garage.all[70]
+	await _frames(20)
+	player.place(Transform3D(Basis(Vector3.UP, PI / 2), car.global_position + Vector3(2.4, 0.2, 0)))
+	_aim_at(player, car.global_position + Vector3.UP * 0.7)
+	await _frames(3)
+	garage._struck.clear()
+	player._punch_wait = 0.0
+	player.punch()
+	check(car.health == 90.0, "taper devant soi abîme le véhicule, même en survie")
+	player.place(Transform3D(Basis.IDENTITY, car.global_position + Vector3(8, 0.2, 0)))
+	garage._struck.clear()
+	_aim_at(player, car.global_position + Vector3.UP * 0.7)
+	await _frames(3)
+	player._punch_wait = 0.0
+	player.punch()
+	check(car.health == 90.0, "de loin, on tape dans le vide")
+	# Puis au tank.
+	Net.event("parked", [71, Game.VEHICLES.find("Tank"), spot.call(0, -285), 0.0])
+	var tank: Vehicle = garage.all[71]
+	await _frames(20)
+	Net.request("ride", [70])
+	garage.request(1, "fire", [car.global_position, car.global_position + Vector3.FORWARD * 9.0])
+	check(garage._fired.is_empty(), "une voiture ne tire pas")
+	player.get_off()
+	player.place(Transform3D(Basis.IDENTITY, tank.global_position + Vector3(2.6, 0.2, 0)))
+	Net.request("ride", [71])
+	await _frames(3)
+	check(player.vehicle == tank and tank.armed(), "on monte dans le tank")
+	player._still_look = -99.0
+	for i in 40:
+		var to := car.global_position + Vector3.UP * 0.7 - player.outer.global_position
+		player.rotation.y = atan2(-to.x, -to.z)
+		player._pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		player.camera.rotation.x = player._pitch
+		await _frames(1)
+	var aimed := tank.muzzle() - tank._barrel.global_position
+	check(aimed.normalized().dot((car.global_position - tank.global_position).normalized()) > 0.95, "la tourelle suit le regard")
+	var things: int = level.loot.things.size()
+	player._reload = 0.0
+	player._fire()
+	player._reload = 0.0
+	player._fire()
+	check(garage._fired.size() == 1, "un obus part, pas deux d'affilée")
+	check(await _until(func() -> bool: return not garage.all.has(70), 60), "de plein fouet, il détruit la voiture")
+	check(level.loot.things.size() == things + 1 and level.loot.things[-1].item == "Voiture" and tank.health == 100.0, "qui laisse son objet ; le tank n'a rien")
+	Game.health = 100.0
+	garage._explode(player.global_position)
+	check(Game.health == 100.0, "à l'abri dans le tank")
+	player.get_off()
+	player._grace = 0.0
+	garage._explode(player.global_position + Vector3(0.5, 0, 0))
+	check(Game.health == 60.0 and player.mode == Player.Mode.DOWN, "dehors, l'explosion blesse et renverse")
+	await _until(func() -> bool: return player.mode == Player.Mode.WALK, 60 * 9)
+	# Détruit avec ses passagers : tout le monde se retrouve à pied.
+	player.place(Transform3D(Basis.IDENTITY, tank.global_position + Vector3(2.6, 0.2, 0)))
+	Net.request("ride", [71])
+	garage.harm(tank, 100.0)
+	await _frames(3)
+	check(garage.all.is_empty() and player.mode == Player.Mode.WALK and player.vehicle == null, "un véhicule détruit laisse son conducteur à pied")
+	Game.health = 100.0
+	Game.clear_items()
+
+
+## Recul après un coup, et saut contre les murs.
+func _test_walls() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	var player: Player = main.player
+	var here := Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis.IDENTITY, here))
+	await _frames(10)
+	player.hurt(Vector3(4.5, 2.8, 0))
+	await _frames(40)
+	var pushed := player.global_position.x - here.x
+	check(pushed > 0.7 and pushed < 2.0, "un coup fait reculer (%.1f m)" % pushed)
+	var ray := PhysicsRayQueryParameters3D.create(here + Vector3.UP, here + Vector3(0, 1, -20), 1)
+	var wall: Vector3 = player.get_world_3d().direct_space_state.intersect_ray(ray).position
+	player.place(Transform3D(Basis.IDENTITY, Vector3(here.x, 0.05, wall.z + 0.4)))
+	await _frames(5)
+	player.jump()
+	await _frames(14)
+	var before := player.global_position
+	check(not player.is_on_floor(), "en l'air")
+	player.jump()
+	check(player.velocity.y > 5.0 and player.velocity.z > 4.0, "contre un mur, on saute de nouveau")
+	await _frames(10)
+	check(player.global_position.y > before.y + 0.4 and player.global_position.z > before.z + 0.3, "vers le haut et à l'opposé du mur")
+	player.global_position = Vector3(here.x, player.global_position.y, wall.z + 0.4)
+	player.velocity = Vector3.ZERO
+	player.jump()
+	check(player.velocity == Vector3.ZERO, "pas deux fois de suite sur le même mur")
+	await _until(func() -> bool: return player.is_on_floor(), 120)
+	await _frames(2)
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.8))
+	await _frames(2)
+	player.jump()
+	check(player.velocity.y < 0.0, "loin des murs, pas de second saut")
 
 
 func _test_clouds() -> void:
@@ -2555,6 +2825,20 @@ func _test_accounts() -> void:
 	Account.admin = false
 	await Account.refresh()
 	check(Account.admin, "les droits sont revérifiés au lancement")
+	# Lancement pendant une coupure, puis le serveur revient.
+	var address := Net.relay_url
+	Net.relay_url = "ws://127.0.0.1:9"
+	Account.admin = false
+	Account.confirmed = false
+	Account.confirm(0.3)
+	await get_tree().create_timer(1.0).timeout
+	check(not Account.admin and Account.title == "Scorpion", "serveur injoignable : pas encore admin")
+	Net.relay_url = address
+	check(await _until(func() -> bool: return Account.admin, 900), "les droits reviennent tout seuls avec le serveur")
+	Account.set_admin(false)
+	await _until(func() -> bool: return not Friends._busy, 600)
+	await Friends.refresh()
+	check(Account.admin, "et sont revus avec la liste d'amis")
 	# Droits donnés et retirés par un admin.
 	var chief := Account.token
 	var lines: Array[String] = []
@@ -2664,6 +2948,23 @@ func _games(visitor: String) -> void:
 	await main.hud.games.refresh()
 	var texts: Array = main.hud.games._rows.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
 	check(texts.any(func(text: String) -> bool: return text.contains(Hud.spaced(code)) and text.contains("dans le chalet")), "l'écran la montre")
+	# Parties publiques : celle-ci est privée, la suivante non.
+	var shown := func() -> bool:
+		return (await Account.ask({"op": "public", "token": Account.token})).get("list", []).any(func(one: Dictionary) -> bool: return one.room == code)
+	check(not await shown.call(), "une partie privée n'est pas dans la recherche")
+	Net.listed = true
+	check(Net._open_room(code, true), "la même, publique")
+	await _until(func() -> bool: return Net._joining == 0.0, 600)
+	await get_tree().create_timer(0.8).timeout
+	check(await shown.call(), "une partie publique y est")
+	Net.set_whitelist(true)
+	await get_tree().create_timer(0.8).timeout
+	check(not await shown.call(), "réservée aux invités, elle n'y est plus")
+	Net.listed = false
+	check(main.hud._people.get_parent() == main.hud._games.get_parent(), "un admin a aussi le bouton Joueurs")
+	await main.hud.people.refresh()
+	var chiefs: Array = main.hud.people.list.filter(func(who: Dictionary) -> bool: return who.name == "Scorpion")
+	check(chiefs.size() == 1 and chiefs[0].online == true and chiefs[0].admin == true, "la liste des joueurs dit qui est en ligne %s" % [chiefs])
 	Net.leave()
 	await get_tree().create_timer(0.8).timeout
 	check((await seen.call()).is_empty(), "terminée, elle disparaît")
@@ -2675,6 +2976,7 @@ func _games(visitor: String) -> void:
 	var error := await Account.guest(visitor + "z")
 	check(error.is_empty() and (await Account.ask({"op": "rooms", "token": Account.token})).get("error") == "admin", "le serveur la refuse à un joueur normal " + error)
 	check((await Account.ask({"op": "rooms", "token": "faux"})).get("error") == "session", "et à un inconnu")
+	check((await Account.ask({"op": "players", "token": Account.token})).get("error") == "admin" and (await Account.ask({"op": "public", "token": Account.token})).has("ok"), "la liste des joueurs aussi ; les parties publiques sont pour tous")
 	Account.token = chief
 	await Account.refresh()
 

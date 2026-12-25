@@ -13,7 +13,7 @@ extends RefCounted
 
 const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "descente": "descent"}
 const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2, "grenier": 3, "coffre": 4}
-const OWN := ["op", "deop", "pseudo", "reset", "invite"]
+const OWN := ["op", "deop", "pseudo", "reset", "invite", "code"]
 const HOST := ["aide", "invite", "kick", "ban", "unban", "whitelist"]
 const ALIASES := {"expulser": "kick"}
 const REFUSED := "Les commandes sont réservées aux admins."
@@ -39,6 +39,9 @@ func _init(owner: Node) -> void:
 	_add("unban", "<pseudo>", "laisse revenir un joueur banni", _unban)
 	_add("whitelist", "[off]", "réserve la partie aux invités, ou l'ouvre à tous (off)", _whitelist)
 	_add("tp", "<joueur> [vers]", "va vers un joueur, ou l'envoie vers un autre", _tp)
+	_add("tphere", "<joueur>", "amène un joueur vers toi", _tphere)
+	_add("tpall", "", "amène tous les joueurs vers toi", _tpall)
+	_add("code", "", "affiche le code de la partie", Callable())
 	_add("donner", "<pied|fusible|cle|grenier|coffre|tout> [joueur]", "donne un objet du chalet", _give)
 	_add("phase", "<ski|vestiaire|nuit|chalet|descente>", "change de phase", _phase)
 	_add("chances", "<1-9>", "règle le nombre de chances", _chances)
@@ -82,6 +85,9 @@ func run_own(text: String) -> bool:
 	if words.is_empty() or words[0] not in OWN:
 		return false
 	var name := words[0]
+	if name == "code": # Pour tout le monde.
+		_tell("Code de la partie :   " + Hud.spaced(Net.room) if not Net.room.is_empty() else "Cette partie n'a pas de code : elle n'est pas en ligne.")
+		return true
 	if not (Net.is_boss(Net.me()) if name == "invite" else Account.admin):
 		_tell(REFUSED)
 	elif words.size() < 2:
@@ -197,7 +203,7 @@ func _find(sender: int, args: PackedStringArray, at := 0) -> int:
 func _help(sender: int, _args: PackedStringArray) -> String:
 	var lines: Array[String] = []
 	for name in list:
-		if Net.is_admin(sender) or name in HOST:
+		if Net.is_admin(sender) or name in HOST or name == "code":
 			lines.append("/%s %s : %s" % [name, list[name].usage, list[name].help])
 	return "\n".join(lines)
 
@@ -216,6 +222,20 @@ func _tp(sender: int, args: PackedStringArray) -> String:
 		return "Rien à faire."
 	Net.effect("tp", [who, body.feet() + Vector3(0, 0.1, 0)])
 	return "%s → %s" % [Net.title(who), Net.title(to)]
+
+
+func _tphere(sender: int, args: PackedStringArray) -> String:
+	return _usage("tphere") if args.is_empty() else _tp(sender, [args[0], "moi"])
+
+
+func _tpall(sender: int, _args: PackedStringArray) -> String:
+	var body: Node3D = main.level.body_of(sender) if main.player else null
+	if body == null:
+		return NOT_HERE
+	var others := Net.peers().filter(func(peer: int) -> bool: return peer != sender)
+	for peer: int in others:
+		Net.effect("tp", [peer, body.feet() + Vector3(0, 0.1, 0)])
+	return "%d joueur(s) → %s" % [others.size(), Net.title(sender)]
 
 
 func _give(sender: int, args: PackedStringArray) -> String:

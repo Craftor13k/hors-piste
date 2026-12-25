@@ -9,6 +9,7 @@ const USED := -1
 const HIDDEN := -2 ## Enfermé : il apparaîtra quand on ouvrira sa cachette.
 const REACH := 1.25
 const MAX_CONJURED := 40
+const MAX_THINGS := 150 ## Avec les objets laissés par les véhicules détruits.
 
 signal taken(index: int, peer: int)
 
@@ -116,6 +117,9 @@ func event(what: String, args: Array) -> bool:
 			_taken(args[0], args[1])
 		"conjured":
 			_taken(add(Game.ITEMS[args[0]], Vector3.ZERO, HIDDEN), args[1])
+		"spilled": # Un véhicule détruit laisse son objet.
+			add(Game.ITEMS[args[0]], args[1])
+			Sfx.play("pickup", -6.0, 0.8)
 		"revealed":
 			things[args[0]].holder = LYING
 			_refresh(args[0])
@@ -173,7 +177,7 @@ func _taken(index: int, peer: int) -> void:
 func _physics_process(_dt: float) -> void:
 	_tick += 1
 	var player := level.player
-	if _tick % 5 != 0 or player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI] or not Game.slots.has(""):
+	if _tick % 5 != 0 or player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI] or not Game.has_room():
 		return
 	for i in things.size():
 		var it: Interactable = things[i].node
@@ -214,6 +218,20 @@ static func model(item: String) -> LowPoly:
 			for side: float in [-1.0, 1.0]:
 				lp.box(Vector3(0.12, 0.03, 0.03), Vector3(-0.27, 0.08 * side, 0.03), Color("39424e"), Vector3(0, 0, 0.3 * side))
 				lp.ball(0.035, Vector3(-0.02, 0.09, 0.04 * side), Portals.COLORS[0 if side < 0.0 else 1])
+		"Casque":
+			lp.ball(0.19, Vector3(0, 0.02, 0), Color("8fa3bd"), Vector3(1.0, 0.85, 1.05))
+			lp.box(Vector3(0.04, 0.07, 0.36), Vector3(0, 0.17, 0), Color("e0ad45"))
+		"Plastron":
+			lp.cyl(0.2, 0.23, 0.34, Vector3(0, 0.08, 0), Color("8fa3bd"), 8)
+			lp.box(Vector3(0.05, 0.3, 0.03), Vector3(0, 0.08, -0.22), Color("e0ad45"))
+		"Pantalon":
+			lp.box(Vector3(0.32, 0.1, 0.2), Vector3(0, 0.2, 0), Color("e0ad45"))
+			for side: float in [-0.09, 0.09]:
+				lp.cyl(0.09, 0.075, 0.32, Vector3(side, 0.02, 0), Color("8fa3bd"), 7)
+		"Bottes":
+			for side: float in [-0.11, 0.11]:
+				lp.box(Vector3(0.14, 0.2, 0.15), Vector3(side, 0.05, 0.04), Color("8fa3bd"))
+				lp.box(Vector3(0.14, 0.08, 0.26), Vector3(side, -0.04, -0.02), Color("76899f"))
 		_ when Vehicle.KINDS.has(item):
 			lp = Vehicle.toy(item)
 		_:

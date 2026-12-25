@@ -15,6 +15,7 @@ class Client:
 	var locked := false
 	var host := false
 	var heir := false
+	var open := false
 	var phase := ""
 	var uid := ""
 	var base := "" ## Pseudo choisi ; name peut devenir « Bob_2 ».
@@ -153,6 +154,7 @@ func _welcome(client: Client) -> void:
 	client.id = 1 if hosting else randi_range(2, 2000000000)
 	client.host = hosting
 	client.heir = url.contains("heir=1")
+	client.open = hosting and url.contains("open=1")
 	if hosting:
 		_doors[client.room] = {"banned": {}, "white": false}
 	var renamed := _sort_names(client.room)
@@ -223,6 +225,7 @@ func _leave(client: Client, code := 1000, reason := "") -> void:
 	if heir:
 		heir.host = true
 		heir.phase = client.phase
+		heir.open = client.open
 	for other in others:
 		if was_host and heir == null:
 			other.id = 0
@@ -351,7 +354,7 @@ func _friends(mine: String, room: String) -> Dictionary:
 			var online: bool = state == "friend" and Time.get_ticks_msec() - seen[1] < 75000
 			list.append({"name": _players[other].name, "state": state, "online": online, "room": seen[0] if online else ""})
 	var open := _invites.filter(func(i: Dictionary) -> bool: return i.to == mine and not _room(i.room).is_empty())
-	return {"ok": true, "me": _players[mine].name, "list": list, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
+	return {"ok": true, "me": _players[mine].name, "admin": _is_admin(mine), "list": list, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
 
 
 func _games(mine: String) -> Dictionary:
@@ -365,6 +368,24 @@ func _games(mine: String) -> Dictionary:
 		if _players.has(uid) and _doing[uid].contains(":"):
 			list.append({"kind": _doing[uid].get_slice(":", 0), "room": "", "players": [_players[uid].name], "phase": _doing[uid].get_slice(":", 1)})
 	return {"ok": true, "list": list}
+
+
+func _publics() -> Dictionary:
+	var list := []
+	for client in _clients:
+		if client.host and client.id != 0 and client.open and not _doors[client.room].white:
+			list.append({"kind": "net", "room": client.room, "players": _room(client.room).map(func(c: Client) -> String: return c.name), "phase": client.phase})
+	return {"ok": true, "list": list}
+
+
+func _everyone(mine: String) -> Dictionary:
+	if not _is_admin(mine):
+		return {"error": "admin"}
+	var list := []
+	for uid: String in _players:
+		list.append({"name": _players[uid].name, "kind": _players[uid].kind, "admin": _is_admin(uid), "online": Time.get_ticks_msec() - _presence.get(uid, ["", -999999])[1] < 75000})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.online and not b.online)
+	return {"ok": true, "total": list.size(), "list": list}
 
 
 func _befriend(mine: String, name: String, room: String) -> Dictionary:
@@ -468,6 +489,10 @@ func _answer(ask: Dictionary) -> Dictionary:
 			return _invite(mine, name, room)
 		"rooms":
 			return _games(mine)
+		"public":
+			return _publics()
+		"players":
+			return _everyone(mine)
 		"friends":
 			_doing[mine] = ask.get("doing", "")
 			return _friends(mine, room)

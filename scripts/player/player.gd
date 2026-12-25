@@ -20,6 +20,9 @@ const PUNCH_REACH := 2.1
 const PUNCH_EVERY := 0.55
 const DAMAGE := 10.0 ## Vie retirée par un coup.
 const REVIVE_TIME := 3.0
+const BLAST_DAMAGE := 40.0
+const WALL_PUSH := 4.4 ## Élan pris contre un mur.
+const VEHICLE_REACH := 3.4
 const BACK_SPEED := WALK_SPEED / 2.0 ## À reculons, sur les skis.
 const ZOOM := 0.3 ## Champ de vision pendant le zoom, par rapport au réglage.
 const TAP := 0.35 ## Plus court, « Agir » traîne le corps au lieu de le réanimer.
@@ -47,7 +50,7 @@ var flying := false:
 		collision_mask = 0 if value else 1
 var _firm := Vector3.INF ## Dernier endroit où l'on tenait debout.
 var _widen := 0.0 ## Champ de vision en plus, avec la vitesse.
-var _gun: MeshInstance3D
+
 var vehicle: Vehicle
 var seat := 0
 var _on_foot := Mode.WALK ## Mode à reprendre en descendant.
@@ -59,6 +62,11 @@ var target: Interactable
 var hide_spot: Interactable
 var invisible := false ## Grâce à la cape : ni les autres ni le Père Noël ne me voient.
 var _leap := false
+var _slide := 0.0 ## Secondes pendant lesquelles l'élan d'un coup ou d'un mur l'emporte.
+var _last_wall := Vector3.ZERO ## Dernier mur poussé : il en faut un autre avant de recommencer.
+var _reload := 0.0
+var _hands: Array[MeshInstance3D] = [null, null]
+var _in_hands: Array[String] = ["", ""]
 var _last_jump := -9999
 var _pitch := 0.0
 var _step := 0.0
@@ -122,10 +130,7 @@ func _ready() -> void:
 	arm.ball(0.07, Vector3(0, 0, -0.04), Look.CLOTH[Game.look[Look.HAT]].darkened(0.35))
 	_arm = arm.node(camera)
 	_arm.visible = false
-	_gun = Loot.model(Game.PORTALS).node(camera, Vector3(0.2, -0.17, -0.42))
-	_gun.rotation = Vector3(0, -PI / 2 - 0.08, 0)
-	_gun.scale = Vector3.ONE * 0.65
-	_gun.visible = false
+
 
 
 func _dress(skis: bool) -> void:
@@ -174,8 +179,6 @@ func set_mode(value: Mode) -> void:
 	reviving = null
 	if value != Mode.DEAD:
 		_watched = null
-	if value in [Mode.DOWN, Mode.DEAD]:
-		invisible = false
 	velocity = Vector3.ZERO
 	ski_speed = 0.0
 	_skis.visible = value == Mode.SKI
@@ -220,15 +223,29 @@ func rise(at: Vector3, skis := false) -> void:
 
 
 ## Un coup reçu : il fait mal et repousse, mais ne renverse qu'à 0 % de vie.
-func hurt(impulse: Vector3) -> void:
+func hurt(impulse: Vector3, amount := DAMAGE) -> void:
 	if mode not in [Mode.WALK, Mode.SKI, Mode.DOWN] or _grace > 0.0 or Net.is_creative(Net.me()):
 		return
-	Game.hurt(DAMAGE)
+	var pieces := 0
+	for i in 4:
+		pieces += (Game.worn() >> i) & 1
+	Game.hurt(amount * (1.0 - Game.GUARD * pieces))
+	figure.redden()
 	shake(0.8)
 	if Game.health <= 0.0:
 		Net.share("fell", [impulse], true)
 	elif mode != Mode.DOWN:
 		velocity += Vector3(impulse.x, 0, impulse.z)
+		_slide = 0.35
+
+
+## Pris dans l'explosion d'un obus.
+func blow(push: Vector3) -> void:
+	if mode not in [Mode.WALK, Mode.SKI]:
+		return
+	hurt(Vector3.ZERO, BLAST_DAMAGE)
+	if Game.health > 0.0 and knock(push):
+		shake(1.0)
 
 
 func punch() -> void:
@@ -251,6 +268,31 @@ func punch() -> void:
 			best = other
 	if best:
 		Net.share("hit", [best.peer, -global_basis.z * 4.5 + Vector3.UP * 2.8], true)
+		return
+	var hit := _aim(8.0, 1 | Interactable.LAYER)
+	if hit.is_empty() or eye().distance_to(hit.position) > VEHICLE_REACH:
+		return
+	var struck: Node = hit.collider if hit.collider is Vehicle else hit.collider.get_parent()
+	if struck is Vehicle:
+		Net.request("strike", [(struck as Vehicle).id])
+
+
+## Contre un mur, en l'air : on repart de l'autre côté, et vers le haut.
+func _wall_jump() -> void:
+	for i in 8:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var wall := move_and_collide(way * 0.3, true)
+		if wall == null or absf(wall.get_normal().y) > 0.3:
+			continue
+		var out := Vector3(wall.get_normal().x, 0, wall.get_normal().z).normalized()
+		if out.dot(_last_wall) > 0.7:
+			continue
+		_last_wall = out
+		velocity = out * WALL_PUSH + Vector3.UP * JUMP_SPEED
+		_slide = 0.4
+		Sfx.play("step", -6.0, 0.9)
+		Game.noise(global_position, 7.0)
+		return
 
 
 ## Un saut ; en créatif, deux sauts rapprochés font voler ou retomber.
@@ -273,6 +315,8 @@ func jump() -> void:
 		_leap = true
 		Sfx.play("step", -10.0, 1.3)
 		Game.noise(global_position, 6.0)
+	elif not flying and not is_on_floor() and dragging == null and mode == Mode.WALK:
+		_wall_jump()
 
 
 ## Arrête le vol. Dans un mur ou sans rien dessous, on reste en l'air ; si on y
@@ -322,6 +366,8 @@ func ride(what: Vehicle, place_index: int) -> void:
 		text = "Incline le téléphone pour tourner, joystick pour avancer.  " + text
 	if seat == 0 and what.flies():
 		text += "  %s et %s : hauteur." % (["Monter", "Baisser"] if Game.touch else [Controls.name_of("jump"), Controls.name_of("run")])
+	if seat == 0 and what.armed():
+		text += "  %s : tirer." % ("Tirer" if Game.touch else Controls.name_of("hit"))
 	Game.say(text)
 
 
@@ -375,6 +421,8 @@ func _ride(dt: float) -> void:
 	if seat == 0:
 		var lift := float(Game.held("jump")) - float(Game.held("run"))
 		vehicle.drive(dt, Game.steer(), -Game.move_vector().y, lift)
+		if vehicle.armed():
+			vehicle.aim_at(_sight())
 		_run_over()
 	global_position = vehicle.seat_at(seat).origin
 	velocity = vehicle.velocity
@@ -388,6 +436,25 @@ func _ride(dt: float) -> void:
 		camera.rotation.x = _pitch
 	camera.position.y = 1.55
 	_widen = absf(vehicle.speed) * 0.5
+
+
+## Le point au centre de l'écran, au-delà de son propre véhicule.
+func _sight() -> Vector3:
+	var eyes := outer if outer.current else camera
+	var ahead := -eyes.global_basis.z
+	var from := eyes.global_position + ahead * maxf(0.0, (vehicle.global_position - eyes.global_position).dot(ahead))
+	var query := PhysicsRayQueryParameters3D.create(from, from + ahead * 250.0, 1, [vehicle.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return from + ahead * 250.0 if hit.is_empty() else hit.position
+
+
+func _fire() -> void:
+	if vehicle == null or seat != 0 or not vehicle.armed() or _reload > 0.0:
+		return
+	_reload = Vehicles.RELOAD / 1000.0
+	shake(0.5)
+	Game.rumble(0.7, 0.2)
+	Net.request("fire", [vehicle.muzzle(), _sight()])
 
 
 ## Renverser quelqu'un, comme à ski.
@@ -407,8 +474,17 @@ func _run_over() -> void:
 		vehicle.get_parent().level.run_over(nose, push, reach)
 
 
+## La case de l'objet qui sert : la main droite d'abord, sinon la gauche.
+func tool() -> int:
+	for slot: int in [Game.selected, Game.OFFHAND]:
+		var item := Game.slots[slot]
+		if item == Game.PORTALS or item in Game.VEHICLES or Game.piece_of(item) >= 0:
+			return slot
+	return Game.selected
+
+
 func holds_vehicle() -> bool:
-	return Game.slots[Game.selected] in Game.VEHICLES
+	return Game.slots[tool()] in Game.VEHICLES
 
 
 ## Pose le véhicule tenu sur le sol visé, assez loin pour ne pas être dedans.
@@ -416,7 +492,7 @@ func _park() -> void:
 	if not Net.is_creative(Net.me()):
 		Game.say("Les véhicules se posent en mode créatif.")
 		return
-	var kind: String = Game.slots[Game.selected]
+	var kind: String = Game.slots[tool()]
 	var length: float = Vehicle.KINDS[kind].size.z
 	var hit := _aim(10.0, 1)
 	if hit.is_empty() or hit.normal.y < 0.5:
@@ -446,7 +522,7 @@ func _park() -> void:
 
 
 func holds_gun() -> bool:
-	return Game.slots[Game.selected] == Game.PORTALS and mode in [Mode.WALK, Mode.SKI]
+	return Game.slots[tool()] == Game.PORTALS and mode in [Mode.WALK, Mode.SKI]
 
 
 ## Pistolet à portails : 0 orange, 1 bleu. Le portail se pose où l'on vise.
@@ -493,6 +569,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif mode == Mode.RIDE:
 		if event.is_action_pressed("crouch"):
 			get_off()
+		elif event.is_action_pressed("hit") and (Game.touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+			_fire()
 		elif event.is_action_pressed("view"):
 			_close = not _close
 		elif event.is_action_pressed("lamp"):
@@ -509,10 +587,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		lamp.visible = not lamp.visible
 	elif event.is_action_pressed("view"):
 		Game.view = (Game.view + 1) % 3
+	elif event.is_action_pressed("swap"):
+		Game.swap_slots(Game.selected, Game.OFFHAND)
 	elif event.is_action_pressed("hit") and (Game.touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
-		if target and target.get_parent() is Vehicle and Net.is_creative(Net.me()):
-			Net.request("scrap", [(target.get_parent() as Vehicle).id]) # Le ranger.
-		elif not holds_gun():
+		if not holds_gun() or (target and target.get_parent() is Vehicle):
 			punch()
 		elif _punch_wait <= 0.0:
 			shoot(0)
@@ -536,10 +614,34 @@ func interact() -> void:
 			target.use()
 	elif mode in [Mode.WALK, Mode.SKI] and holds_vehicle():
 		_park()
-	elif mode in [Mode.WALK, Mode.SKI] and Game.slots[Game.selected] == Game.CAPE:
-		invisible = not invisible
-		Sfx.play("pickup", -10.0, 0.6 if invisible else 0.9)
+	elif mode in [Mode.WALK, Mode.SKI]:
+		Game.equip(tool())
+
+
+## La cape rend invisible tant qu'on la porte, sauf à terre.
+func _hide_under_cape() -> void:
+	var hidden: bool = Game.slots[Game.GEAR + 1] == Game.CAPE and mode not in [Mode.DOWN, Mode.DEAD]
+	if hidden != invisible:
+		invisible = hidden
 		Game.say("Tu es invisible." if invisible else "Tu es de nouveau visible.")
+
+
+## Les objets tenus, vus à la première personne : à droite, puis à gauche.
+func _show_hands(third: bool) -> void:
+	for i in 2:
+		var item: String = Game.slots[Game.OFFHAND if i == 1 else Game.selected]
+		if item != _in_hands[i]:
+			_in_hands[i] = item
+			if _hands[i]:
+				_hands[i].queue_free()
+				_hands[i] = null
+			if not item.is_empty():
+				var side := -1.0 if i == 1 else 1.0
+				_hands[i] = Loot.model(item).node(camera, Vector3(0.3 * side, -0.22, -0.5))
+				_hands[i].rotation = Vector3(0.15, -PI / 2 - 0.08 if item == Game.PORTALS else 0.5 * side, 0)
+				_hands[i].scale = Vector3.ONE * (0.65 if item == Game.PORTALS else 0.3)
+		if _hands[i]:
+			_hands[i].visible = not third and not invisible and mode in [Mode.WALK, Mode.SKI]
 
 
 ## Où tombe un objet jeté : devant soi, sans traverser les murs.
@@ -567,8 +669,10 @@ func _look(delta: Vector2) -> void:
 func _physics_process(dt: float) -> void:
 	if not Game.ui_open:
 		_look(Game.look_delta * 0.005 * Game.sensitivity + Game.stick_look() * dt)
-	if invisible and not Game.slots.has(Game.CAPE):
-		invisible = false
+	_hide_under_cape()
+	figure.wear(Game.worn())
+	_reload -= dt
+	_slide -= dt
 	_grace -= dt
 	_punch_wait -= dt
 	Game.look_delta = Vector2.ZERO
@@ -604,9 +708,9 @@ func _physics_process(dt: float) -> void:
 	_place_outer(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
-		var state := [global_position, rotation.y, _pitch, mode, crouching, lamp.visible, _pace(), invisible]
+		var state := [global_position, rotation.y, _pitch, mode, crouching, lamp.visible, _pace(), int(invisible) | (Game.worn() << 1)]
 		if vehicle and seat == 0:
-			state.append([vehicle.id, vehicle.global_position, vehicle.rotation, vehicle.speed])
+			state.append([vehicle.id, vehicle.global_position, vehicle.rotation, vehicle.speed, vehicle.aim])
 		Net.send_state(state)
 
 
@@ -677,7 +781,7 @@ func _place_outer(dt: float) -> void:
 	_skis.visible = mode == Mode.SKI and not third
 	var swing := 1.0 - clampf((PUNCH_EVERY - _punch_wait) / 0.3, 0.0, 1.0)
 	_arm.visible = swing > 0.0 and not third
-	_gun.visible = holds_gun() and not third and not invisible
+	_show_hands(third)
 	_arm.position = Vector3(0.24, -0.24, -0.25 - 0.45 * sin(PI * swing))
 	if not third:
 		return
@@ -772,8 +876,11 @@ func _walk(dt: float) -> void:
 	stamina = 1.0 if Net.is_creative(Net.me()) else clampf(stamina + (-0.22 if running else 0.16) * dt, 0.0, 1.0)
 	var speed := (CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)) * speed_factor * (0.6 if dragging else 1.0)
 	var wanted := basis * Vector3(input.x, 0, input.y) * speed
-	velocity.x = move_toward(velocity.x, wanted.x, 28.0 * dt)
-	velocity.z = move_toward(velocity.z, wanted.z, 28.0 * dt)
+	var grip := 28.0 if _slide <= 0.0 else 6.0
+	velocity.x = move_toward(velocity.x, wanted.x, grip * dt)
+	velocity.z = move_toward(velocity.z, wanted.z, grip * dt)
+	if is_on_floor():
+		_last_wall = Vector3.ZERO
 	velocity.y = _fall(dt, 1.0)
 	var falling := velocity.y
 	move_and_slide()

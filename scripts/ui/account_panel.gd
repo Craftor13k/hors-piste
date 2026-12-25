@@ -75,7 +75,7 @@ func _refresh() -> void:
 	if member and Account.renew:
 		_info.text = "%s, un admin a enlevé ton mot de passe. Écris le code qu'il t'a donné, puis ton nouveau mot de passe." % Account.title
 	elif member:
-		_info.text = "Connecté : %s%s" % [Account.title, "  (admin)" if Account.admin else ""]
+		_info.text = "Connecté : %s%s" % [Account.title, "  (admin)" if Account.admin else ("" if Account.confirmed else ".  Serveur injoignable : tes droits seront vérifiés dès qu'il répond")]
 	elif Account.kind == "guest":
 		_info.text = "Invité : %s. Ce pseudo n'est pas réservé : crée un compte pour que personne d'autre ne puisse l'avoir." % Account.title
 	else:

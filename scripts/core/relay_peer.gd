@@ -36,12 +36,12 @@ var _ping_in := PING_EVERY
 var _silent := 0.0
 
 
-func open(relay: String, room: String, hosting: bool, version: String, token := "") -> Error:
+func open(relay: String, room: String, hosting: bool, version: String, token := "", listed := false) -> Error:
 	_hosting = hosting
 	_id = 1 if hosting else 0
 	_ws.inbound_buffer_size = 1 << 18
 	_ws.outbound_buffer_size = 1 << 18
-	_room_url = "%s/room/%s?host=%d&heir=1&v=%s" % [relay, room, int(hosting), version.uri_encode()]
+	_room_url = "%s/room/%s?host=%d&heir=1&v=%s" % [relay, room, int(hosting), version.uri_encode()] + ("&open=1" if hosting and listed else "")
 	_token = token
 	_asking = not token.is_empty()
 	var error := _ws.connect_to_url(relay + "/account" if _asking else _room_url)

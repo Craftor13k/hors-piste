@@ -18,6 +18,10 @@ var skin := Color("e3b08c")
 var headwear := 0 ## Voir Look.HEADS.
 var _shell: Array[MeshInstance3D] = []
 var _swing_at := -9999
+static var _red: StandardMaterial3D
+var _reds := 0 ## Coups dont la teinte n'est pas finie.
+var _worn := 0
+var _armor: Array[MeshInstance3D] = []
 ## ground.call(position) -> position posée au sol, pour se relever.
 var ground: Callable
 var _build: Array[LowPoly] = []
@@ -215,6 +219,70 @@ func _punching() -> void:
 	var f := (Time.get_ticks_msec() - _swing_at) / 330.0
 	if f < 1.0:
 		_parts[ARM_R].rotation.x = 1.7 * sin(PI * f)
+
+
+## Teinte rouge à moitié transparente pendant une demi-seconde, après un coup.
+func redden() -> void:
+	if not is_inside_tree():
+		return
+	if _red == null:
+		_red = StandardMaterial3D.new()
+		_red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_red.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_red.albedo_color = Color(0.95, 0.04, 0.03, 0.5)
+	_reds += 1
+	_tint(_red)
+	get_tree().create_timer(0.5).timeout.connect(_calm)
+
+
+func _calm() -> void:
+	_reds -= 1
+	if _reds == 0: # Sinon, un autre coup est arrivé entre-temps.
+		_tint(null)
+
+
+func _tint(material: Material) -> void:
+	for part in _parts:
+		(part as MeshInstance3D).material_overlay = material
+	for piece in _armor:
+		piece.material_overlay = material
+
+
+## Pièces d'armure portées, un bit chacune (Game.worn).
+func wear(mask: int) -> void:
+	if mask == _worn:
+		return
+	_worn = mask
+	for piece in _armor:
+		piece.queue_free()
+	_armor.clear()
+	var steel := Color("8fa3bd")
+	var trim := Color("e0ad45")
+	if mask & 1:
+		var lp := LowPoly.new()
+		lp.ball(0.26, Vector3(0, 0.12, 0.02), steel, Vector3(1.0, 0.9, 1.05))
+		lp.box(Vector3(0.05, 0.1, 0.5), Vector3(0, 0.34, 0.02), trim)
+		lp.box(Vector3(0.38, 0.05, 0.1), Vector3(0, 0.14, -0.23), trim)
+		_armor.append(lp.node(_parts[HEAD]))
+	if mask & 2:
+		var lp := LowPoly.new()
+		lp.cyl(0.31, 0.34, 0.5, Vector3(0, 0.34, 0), steel, 8)
+		lp.box(Vector3(0.08, 0.44, 0.04), Vector3(0, 0.36, -0.32), trim)
+		for side: float in [-0.33, 0.33]:
+			lp.ball(0.13, Vector3(side, 0.58, 0), steel.lightened(0.15), Vector3(1.0, 0.8, 1.1))
+		_armor.append(lp.node(_parts[TORSO]))
+	for leg in [LEG_L, LEG_R]:
+		if mask & 4:
+			var lp := LowPoly.new()
+			lp.cyl(0.14, 0.115, 0.52, Vector3(0, -0.28, 0), steel, 7)
+			lp.box(Vector3(0.12, 0.11, 0.05), Vector3(0, -0.42, -0.12), trim)
+			_armor.append(lp.node(_parts[leg]))
+		if mask & 8:
+			var lp := LowPoly.new()
+			lp.box(Vector3(0.23, 0.26, 0.24), Vector3(0, -0.69, 0), steel)
+			lp.box(Vector3(0.22, 0.13, 0.36), Vector3(0, -0.81, -0.05), steel.darkened(0.15))
+			lp.box(Vector3(0.24, 0.04, 0.25), Vector3(0, -0.57, 0), trim)
+			_armor.append(lp.node(_parts[leg]))
 
 
 ## Salut de la main, dans le menu.

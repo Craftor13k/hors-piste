@@ -19,6 +19,7 @@ const LABELS := {
 	"hit": "Taper",
 	"view": "Changer de vue",
 	"inventory": "Inventaire",
+	"swap": "Changer de main",
 	"chat": "Chat",
 	"pause": "Pause",
 	"slot_1": "Case 1", "slot_2": "Case 2", "slot_3": "Case 3",
@@ -27,7 +28,7 @@ const LABELS := {
 }
 ## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
 const RIGHT_SIDE := 1 << 30
-const VERSION := 3 ## Version des touches par défaut, voir _without_old().
+const VERSION := 4 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
@@ -36,7 +37,7 @@ const BASE := {
 	"right": [KEY_D, KEY_RIGHT],
 	"run": [KEY_X],
 	"jump": [KEY_SPACE],
-	"crouch": [KEY_SHIFT | RIGHT_SIDE],
+	"crouch": [KEY_SHIFT],
 	"interact": [-MOUSE_BUTTON_RIGHT],
 	"lamp": [KEY_N],
 	"zoom": [KEY_V],
@@ -44,6 +45,7 @@ const BASE := {
 	"hit": [-MOUSE_BUTTON_LEFT],
 	"view": [KEY_APOSTROPHE],
 	"inventory": [KEY_B],
+	"swap": [KEY_H],
 	"chat": [KEY_T],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
 	"slot_1": [-MOUSE_BUTTON_XBUTTON2],
@@ -69,7 +71,7 @@ const OLD := {
 ## Position des lettres d'un clavier AZERTY, pour les afficher dans un navigateur.
 const AZERTY := {KEY_Q: KEY_A, KEY_A: KEY_Q, KEY_W: KEY_Z, KEY_Z: KEY_W, KEY_SEMICOLON: KEY_M, KEY_M: KEY_COMMA}
 const FRENCH := {
-	KEY_SHIFT: "Maj", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_ESCAPE: "Échap", KEY_SPACE: "Espace",
+	KEY_SHIFT: "Maj gauche", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_ESCAPE: "Échap", KEY_SPACE: "Espace",
 	KEY_ENTER: "Entrée", KEY_TAB: "Tab", KEY_BACKSPACE: "Retour arrière", KEY_CAPSLOCK: "Verr. Maj",
 	KEY_UP: "Flèche haut", KEY_DOWN: "Flèche bas", KEY_LEFT: "Flèche gauche", KEY_RIGHT: "Flèche droite",
 	-MOUSE_BUTTON_LEFT: "Clic gauche", -MOUSE_BUTTON_RIGHT: "Clic droit", -MOUSE_BUTTON_MIDDLE: "Clic molette",
@@ -106,9 +108,11 @@ static func _defaults(french := azerty()) -> Dictionary:
 ## Touches enregistrées par une ancienne version : celles que le joueur n'avait
 ## pas changées laissent la place aux nouvelles, et les secours d'alors aussi.
 static func _without_old(action: String, saved: Array, version: int) -> Array:
-	# La lampe a laissé sa touche au zoom dans la version 0.8.
-	if version == 2:
-		return [] if action == "lamp" and saved[0] == KEY_V else saved
+	if version >= 2:
+		# La lampe a laissé sa touche au zoom dans la version 0.8, et s'accroupir est
+		# passé de Maj droite à Maj gauche dans la 0.9.
+		var moved: bool = (action == "lamp" and version == 2 and saved[0] == KEY_V) or (action == "crouch" and saved[0] == KEY_SHIFT | RIGHT_SIDE)
+		return [] if moved else saved
 	var i := int(action.right(1)) if action.begins_with("slot_") else 0
 	if saved[0] in ([KEY_0 + i, KEY_KP_0 + i] if i > 0 else OLD.get(action, [])):
 		return []
@@ -222,4 +226,6 @@ static func load_from(settings: ConfigFile) -> void:
 	# Une action ajoutée par une mise à jour ne vole pas une touche déjà choisie.
 	for action in fresh:
 		keys[action] = DEFAULTS[action].filter(func(code: int) -> bool: return code not in used)
+	if keys.crouch.is_empty() and KEY_SHIFT | RIGHT_SIDE not in used:
+		keys.crouch = [KEY_SHIFT | RIGHT_SIDE] # Maj gauche sert déjà à autre chose.
 	apply()
