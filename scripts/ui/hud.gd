@@ -48,6 +48,7 @@ var _stick_finger := -1
 var _look_finger := -1
 var _stick_origin := Vector2.ZERO
 var _message_left := 0.0
+var _fading: Tween
 
 
 func _ready() -> void:
@@ -306,14 +307,17 @@ func set_status(text: String) -> void:
 	_status.text = text
 
 
+## Un nouveau fondu remplace celui en cours.
 func fade(to: float, seconds := 0.7) -> void:
+	if _fading:
+		_fading.kill()
 	if Game.fast:
 		_black.color.a = to
 		return
 	_loading.visible = false
-	var tween := create_tween()
-	tween.tween_property(_black, "color:a", to, seconds)
-	await tween.finished
+	_fading = create_tween()
+	_fading.tween_property(_black, "color:a", to, seconds)
+	await _fading.finished
 	if to == 1.0:
 		_loading.visible = true
 		# Deux images pour que le texte soit affiché avant le chargement.

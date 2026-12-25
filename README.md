@@ -28,8 +28,8 @@ Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer 
 
 | Action | Clavier (AZERTY) | Manette |
 |---|---|---|
-| Bouger / tourner | ZQSD ou flèches | Stick gauche |
-| Regarder | Souris | pas encore |
+| Bouger (tourner à ski) | ZQSD ou flèches | Stick gauche |
+| Regarder | Souris | Stick droit |
 | Interagir (viser l'objet) | E | A |
 | Courir | Maj | Clic stick gauche |
 | S'accroupir | Ctrl ou C | B |

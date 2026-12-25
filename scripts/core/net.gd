@@ -202,6 +202,8 @@ func search() -> void:
 	stop_search()
 	hosts.clear()
 	_udp = PacketPeerUDP.new()
+	# Sans cela, Android peut filtrer les annonces reçues par Wi-Fi.
+	_udp.set_broadcast_enabled(true)
 	if _udp.bind(DISCOVERY_PORT) != OK:
 		_udp = null
 

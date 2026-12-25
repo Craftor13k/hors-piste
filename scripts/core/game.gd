@@ -30,6 +30,10 @@ func _ready() -> void:
 	_gamepad("right", JOY_AXIS_LEFT_X, 1.0)
 	_gamepad("forward", JOY_AXIS_LEFT_Y, -1.0)
 	_gamepad("back", JOY_AXIS_LEFT_Y, 1.0)
+	_gamepad("look_left", JOY_AXIS_RIGHT_X, -1.0)
+	_gamepad("look_right", JOY_AXIS_RIGHT_X, 1.0)
+	_gamepad("look_up", JOY_AXIS_RIGHT_Y, -1.0)
+	_gamepad("look_down", JOY_AXIS_RIGHT_Y, 1.0)
 	_gamepad("run", -1, 0.0, JOY_BUTTON_LEFT_STICK)
 	_gamepad("crouch", -1, 0.0, JOY_BUTTON_B)
 	_gamepad("interact", -1, 0.0, JOY_BUTTON_A)
@@ -87,6 +91,12 @@ func _gamepad(action: String, axis := -1, value := 0.0, button := -1) -> void:
 ## x : gauche/droite, y : avant (-1) / arrière (+1).
 func move_vector() -> Vector2:
 	return (Input.get_vector("left", "right", "forward", "back") + joystick).limit_length()
+
+
+## Stick droit : lent près du centre pour viser, rapide à fond.
+func look_vector() -> Vector2:
+	var stick := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	return stick * stick.length()
 
 
 func reset() -> void:

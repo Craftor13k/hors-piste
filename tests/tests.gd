@@ -1,5 +1,5 @@
 extends Node
-## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors|pad|lobby
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
 ## Par internet : --net=online_host et --net=online_join, avec --relay=ws://…
@@ -34,7 +34,7 @@ func _ready() -> void:
 		await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors"]:
+		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "pad", "lobby"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -541,6 +541,64 @@ func _test_catch() -> void:
 	await _frames(2)
 	check(not santa.touches(player), "il n'attrape pas à travers un mur")
 	wall.queue_free()
+
+
+func _stick(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+
+
+## À la manette, le stick droit suffit pour tourner et viser un objet.
+func _test_pad() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	var player: Player = main.player
+	var yaw := player.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	await _frames(20)
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	check(player.rotation.y < yaw - 0.5, "stick droit vers la droite : le joueur tourne à droite")
+	await _frames(2)
+	yaw = player.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 0.15)
+	await _frames(20)
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	check(is_equal_approx(player.rotation.y, yaw), "un stick mal centré ne fait pas tourner")
+	_stick(JOY_AXIS_RIGHT_Y, 1.0)
+	await _frames(20)
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	check(player.camera.rotation.x < -0.5, "stick droit vers le bas : le regard descend")
+
+
+## Transitions avec leurs vrais fondus, et recherche de parties.
+func _test_lobby() -> void:
+	Game.fast = false
+	# Hôte perdu : au début du fondu, une fois l'écran noir passé, puis avec
+	# un second changement de phase en attente.
+	for case: Array in [["pendant le fondu", 10, false], ["pendant l'ouverture", 60, false], ["avec une phase en attente", 10, true]]:
+		check(Net.host(24598), "la partie est hébergée")
+		Net.travel("ski")
+		await _until(func() -> bool: return main.phase == "ski" and not main.busy, 300)
+		Net.travel("locker")
+		if case[2]:
+			Net.travel("night")
+		await _frames(case[1])
+		check(main.busy, "la transition est en cours")
+		Net._fail("L'hôte a quitté la partie.")
+		await _frames(240)
+		check(main.phase == "menu" and main.player == null and main.hud.menu_open(), "hôte perdu %s : retour au menu" % case[0])
+		check(main.hud._black.color.a < 0.01 and not main.busy, "hôte perdu %s : l'écran n'est pas noir" % case[0])
+	main._on_play()
+	check(await _until(func() -> bool: return main.phase == "ski" and not main.busy, 300), "on peut relancer une partie")
+	Game.fast = true
+	Net.search()
+	var sender := PacketPeerUDP.new()
+	sender.set_dest_address("127.0.0.1", Net.DISCOVERY_PORT)
+	sender.put_packet(Net.VERSION.to_utf8_buffer())
+	check(await _until(func() -> bool: return Net.hosts.has("127.0.0.1"), 60), "une partie annoncée apparaît dans la liste")
+	Net.stop_search()
 
 
 ## Changer une touche, échanger en cas de conflit, enregistrer, réinitialiser.

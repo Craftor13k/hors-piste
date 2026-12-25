@@ -9,6 +9,7 @@ const WALK_SPEED := 3.0
 const RUN_SPEED := 4.7
 const CROUCH_SPEED := 1.5
 const MAX_SKI_SPEED := 17.0
+const STICK_LOOK_SPEED := 2.8 ## Radians par seconde, stick droit à fond.
 const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
 const STATE_EVERY := 3 ## Envoi réseau toutes les 3 images physiques (20 Hz).
 
@@ -127,7 +128,7 @@ func _look(delta: Vector2) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	_look(Game.look_delta * 0.005)
+	_look(Game.look_delta * 0.005 + Game.look_vector() * STICK_LOOK_SPEED * dt)
 	Game.look_delta = Vector2.ZERO
 	match mode:
 		Mode.WALK:

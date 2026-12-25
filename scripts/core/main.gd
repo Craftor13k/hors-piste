@@ -19,6 +19,7 @@ var player: Player
 var phase := ""
 var busy := false
 var _pending: Array = []
+var _trip := 0 ## Numéro de transition : une transition annulée ne reprend pas.
 
 
 func _ready() -> void:
@@ -84,7 +85,7 @@ func _on_play() -> void:
 func _on_quit() -> void:
 	get_tree().paused = false
 	Net.leave()
-	busy = false
+	_cancel_trip()
 	_title()
 
 
@@ -131,7 +132,7 @@ func _on_leave_lobby() -> void:
 
 func _on_lost(reason: String) -> void:
 	get_tree().paused = false
-	busy = false
+	_cancel_trip()
 	_title()
 	hud.note(reason)
 
@@ -221,13 +222,25 @@ func _clear() -> void:
 		player = null
 
 
+## Abandonne le changement de phase en cours et rend l'écran visible.
+func _cancel_trip() -> void:
+	_trip += 1
+	_pending = []
+	busy = false
+	hud.fade(0.0)
+
+
 func go(next: String, _seed := 0) -> void:
 	if busy:
 		_pending = [next, _seed]
 		return
 	busy = true
+	_trip += 1
+	var trip := _trip
 	hud.hide_menu(next != "descent")
 	await hud.fade(1.0)
+	if trip != _trip:
+		return
 	hud.set_status("")
 	Game.say("")
 	Game.prompt_changed.emit("")
@@ -238,6 +251,8 @@ func go(next: String, _seed := 0) -> void:
 	else:
 		_load(next)
 	await hud.fade(0.0)
+	if trip != _trip:
+		return
 	busy = false
 	if not _pending.is_empty():
 		var again := _pending

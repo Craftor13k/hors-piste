@@ -5,7 +5,7 @@
 godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
-suites=(maze story chalet descent touch crash aim catch screen controls doors)
+suites=(maze story chalet descent touch crash aim catch screen controls doors pad lobby)
 nets=(host join online_host online_join)
 declare -A pids
 
