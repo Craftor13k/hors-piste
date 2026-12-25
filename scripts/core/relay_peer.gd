@@ -1,0 +1,192 @@
+class_name RelayPeer
+extends MultiplayerPeerExtension
+## Transport par internet : tous les joueurs se connectent en WebSocket à un
+## relais, qui fait suivre les messages. Rien à ouvrir sur la box, et cela
+## marche aussi dans un navigateur (iPhone). Le reste du jeu ne voit pas la
+## différence avec le réseau local.
+
+const PING_EVERY := 5.0
+const SILENCE := 16.0
+const MAX_PACKET := 32000
+const CROWDED := 24000 ## Octets en attente au-delà desquels on saute des positions.
+
+var refusal := "" ## Motif donné par le relais : taken, none, version, playing, full.
+var _ws := WebSocketPeer.new()
+var _hosting := false
+var _id := 0
+var _status := CONNECTION_DISCONNECTED
+var _peers: Array[int] = []
+var _incoming: Array[Dictionary] = []
+var _target := 0
+var _channel := 0
+var _mode := TRANSFER_MODE_RELIABLE
+var _refusing := false
+var _last_poll := 0
+var _ping_in := PING_EVERY
+var _silent := 0.0
+
+
+func open(relay: String, room: String, hosting: bool, version: String) -> Error:
+	_hosting = hosting
+	_id = 1 if hosting else 0
+	_ws.inbound_buffer_size = 1 << 18
+	_ws.outbound_buffer_size = 1 << 18
+	var error := _ws.connect_to_url("%s/room/%s?host=%d&v=%s" % [relay, room, int(hosting), version.uri_encode()])
+	_status = CONNECTION_CONNECTING if error == OK else CONNECTION_DISCONNECTED
+	_last_poll = Time.get_ticks_msec()
+	return error
+
+
+func _poll() -> void:
+	if _status == CONNECTION_DISCONNECTED:
+		return
+	# Plafonné : une phase longue à charger ne doit pas passer pour une coupure.
+	var dt := minf((Time.get_ticks_msec() - _last_poll) / 1000.0, 0.5)
+	_last_poll = Time.get_ticks_msec()
+	_ws.poll()
+	while _ws.get_ready_state() != WebSocketPeer.STATE_CONNECTING and _ws.get_available_packet_count() > 0:
+		_silent = 0.0
+		var packet := _ws.get_packet()
+		if _ws.was_string_packet():
+			_control(packet.get_string_from_utf8())
+		elif packet.size() > 5:
+			_incoming.append({"from": packet.decode_s32(0), "mode": packet[4] & 3, "channel": packet[4] >> 2, "data": packet.slice(5)})
+	if _ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		# Le motif voyage dans la fermeture : un dernier message peut se perdre.
+		if _ws.get_close_code() == 4000:
+			refusal = _ws.get_close_reason()
+		_shut()
+	elif _status == CONNECTION_CONNECTED:
+		_silent += dt
+		_ping_in -= dt
+		if _ping_in <= 0.0:
+			_ping_in = PING_EVERY
+			_ws.send_text("ping")
+		if _silent > SILENCE:
+			_ws.close()
+			_shut()
+
+
+func _control(text: String) -> void:
+	if text == "pong":
+		return
+	var data: Variant = JSON.parse_string(text)
+	if not data is Dictionary:
+		return
+	match data.get("t"):
+		"hi":
+			_id = int(data.id)
+			_status = CONNECTION_CONNECTED
+			for id: float in data.peers:
+				_add(int(id))
+		"join":
+			_add(int(data.id))
+		"leave":
+			_peers.erase(int(data.id))
+			peer_disconnected.emit(int(data.id))
+
+
+func _add(id: int) -> void:
+	_peers.append(id)
+	peer_connected.emit(id)
+
+
+func _shut() -> void:
+	_status = CONNECTION_DISCONNECTED
+	_incoming.clear()
+	_peers.clear()
+
+
+func _close() -> void:
+	_ws.close()
+	_ws.poll()
+	_shut()
+
+
+func _put_packet_script(buffer: PackedByteArray) -> Error:
+	if _status != CONNECTION_CONNECTED:
+		return ERR_UNCONFIGURED
+	# Connexion lente : mieux vaut sauter une position que prendre du retard.
+	if _mode != TRANSFER_MODE_RELIABLE and _ws.get_current_outbound_buffered_amount() > CROWDED:
+		return OK
+	var packet := PackedByteArray()
+	packet.resize(5)
+	packet.encode_s32(0, _target)
+	packet[4] = int(_mode) | (_channel << 2)
+	packet.append_array(buffer)
+	return _ws.send(packet)
+
+
+func _get_packet_script() -> PackedByteArray:
+	return PackedByteArray() if _incoming.is_empty() else _incoming.pop_front().data
+
+
+func _get_available_packet_count() -> int:
+	return _incoming.size()
+
+
+func _get_packet_peer() -> int:
+	return _incoming[0].from if not _incoming.is_empty() else 0
+
+
+func _get_packet_mode() -> MultiplayerPeer.TransferMode:
+	return _incoming[0].mode if not _incoming.is_empty() else TRANSFER_MODE_RELIABLE
+
+
+func _get_packet_channel() -> int:
+	return _incoming[0].channel if not _incoming.is_empty() else 0
+
+
+func _get_max_packet_size() -> int:
+	return MAX_PACKET
+
+
+func _get_connection_status() -> MultiplayerPeer.ConnectionStatus:
+	return _status
+
+
+func _get_unique_id() -> int:
+	return _id
+
+
+func _is_server() -> bool:
+	return _hosting
+
+
+## Chacun voit déjà tous les autres : l'hôte n'a rien à relayer.
+func _is_server_relay_supported() -> bool:
+	return false
+
+
+func _set_target_peer(peer: int) -> void:
+	_target = peer
+
+
+func _set_transfer_channel(channel: int) -> void:
+	_channel = channel
+
+
+func _get_transfer_channel() -> int:
+	return _channel
+
+
+func _set_transfer_mode(mode: MultiplayerPeer.TransferMode) -> void:
+	_mode = mode
+
+
+func _get_transfer_mode() -> MultiplayerPeer.TransferMode:
+	return _mode
+
+
+func _set_refuse_new_connections(refuse: bool) -> void:
+	if refuse != _refusing and _status == CONNECTION_CONNECTED:
+		_ws.send_text("lock" if refuse else "unlock")
+	_refusing = refuse
+
+
+func _is_refusing_new_connections() -> bool:
+	return _refusing
+
+
+func _disconnect_peer(_peer: int, _force: bool) -> void:
+	pass

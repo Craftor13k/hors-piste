@@ -1,5 +1,5 @@
 extends Node
-## Multijoueur en réseau local (ENet). L'hôte fait autorité sur les phases,
+## Multijoueur, en réseau local (ENet) ou par internet (RelayPeer). L'hôte fait autorité sur les phases,
 ## le Père Noël, les objets et les captures. En solo, tout passe par le même
 ## chemin : l'unique joueur est son propre hôte.
 
@@ -13,13 +13,21 @@ signal peer_left(peer: int)
 const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
-const VERSION := "hors-piste-0.2"
+const VERSION := "hors-piste-0.3"
 const JOIN_TIMEOUT := 8.0
+const REFUSALS := {
+	"none": "Aucune partie avec ce code.",
+	"version": "Les joueurs n'ont pas la même version du jeu.",
+	"playing": "Cette partie a déjà commencé.",
+	"full": "Cette partie est complète.",
+}
 
 var online := false
 var playing := false
 var epoch := 0 ## Numéro de phase : les messages d'une phase passée sont ignorés.
 var level_seed := 0
+var room := "" ## Code de la partie par internet, vide en réseau local.
+var relay_url: String = ProjectSettings.get_setting("hors_piste/relais", "")
 var hosts: Dictionary[String, int] = {}
 var _level: Node
 var _queue: Array[Array] = []
@@ -29,15 +37,21 @@ var _udp: PacketPeerUDP
 var _announcing := false
 var _beat := 0.0
 var _joining := 0.0
+var _room_tries := 0
+var _relay: RelayPeer ## Gardé ici : Godot oublie le pair avant de signaler l'échec.
+var _skip: Dictionary[String, bool] = {}
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--relay="):
+			relay_url = arg.trim_prefix("--relay=")
 	multiplayer.peer_connected.connect(func(_id: int) -> void: roster_changed.emit())
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func() -> void: _fail("Connexion impossible."))
-	multiplayer.server_disconnected.connect(func() -> void: _fail("L'hôte a quitté la partie."))
+	multiplayer.connection_failed.connect(_on_refused)
+	multiplayer.server_disconnected.connect(func() -> void: _fail("Connexion perdue." if is_relay_host() else "L'hôte a quitté la partie."))
 
 
 func me() -> int:
@@ -93,6 +107,43 @@ func join(address: String, port := PORT) -> bool:
 	return true
 
 
+## Par internet : crée un salon et renvoie vrai si la connexion démarre.
+func host_online() -> bool:
+	_room_tries = 0
+	return _open_room("%06d" % randi_range(0, 999999), true)
+
+
+func join_online(code: String) -> bool:
+	return code.length() == 6 and code.is_valid_int() and _open_room(code, false)
+
+
+func is_relay_host() -> bool:
+	return _relay != null and _relay._is_server()
+
+
+func _open_room(code: String, hosting: bool) -> bool:
+	leave()
+	var peer := RelayPeer.new()
+	if relay_url.is_empty() or peer.open(relay_url, code, hosting, VERSION) != OK:
+		return false
+	multiplayer.multiplayer_peer = peer
+	_relay = peer
+	online = true
+	room = code
+	_joining = JOIN_TIMEOUT
+	return true
+
+
+func _on_refused() -> void:
+	var refusal := _relay.refusal if _relay else ""
+	if refusal == "taken" and _room_tries < 5:
+		_room_tries += 1
+		# Le pair actuel est en cours de lecture : on le remplace juste après.
+		_open_room.call_deferred("%06d" % randi_range(0, 999999), true)
+		return
+	_fail(REFUSALS.get(refusal, "Connexion impossible."))
+
+
 func leave() -> void:
 	stop_search()
 	if online:
@@ -100,6 +151,8 @@ func leave() -> void:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	online = false
 	playing = false
+	room = ""
+	_relay = null
 	_joining = 0.0
 	_ready_peers.clear()
 
@@ -161,10 +214,13 @@ func stop_search() -> void:
 
 
 func _process(dt: float) -> void:
+	if _joining > 0.0 and is_relay_host() and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_joining = 0.0
+		roster_changed.emit()
 	if _joining > 0.0:
 		_joining -= dt
 		if _joining <= 0.0:
-			_fail("Aucune réponse. Vérifiez que vous êtes sur le même Wi-Fi.")
+			_fail("Aucune réponse. Vérifiez que vous êtes sur le même Wi-Fi." if room.is_empty() else "Le serveur ne répond pas. Vérifiez votre connexion internet.")
 	if _udp == null:
 		return
 	if _announcing:
@@ -280,14 +336,22 @@ func tell(what: String, args := []) -> void:
 		_tell.rpc(epoch, what, args)
 
 
+## Par internet, une position sur deux suffit : moins de données mobiles.
+func _thin(key: String) -> bool:
+	if room.is_empty():
+		return false
+	_skip[key] = not _skip.get(key, false)
+	return _skip[key]
+
+
 ## Hôte vers les autres, sans garantie : positions fréquentes.
 func stream(what: String, args := []) -> void:
-	if online and is_host():
+	if online and is_host() and not _thin(what):
 		_stream.rpc(epoch, what, args)
 
 
 func send_state(state: Array) -> void:
-	if online and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+	if online and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED and not _thin("state"):
 		_state.rpc(epoch, state)
 
 

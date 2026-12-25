@@ -6,6 +6,8 @@ signal play_pressed
 signal host_pressed
 signal join_pressed(address: String)
 signal leave_pressed
+signal online_pressed
+signal code_entered(code: String)
 signal quit_pressed
 
 var _root := Control.new()
@@ -30,6 +32,14 @@ var _back: Button
 var _quit: Button
 var _screen: Button
 var _exit: Button
+var _together: Button
+var _online: Button
+var _with_code: Button
+var _controls: Button
+var _panel := ControlsPanel.new()
+var _keypad := GridContainer.new()
+var _code := ""
+var _paused := false
 var _crosshair := Control.new()
 var _touch := Node2D.new()
 var _knob := Sprite2D.new()
@@ -61,7 +71,7 @@ func _ready() -> void:
 	_build_menu()
 	Game.objective_changed.connect(func(text: String) -> void: _objective.text = text)
 	Game.prompt_changed.connect(func(text: String) -> void:
-		_prompt.text = "" if text.is_empty() else ("[Agir]  " if _touch.visible else "[E]  ") + text
+		_prompt.text = "" if text.is_empty() else ("[Agir]  " if _touch.visible else "[%s]  " % Controls.name_of("interact")) + text
 		_crosshair.queue_redraw())
 	Game.inventory_changed.connect(_show_items)
 	Game.message_shown.connect(_show_message)
@@ -117,8 +127,18 @@ func _build_menu() -> void:
 	_address.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_address.add_theme_font_size_override("font_size", 22)
 	_play = _button("Jouer seul", 26)
-	_host = _button("Héberger une partie")
-	_join = _button("Rejoindre une partie")
+	_together = _button("Jouer à plusieurs")
+	_online = _button("Créer une partie en ligne")
+	_with_code = _button("Rejoindre avec un code")
+	_host = _button("Même Wi-Fi : héberger", 20)
+	_join = _button("Même Wi-Fi : rejoindre", 20)
+	_controls = _button("Contrôles", 20)
+	_together.pressed.connect(show_together)
+	_online.pressed.connect(func() -> void: online_pressed.emit())
+	_with_code.pressed.connect(show_code)
+	_controls.pressed.connect(func() -> void: _show_only([_panel, _back]))
+	_panel.setup(_button)
+	_build_keypad()
 	_connect = _button("Se connecter")
 	_back = _button("Retour")
 	_quit = _button("Menu principal")
@@ -128,7 +148,7 @@ func _build_menu() -> void:
 	_exit.pressed.connect(func() -> void: get_tree().quit())
 	Game.fullscreen_changed.connect(_update_screen_button)
 	_update_screen_button()
-	for node: Control in [_title, _subtitle, _roster, _found, _address, _connect, _play, _host, _join, _back, _quit, _screen, _exit, _note]:
+	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, _controls, _screen, _back, _quit, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 	_host.pressed.connect(func() -> void: host_pressed.emit())
@@ -136,7 +156,11 @@ func _build_menu() -> void:
 	_connect.pressed.connect(func() -> void:
 		if not _address.text.strip_edges().is_empty():
 			join_pressed.emit(_address.text.strip_edges()))
-	_back.pressed.connect(func() -> void: leave_pressed.emit())
+	_back.pressed.connect(func() -> void:
+		if _paused:
+			_show_only(_pause_buttons())
+		else:
+			leave_pressed.emit())
 	_quit.pressed.connect(func() -> void: quit_pressed.emit())
 	_root.add_child(_menu)
 
@@ -146,15 +170,56 @@ func _update_screen_button() -> void:
 
 
 func _home_buttons() -> Array:
-	return [_subtitle, _play, _host, _join] + ([_screen, _exit] if Game.can_fullscreen else [])
+	return [_subtitle, _play, _together] + ([] if Game.touch else [_controls]) + ([_screen, _exit] if Game.can_fullscreen else [])
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _play, _quit] + ([_screen] if Game.can_fullscreen else [])
+	return [_subtitle, _play, _quit] + ([] if Game.touch else [_controls]) + ([_screen] if Game.can_fullscreen else [])
+
+
+func _build_keypad() -> void:
+	_keypad.columns = 3
+	_keypad.add_theme_constant_override("h_separation", 10)
+	_keypad.add_theme_constant_override("v_separation", 10)
+	for key: String in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Effacer", "0", "OK"]:
+		var button := _button(key)
+		button.custom_minimum_size = Vector2(120, 58)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(func() -> void: _type_code(key))
+		_keypad.add_child(button)
+
+
+## Code au pavé affiché (le clavier des iPhone est peu fiable) ou au clavier.
+func _type_code(key: String) -> void:
+	if key == "Effacer":
+		_code = _code.left(-1)
+	elif key == "OK":
+		if _code.length() == 6:
+			code_entered.emit(_code)
+		else:
+			note("Le code a 6 chiffres.")
+		return
+	elif _code.length() < 6:
+		_code += key
+	_roster.text = "Code de la partie :   " + spaced(_code + "______".left(6 - _code.length()))
+
+
+static func spaced(code: String) -> String:
+	return code.left(3) + " " + code.substr(3)
+
+
+func show_code() -> void:
+	_show_only([_roster, _keypad, _back])
+	_code = ""
+	_type_code("Effacer")
+
+
+func show_together() -> void:
+	_show_only([_online, _with_code, _back] if Game.on_web else [_online, _with_code, _host, _join, _back])
 
 
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _found, _address, _connect, _play, _host, _join, _back, _quit, _screen, _exit]:
+	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, _controls, _back, _quit, _screen, _exit]:
 		node.visible = node in nodes
 	_note.text = ""
 
@@ -163,6 +228,7 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 	_title.text = title
 	_subtitle.text = subtitle
 	_play.text = button
+	_paused = not home and button == "Reprendre"
 	_menu.visible = true
 	_crosshair.visible = false
 	_show_only(_home_buttons() if home else _pause_buttons())
@@ -216,7 +282,7 @@ func menu_open() -> bool:
 func hide_menu(aiming := true) -> void:
 	_menu.visible = false
 	_crosshair.visible = aiming
-	_touch.visible = DisplayServer.is_touchscreen_available()
+	_touch.visible = Game.touch
 	if not _touch.visible:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -264,20 +330,20 @@ func _process(dt: float) -> void:
 func _build_touch() -> void:
 	add_child(_touch)
 	_knob.texture = _disc(110)
-	_knob.modulate = Color(1, 1, 1, 0.5)
+	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
 	_touch.add_child(_knob)
 	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)]]:
 		var button := TouchScreenButton.new()
 		button.texture_normal = _disc(110)
 		button.action = spec[0]
-		button.modulate = Color(1, 1, 1, 0.6)
+		button.self_modulate = Color(0.08, 0.14, 0.3, 0.6)
 		button.set_meta("corner", spec[2])
 		var label := Label.new()
 		label.text = spec[1]
 		label.size = Vector2(110, 110)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_color_override("font_color", Color("10182a"))
+		label.add_theme_color_override("font_color", Color.WHITE)
 		button.add_child(label)
 		_touch.add_child(button)
 	get_viewport().size_changed.connect(_layout_touch)
@@ -316,6 +382,14 @@ func _on_button(point: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if _keypad.is_visible_in_tree() and event is InputEventKey and event.pressed and not event.echo:
+		var typed := char((event as InputEventKey).unicode)
+		if typed.is_valid_int():
+			_type_code(typed)
+		elif event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_type_code("OK")
+		elif event.keycode == KEY_BACKSPACE:
+			_type_code("Effacer")
 	if not _touch.visible:
 		return
 	if event is InputEventScreenTouch:

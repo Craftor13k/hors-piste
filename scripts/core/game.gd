@@ -15,27 +15,33 @@ const SETTINGS := "user://settings.cfg"
 var items: Array[String] = []
 var chances := MAX_CHANCES
 var fast := false ## Vrai dans les tests : aucun fondu ni attente.
-var low_quality := OS.has_feature("mobile") ## Moins de détails et d'ombres sur téléphone.
-var can_fullscreen := not OS.has_feature("mobile")
+var on_web := OS.has_feature("web")
+## Commandes tactiles : téléphones, et navigateurs de téléphone (iPhone).
+var touch := OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
+var low_quality := OS.has_feature("mobile") or OS.has_feature("web") ## Moins de détails et d'ombres sur téléphone.
+var can_fullscreen := not OS.has_feature("mobile") and not OS.has_feature("web")
 var fullscreen := false
 var joystick := Vector2.ZERO
 var look_delta := Vector2.ZERO
 
 
 func _ready() -> void:
-	_action("left", [KEY_A, KEY_LEFT], JOY_AXIS_LEFT_X, -1.0)
-	_action("right", [KEY_D, KEY_RIGHT], JOY_AXIS_LEFT_X, 1.0)
-	_action("forward", [KEY_W, KEY_UP], JOY_AXIS_LEFT_Y, -1.0)
-	_action("back", [KEY_S, KEY_DOWN], JOY_AXIS_LEFT_Y, 1.0)
-	_action("run", [KEY_SHIFT], -1, 0.0, JOY_BUTTON_LEFT_STICK)
-	_action("crouch", [KEY_CTRL, KEY_C], -1, 0.0, JOY_BUTTON_B)
-	_action("interact", [KEY_E], -1, 0.0, JOY_BUTTON_A)
-	_action("lamp", [KEY_F], -1, 0.0, JOY_BUTTON_Y)
-	_action("pause", [KEY_ESCAPE], -1, 0.0, JOY_BUTTON_START)
+	_gamepad("left", JOY_AXIS_LEFT_X, -1.0)
+	_gamepad("right", JOY_AXIS_LEFT_X, 1.0)
+	_gamepad("forward", JOY_AXIS_LEFT_Y, -1.0)
+	_gamepad("back", JOY_AXIS_LEFT_Y, 1.0)
+	_gamepad("run", -1, 0.0, JOY_BUTTON_LEFT_STICK)
+	_gamepad("crouch", -1, 0.0, JOY_BUTTON_B)
+	_gamepad("interact", -1, 0.0, JOY_BUTTON_A)
+	_gamepad("lamp", -1, 0.0, JOY_BUTTON_Y)
+	_gamepad("pause", -1, 0.0, JOY_BUTTON_START)
+	Controls.apply()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var settings := ConfigFile.new()
-	if can_fullscreen and DisplayServer.get_name() != "headless" and settings.load(SETTINGS) == OK:
-		set_fullscreen(settings.get_value("display", "fullscreen", false))
+	if DisplayServer.get_name() != "headless" and settings.load(SETTINGS) == OK:
+		Controls.load_from(settings)
+		if can_fullscreen and settings.get_value("display", "fullscreen", false):
+			set_fullscreen(true)
 
 
 ## F11 ou Alt+Entrée. Traité avant l'interface, pour qu'Entrée n'active rien.
@@ -52,19 +58,21 @@ func set_fullscreen(on: bool) -> void:
 	fullscreen = on
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 	fullscreen_changed.emit()
-	if not fast:
-		var settings := ConfigFile.new()
-		settings.set_value("display", "fullscreen", on)
-		settings.save(SETTINGS)
+	save_settings()
 
 
-## Touches physiques : ZQSD sur un clavier AZERTY, WASD sur un QWERTY.
-func _action(action: String, keys: Array, axis := -1, value := 0.0, button := -1) -> void:
+func save_settings() -> void:
+	if fast:
+		return
+	var settings := ConfigFile.new()
+	settings.set_value("display", "fullscreen", fullscreen)
+	Controls.save_to(settings)
+	settings.save(SETTINGS)
+
+
+## Manette. Le clavier et la souris sont gérés par Controls.
+func _gamepad(action: String, axis := -1, value := 0.0, button := -1) -> void:
 	InputMap.add_action(action, 0.25)
-	for key: Key in keys:
-		var event := InputEventKey.new()
-		event.physical_keycode = key
-		InputMap.action_add_event(action, event)
 	if axis >= 0:
 		var motion := InputEventJoypadMotion.new()
 		motion.axis = axis as JoyAxis

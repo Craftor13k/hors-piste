@@ -57,6 +57,7 @@ func _ready() -> void:
 	_gear("Enlever les chaussures de ski", Vector3(0.6, 0.85, 0))
 	_gear("Poser le casque et le masque", Vector3(-3.4, 1.4, 1.5))
 	_exit = Interactable.create(self, Vector3(0, 1.3, -4.25), "Sortir", _leave, 3.0, Vector3(1.8, 2.5, 0.3))
+	_exit.auto = true
 
 
 const Resort := preload("res://scripts/world/resort.gd")

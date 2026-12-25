@@ -6,7 +6,7 @@ config/name="Hors-Piste"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.svg"
 config/quit_on_go_back=false
-config/version="0.2.1"
+config/version="0.3.0"
 config/features=PackedStringArray("4.8", "Mobile")
 
 [autoload]
@@ -23,6 +23,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
+[hors_piste]
+
+relais=""
+
 [input_devices]
 
 pointing/emulate_touch_from_mouse=false
@@ -35,5 +39,6 @@ pointing/emulate_mouse_from_touch=true
 [rendering]
 
 renderer/rendering_method="mobile"
+renderer/rendering_method.web="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1

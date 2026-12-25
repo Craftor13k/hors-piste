@@ -1,6 +1,8 @@
 .godot/
 .import/
 build/
+node_modules/
+.wrangler/
 *.tmp
 *.apk
 *.aab

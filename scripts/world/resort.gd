@@ -210,7 +210,7 @@ func _lodge() -> void:
 	Scenery.cabin(self, at, Vector3(14, 4.2, 9), Color("a87447"), false)
 	_props.at(at).box(Vector3(4.6, 0.9, 0.12), Vector3(0, 3.3, 4.75), Color("2d3a5a"))
 	_label("VESTIAIRES", at + Vector3(0, 3.3, 4.83), 0.0072)
-	Interactable.create(self, at + Vector3(0, 1.3, 4.8), "Entrer au vestiaire", _enter_lodge, 4.0, Vector3(2.0, 2.6, 0.5))
+	Interactable.create(self, at + Vector3(0, 1.3, 4.8), "Entrer au vestiaire", _enter_lodge, 4.0, Vector3(2.0, 2.6, 0.5)).auto = true
 
 
 func _enter_lodge() -> void:
@@ -319,7 +319,7 @@ func _chalet_outside() -> void:
 		_glow.at(p).ball(0.12, Vector3(0, 1.56, 0), Color("ffb347"))
 		if i % 2 == 0:
 			bulb(p + Vector3.UP * 1.6, Color("ffa347"), 1.0, 6)
-	Interactable.create(self, at + Vector3(0, 1.3, 5.3), "Entrer dans le chalet", func() -> void: Net.ready_for("chalet"), 4.0, Vector3(2.0, 2.6, 0.5))
+	Interactable.create(self, at + Vector3(0, 1.3, 5.3), "Entrer dans le chalet", func() -> void: Net.ready_for("chalet"), 4.0, Vector3(2.0, 2.6, 0.5)).auto = true
 
 
 # --- Déroulement ----------------------------------------------------------------

@@ -1,6 +1,7 @@
 name: ci
 # Chaque push sur main et chaque pull request : tests, puis construction de
-# l'APK et de la version Windows, puis démarrage réel de la version Windows.
+# l'APK, des versions Windows et web, puis démarrage réel de ces deux dernières.
+# Sur main, la version web est mise en ligne (GitHub Pages).
 # Un tag vX.Y.Z publie en plus une release.
 on:
   push:
@@ -29,8 +30,20 @@ jobs:
           mv "$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot"
       - name: Importer
         run: '"$RUNNER_TEMP/godot" --headless --path . --import'
-      - name: Tester (dont une partie à deux en réseau)
-        run: bash tests/run.sh "$RUNNER_TEMP/godot"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Lancer le vrai relais internet
+        working-directory: relay
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npm install --no-audit --no-fund
+          nohup npx wrangler dev --port 8787 > "$RUNNER_TEMP/relay.log" 2>&1 &
+          curl -fsS --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/
+      - name: Tester (dont des parties à deux, en local et par le relais)
+        run: |
+          RELAY=ws://127.0.0.1:8787 bash tests/run.sh "$RUNNER_TEMP/godot" || { cat "$RUNNER_TEMP/relay.log"; exit 1; }
 
   build:
     needs: tests
@@ -54,14 +67,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates/4.8.stable
-          key: godot-templates-4.8-stable-1
+          key: godot-templates-4.8-stable-2
       - name: Installer les modèles d'export
         if: steps.templates.outputs.cache-hit != 'true'
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "$GODOT_URL/Godot_v4.8-stable_export_templates.tpz"
           dir="$HOME/.local/share/godot/export_templates/4.8.stable"
           mkdir -p "$dir"
-          unzip -q -j "$RUNNER_TEMP/templates.tpz" templates/version.txt templates/android_debug.apk templates/windows_release_x86_64.exe -d "$dir"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" templates/version.txt templates/android_debug.apk templates/windows_release_x86_64.exe templates/web_nothreads_release.zip -d "$dir"
       - name: Installer Godot et le SDK Android
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/godot.zip" "$GODOT_URL/Godot_v4.8-stable_linux.x86_64.zip"
@@ -90,12 +103,14 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
-          mkdir -p build/windows
+          mkdir -p build/windows build/web
           "$RUNNER_TEMP/godot" --headless --path . --import
           "$RUNNER_TEMP/godot" --headless --path . --export-debug "Android" build/hors-piste-android-arm64.apk
           "$RUNNER_TEMP/godot" --headless --path . --export-debug "Android universel" build/hors-piste-android-universel.apk
           "$RUNNER_TEMP/godot" --headless --path . --export-release "Windows" build/windows/HorsPiste.exe
           test -s build/windows/HorsPiste.exe
+          "$RUNNER_TEMP/godot" --headless --path . --export-release "Web" build/web/index.html
+          test -s build/web/index.wasm
           (cd build/windows && zip -q ../hors-piste-windows.zip HorsPiste.exe)
       - name: Vérifier les APK
         run: |
@@ -110,6 +125,10 @@ jobs:
           path: |
             build/*.apk
             build/*.zip
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
           retention-days: 7
 
   # L'application exportée doit démarrer et charger toutes ses phases.
@@ -133,9 +152,48 @@ jobs:
           if (Select-String -Path jeu.log -Pattern "ERROR") { throw "Erreurs pendant le chargement." }
           if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 5) { throw "Toutes les phases n'ont pas été chargées." }
 
+  # Même vérification dans un vrai navigateur.
+  smoke-web:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+      - name: Lancer la version web
+        run: |
+          mkdir site && tar -xf artifact.tar -C site
+          sed -i 's/"args":\[\]/"args":["--","--smoke"]/' site/index.html
+          grep -q -- --smoke site/index.html
+          python3 -m http.server 8000 --directory site > /dev/null 2>&1 &
+          sleep 1
+          timeout 240 google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging=stderr --user-data-dir="$RUNNER_TEMP/chrome" http://localhost:8000/ > jeu.log 2>&1 &
+          for i in $(seq 230); do
+            [ "$(grep -c 'smoke ok' jeu.log)" -ge 5 ] && break
+            sleep 1
+          done
+          grep CONSOLE jeu.log
+          [ "$(grep -c 'smoke ok' jeu.log)" -ge 5 ]
+          ! grep CONSOLE jeu.log | grep -E 'ERROR:|SCRIPT ERROR'
+
+  pages:
+    if: github.ref == 'refs/heads/main'
+    needs: [smoke, smoke-web]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: smoke
+    needs: [smoke, smoke-web]
     runs-on: ubuntu-latest
     permissions:
       contents: write

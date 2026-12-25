@@ -9,6 +9,7 @@ const WALK_SPEED := 3.0
 const RUN_SPEED := 4.7
 const CROUCH_SPEED := 1.5
 const MAX_SKI_SPEED := 17.0
+const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
 const STATE_EVERY := 3 ## Envoi réseau toutes les 3 images physiques (20 Hz).
 
 var mode := Mode.WALK
@@ -30,6 +31,7 @@ var _breath_in := 1.5
 var _shown := ""
 var _tick := 0
 var _shake := 0.0
+var _door: Interactable ## Dernière porte poussée : il faut s'en écarter pour recommencer.
 
 
 func _ready() -> void:
@@ -136,6 +138,7 @@ func _physics_process(dt: float) -> void:
 	camera.h_offset = sin(Time.get_ticks_msec() * 0.05) * _shake * 0.12
 	camera.v_offset = cos(Time.get_ticks_msec() * 0.063) * _shake * 0.12
 	_find_target()
+	_push_doors()
 	_breathe(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
@@ -209,6 +212,29 @@ func _ski(dt: float) -> void:
 	camera.position.y = lerpf(camera.position.y, 1.5, 8.0 * dt)
 	camera.rotation.z = lerpf(camera.rotation.z, -input.x * 0.07, 5.0 * dt)
 	camera.fov = lerpf(camera.fov, 75.0 + ski_speed * 0.7, 3.0 * dt)
+
+
+## Avancer contre une porte suffit à la franchir, sans viser ni appuyer.
+func _push_doors() -> void:
+	var chest := global_position + Vector3.UP * 0.9
+	if _door and (not is_instance_valid(_door) or _door.gap_to(chest) > 1.1):
+		_door = null
+	if _door or mode not in [Mode.WALK, Mode.SKI]:
+		return
+	var input := Game.move_vector()
+	var wish := basis * Vector3(input.x, 0, input.y)
+	if mode == Mode.SKI:
+		wish = -basis.z if ski_speed > 0.3 else Vector3.ZERO
+	for node in get_tree().get_nodes_in_group("interactable"):
+		var it := node as Interactable
+		if not it.auto or not it.enabled or it.gap_to(chest) > DOOR_CONTACT:
+			continue
+		var to := it.global_position - chest
+		if wish.length() > 0.3 and wish.normalized().dot(Vector3(to.x, 0, to.z).normalized()) > 0.4:
+			_door = it
+			# Différé : franchir une porte peut supprimer ce joueur.
+			it.use.call_deferred()
+			return
 
 
 ## Il faut viser : un rayon part du centre de l'écran, les murs l'arrêtent.

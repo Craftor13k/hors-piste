@@ -1,6 +1,6 @@
 # Hors-Piste
 
-Jeu d'horreur low-poly pour PC et Android, jouable seul ou jusqu'à 4 sur le même Wi-Fi. Fait avec Godot 4.8 (GDScript).
+Jeu d'horreur low-poly pour PC, iPhone (navigateur) et Android, jouable seul ou jusqu'à 4 par internet. Fait avec Godot 4.8 (GDScript).
 Univers, personnages, niveaux, modèles et sons originaux : tout est généré par le code du projet.
 
 ## Jouer
@@ -11,15 +11,20 @@ Télécharger la dernière version dans les [releases](../../releases) :
 - `hors-piste-android-universel.apk` : téléphones Android plus anciens ;
 - `hors-piste-windows.zip` : PC Windows.
 
+**iPhone et iPad** : ouvrir <https://craftor13k.github.io/hors-piste/> dans Safari, puis Partager → « Sur l'écran d'accueil » pour jouer en plein écran. Tenir le téléphone à l'horizontale.
+
 ### À plusieurs
 
-1. Tous les appareils sont sur le même Wi-Fi, avec la même version du jeu.
-2. Un joueur choisit **Héberger une partie**, les autres **Rejoindre une partie**.
-3. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte.
+Tout le monde doit avoir la même version du jeu.
+
+- **Par internet** : un joueur choisit **Créer une partie en ligne** et donne le code à 6 chiffres ; les autres choisissent **Rejoindre avec un code**. PC, Android et iPhone peuvent jouer ensemble.
+- **Sur le même Wi-Fi, sans internet** : **héberger** et **rejoindre**. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte. Pas disponible sur iPhone.
 
 Sous Windows, le pare-feu peut demander une autorisation au premier hébergement (ports UDP 24565 et 24566).
 
 ## Commandes
+
+Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer contre une porte suffit à la franchir.
 
 | Action | Clavier (AZERTY) | Manette |
 |---|---|---|

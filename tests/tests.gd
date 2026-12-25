@@ -1,7 +1,8 @@
 extends Node
-## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
+## Par internet : --net=online_host et --net=online_join, avec --relay=ws://…
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
 const MainScene := preload("res://scenes/main.tscn")
@@ -30,10 +31,10 @@ func _ready() -> void:
 	if not shots.is_empty():
 		await _screenshots(shots)
 	elif not net.is_empty():
-		await _test_net(net == "host")
+		await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen"]:
+		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -254,6 +255,12 @@ func _shot(folder: String, name: String) -> void:
 
 func _screenshots(folder: String) -> void:
 	await _shot(folder, "0_menu")
+	main.hud._controls.pressed.emit()
+	await _shot(folder, "0_controles")
+	main.hud.show_together()
+	await _shot(folder, "0_plusieurs")
+	main.hud.show_code()
+	await _shot(folder, "0_code")
 	for phase: String in ["ski", "locker", "night", "chalet", "descent"]:
 		main.hud.hide_menu()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -534,6 +541,124 @@ func _test_catch() -> void:
 	wall.queue_free()
 
 
+## Changer une touche, échanger en cas de conflit, enregistrer, réinitialiser.
+func _test_controls() -> void:
+	Controls.reset()
+	main._title()
+	main.hud._controls.pressed.emit()
+	check(main.hud._panel.visible, "le menu ouvre l'écran des contrôles")
+	main.hud._panel._wait_for("interact")
+	await _press(KEY_G)
+	check(Controls.keys.interact[0] == KEY_G, "la touche est changée")
+	check(main.hud._panel._buttons["interact"].text.contains("G"), "le bouton affiche la nouvelle touche")
+	Game.prompt_changed.emit("Ouvrir")
+	check(main.hud._prompt.text.begins_with("[G]"), "l'aide à l'écran suit")
+	var event := InputEventKey.new()
+	event.physical_keycode = KEY_G
+	check(event.is_action("interact"), "la nouvelle touche agit")
+	event.physical_keycode = KEY_E
+	check(not event.is_action("interact"), "l'ancienne n'agit plus")
+	Controls.assign("lamp", KEY_G)
+	check(Controls.keys.lamp[0] == KEY_G and Controls.keys.interact[0] == KEY_F, "deux actions échangent leur touche")
+	Controls.assign("run", -MOUSE_BUTTON_RIGHT)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_RIGHT
+	check(click.is_action("run"), "un bouton de souris convient aussi")
+	Controls.assign("forward", KEY_UP)
+	check(Controls.keys.forward == [KEY_UP], "une touche de secours peut devenir principale")
+	var saved := ConfigFile.new()
+	Controls.save_to(saved)
+	Controls.reset()
+	check(Controls.keys == Controls.DEFAULTS, "retour aux touches par défaut")
+	var copy := ConfigFile.new()
+	copy.parse(saved.encode_to_text())
+	Controls.load_from(copy)
+	check(Controls.keys.lamp[0] == KEY_G and Controls.keys.run[0] == -MOUSE_BUTTON_RIGHT, "les touches sont enregistrées")
+	saved.set_value("controls", "lamp", "n'importe quoi")
+	Controls.reset()
+	Controls.load_from(saved)
+	check(Controls.keys.lamp[0] == KEY_F, "un réglage illisible est ignoré")
+	var stick := InputEventJoypadButton.new()
+	stick.button_index = JOY_BUTTON_A
+	check(stick.is_action("interact"), "la manette marche toujours")
+	main.hud._panel._wait_for("interact")
+	await _press(KEY_ESCAPE)
+	check(main.hud._panel.waiting.is_empty(), "Échap annule")
+	Controls.reset()
+
+
+func _walk_into(from: Vector3, toward: Vector3, frames: int, done: Callable) -> bool:
+	var player: Player = main.player
+	player.place(Transform3D(Basis.IDENTITY, from).looking_at(Vector3(toward.x, from.y, toward.z)))
+	Input.action_press("forward")
+	var ok := await _until(done, frames)
+	_release()
+	return ok
+
+
+## Se coller à une porte suffit à la franchir.
+func _test_doors() -> void:
+	await _open("locker")
+	var count := [0]
+	var exit: Interactable = main.level._exit
+	var leave := exit.action
+	exit.action = func() -> void:
+		count[0] += 1
+		leave.call()
+	await _walk_into(Vector3(0, 0.05, -2.6), Vector3(0, 0, -5), 90, func() -> bool: return false)
+	check(main.phase == "locker" and count[0] == 1, "porte refusée : un seul essai par contact (%d)" % count[0])
+	main.level.removed = 3
+	main.player.place(Transform3D(Basis.IDENTITY, Vector3(0, 0.05, -2.0)))
+	await _frames(3)
+	main.player.place(Transform3D(Basis.IDENTITY, Vector3(0, 0.05, -4.0)))
+	await _frames(20)
+	check(main.phase == "locker", "rester immobile devant la porte ne l'ouvre pas")
+	main.player.rotation.y = PI
+	Input.action_press("forward")
+	await _frames(4)
+	_release()
+	check(main.phase == "locker", "s'en éloigner ne l'ouvre pas")
+	check(await _walk_into(Vector3(0, 0.05, -2.6), Vector3(0, 0, -5), 120, func() -> bool: return main.phase == "night"), "vestiaire : on sort en marchant")
+	var front: Vector3 = main.level.ground(main.level.CHALET)
+	check(await _walk_into(front + Vector3(0, 0.3, 8), front, 200, func() -> bool: return main.phase == "chalet"), "chalet : on entre en marchant")
+	await _frames(3)
+	main.level.santa.active = false
+	main.level.remaining.clear()
+	var gate: Vector3 = main.level.exit_door.global_position
+	check(await _walk_into(Vector3(gate.x - 1.8, 0.05, gate.z), gate, 150, func() -> bool: return main.phase == "descent"), "garage : on sort en marchant")
+	await _open("ski")
+	main.level.closed = true
+	var lodge: Vector3 = main.level.ground(main.level.LODGE)
+	main.player.place(Transform3D(Basis.IDENTITY, lodge + Vector3(0, 0.3, 9)))
+	main.player.ski_speed = 5.0
+	Input.action_press("forward")
+	check(await _until(func() -> bool: return main.phase == "locker", 200), "vestiaire : on entre à ski")
+	_release()
+
+
+## Salon par internet : codes, refus et connexion.
+func _test_room(hosting: bool) -> void:
+	const CODE := "424242"
+	var reasons: Array[String] = []
+	var note := func(reason: String) -> void: reasons.append(reason)
+	Net.lost.connect(note)
+	if hosting:
+		check(Net.host_online(), "un salon s'ouvre avec un code au hasard")
+		check(await _until(func() -> bool: return Net.is_relay_host() and Net._joining == 0.0 and Net.online, 600), "le relais accepte le salon")
+		check(Net.room.length() == 6 and main.hud._roster.text.contains(Hud.spaced(Net.room)), "le code est affiché")
+		check(Net._open_room(CODE, true), "salon de test")
+	else:
+		check(Net.join_online("000001"), "essai avec un mauvais code")
+		check(await _until(func() -> bool: return reasons.size() == 1, 600), "un code inconnu est refusé")
+		check(reasons == [Net.REFUSALS.none], "le motif est expliqué %s" % [reasons])
+		check(not Net.online, "on revient au menu")
+		await get_tree().create_timer(2.0).timeout
+		check(Net._open_room(CODE, true), "on demande un code déjà pris")
+		check(await _until(func() -> bool: return Net.room != CODE and Net._joining == 0.0 and Net.online, 600), "un autre code est tiré")
+		check(Net.join_online(CODE), "connexion avec le code")
+	Net.lost.disconnect(note)
+
+
 # --- Deux processus ---------------------------------------------------------------
 
 func _other() -> Node3D:
@@ -548,10 +673,12 @@ func _in_phase(name: String) -> bool:
 
 
 ## Les deux côtés déroulent le même scénario et vérifient ce qu'ils voient.
-func _test_net(hosting: bool) -> void:
+func _test_net(hosting: bool, online: bool) -> void:
 	print("== net ", "hôte" if hosting else "invité")
 	const TEST_PORT := 24599
-	if hosting:
+	if online:
+		await _test_room(hosting)
+	elif hosting:
 		check(Net.host(TEST_PORT), "la partie est hébergée")
 	else:
 		await get_tree().create_timer(1.0).timeout
