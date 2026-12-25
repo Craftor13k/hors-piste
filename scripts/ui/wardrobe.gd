@@ -13,8 +13,7 @@ func setup(make_button: Callable) -> void:
 		var label := Label.new()
 		label.text = Look.PARTS[part]
 		label.add_theme_font_size_override("font_size", 19)
-		label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-		label.add_theme_constant_override("outline_size", 8)
+		Fonts.glow(label)
 		add_child(label)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)

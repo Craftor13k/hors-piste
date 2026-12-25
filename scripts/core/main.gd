@@ -13,7 +13,7 @@ const PHASES := {
 	"descent": preload("res://scripts/world/descent.gd"),
 }
 
-const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(5.6, 1.5, 11.5))
+const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(0.7, 1.5, 11.5))
 
 var hud := Hud.new()
 var level: Level
@@ -332,7 +332,7 @@ func _menu_scene() -> void:
 	level.sky(Color("16244f"), Color("5a6ea8"), 0.55, Color("4a5c92"), 0.0016)
 	# Champ de vision étroit, comme au cinéma : la lune et les sommets paraissent
 	# énormes. La caméra recule d'autant pour garder la même scène.
-	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-14, 183, 0))
+	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-13, 187, 0))
 	Scenery.night_sky(level, moon.basis.z)
 	Scenery.mountains(level, Vector3(0, 0, -40), 300.0, 14, Color("46557c"))
 	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3dc"), Color("3a4a80"))
@@ -362,7 +362,7 @@ func _menu_scene() -> void:
 	_hero_home = Transform3D(Basis(Vector3.UP, PI + 0.35), Vector3(2.9, hill.call(2.9, -3.0), -3.0))
 	_dress_hero()
 	var shadow := Figure.santa()
-	shadow.position = Vector3(-2.6, hill.call(-2.6, -13.0), -13)
+	shadow.position = Vector3(1.2, hill.call(1.2, -13.0), -13)
 	shadow.rotation.y = PI - 0.2
 	level.add_child(shadow)
 	_camera = Camera3D.new()
@@ -390,7 +390,7 @@ func _menu_hero(dt: float) -> void:
 	if dressing:
 		var front := _hero_home.origin - _hero_home.basis.z * 8.4 + Vector3.UP * 1.25
 		view = Transform3D(Basis.IDENTITY, front).looking_at(_hero_home.origin + Vector3.UP * 1.0)
-		view.origin += view.basis.x * 1.35
+		view.origin -= view.basis.x * 0.95
 	_camera.transform = _camera.transform.interpolate_with(view, minf(1.0, 5.0 * dt))
 	_hovered = hud.at_home() and not Game.touch and _hero_at(get_viewport().get_mouse_position())
 	hero.outline(_hovered)

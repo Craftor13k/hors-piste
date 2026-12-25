@@ -41,14 +41,17 @@ func _ready() -> void:
 	_log.scroll_following = true
 	_log.mouse_filter = MOUSE_FILTER_IGNORE
 	_log.add_theme_font_size_override("normal_font_size", 18)
-	_log.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	_log.add_theme_constant_override("outline_size", 6)
+	_log.add_theme_color_override("font_outline_color", Color(Fonts.DARK, 0.3))
+	_log.add_theme_constant_override("outline_size", 7)
+	_log.add_theme_color_override("font_shadow_color", Color(Fonts.DARK, 0.25))
+	_log.add_theme_constant_override("shadow_outline_size", 16)
+	_log.add_theme_constant_override("shadow_offset_x", 0)
+	_log.add_theme_constant_override("shadow_offset_y", 0)
 	add_child(_log)
 	_hint.position = Vector2(510, 111)
 	_hint.add_theme_font_size_override("font_size", 18)
 	_hint.add_theme_color_override("font_color", Color("ffc25c"))
-	_hint.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	_hint.add_theme_constant_override("outline_size", 6)
+	Fonts.glow(_hint, true)
 	_hint.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_hint)
 	Net.chat_received.connect(add_line)

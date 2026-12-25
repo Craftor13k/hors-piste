@@ -1280,12 +1280,12 @@ func _test_new_keys() -> void:
 		key.location = location
 		return key.is_action(action)
 	check(hit.call("run", KEY_X) and hit.call("forward", KEY_W) and hit.call("interact", -MOUSE_BUTTON_RIGHT), "W avance, X court, clic droit agit")
-	check(hit.call("crouch", KEY_SHIFT, KEY_LOCATION_LEFT) and hit.call("swap", KEY_H), "Maj gauche accroupit, H change de main")
+	check(hit.call("crouch", KEY_SHIFT, KEY_LOCATION_LEFT) and hit.call("swap", KEY_Z), "Maj gauche accroupit, Z change de main")
 	var slots: Array[int] = [-MOUSE_BUTTON_XBUTTON2, KEY_SECTION, KEY_E, KEY_R, KEY_F, KEY_C, KEY_G, KEY_Q, -MOUSE_BUTTON_XBUTTON1]
 	check(range(9).all(func(i: int) -> bool: return hit.call("slot_%d" % (i + 1), slots[i])), "les neuf cases ont leurs touches")
 	check(Controls.name_of("slot_1") == "Souris 5" and Controls.name_of("slot_9") == "Souris 4" and Controls.name_of("slot_2") == "<" and Controls.name_of("crouch") == "Maj gauche", "elles sont bien nommées")
 	var french := Controls._defaults(true)
-	check(french.forward == [KEY_Z, KEY_W, KEY_UP] and french.view == [KEY_4] and not french.slot_4.has(KEY_4), "clavier français : W et Z avancent, ' change la vue")
+	check(french.forward == [KEY_Z, KEY_UP] and french.swap == [KEY_W] and french.view == [KEY_4] and not french.slot_4.has(KEY_4), "clavier français : W avance, Z change de main, ' change la vue")
 	for table: Dictionary in [french, Controls._defaults(false)]:
 		var all := []
 		for list: Array in table.values():
@@ -1319,6 +1319,18 @@ func _test_new_keys() -> void:
 	last.set_value("controls", "crouch", [KEY_SHIFT | Controls.RIGHT_SIDE])
 	Controls.load_from(last)
 	check(Controls.keys.crouch == [KEY_SHIFT | Controls.RIGHT_SIDE], "Maj droite choisie depuis la 0.9 est gardée")
+	# Clavier français de la 0.10 : Z quitte « avancer » pour échanger les mains.
+	var usual: Dictionary = Controls.DEFAULTS
+	Controls.DEFAULTS = french
+	last.set_value("controls", "version", 5)
+	last.set_value("controls", "forward", [KEY_Z, KEY_W, KEY_UP])
+	last.set_value("controls", "swap", [KEY_H])
+	Controls.load_from(last)
+	check(Controls.keys.forward == [KEY_Z, KEY_UP] and Controls.keys.swap == [KEY_W], "après la mise à jour, Z change de main et W avance toujours")
+	last.set_value("controls", "forward", [KEY_W, KEY_UP])
+	Controls.load_from(last)
+	check(Controls.keys.forward == [KEY_W, KEY_UP] and Controls.keys.swap == [KEY_H], "qui a choisi Z pour avancer garde H")
+	Controls.DEFAULTS = usual
 	var azerty := Controls._defaults(true)
 	check(azerty.players == [KEY_7] and KEY_7 not in azerty.slot_7 and azerty.slot_7[0] == KEY_G, "clavier français : « è » montre les joueurs")
 	Controls.reset()
@@ -1911,7 +1923,8 @@ func _test_escape() -> void:
 	check(hud._public.visible and hud._online.visible and not hud.wants_public(), "une partie est privée, sauf si on change l'interrupteur")
 	await _frames(2)
 	var spot := hud._menu.get_global_rect()
-	check(spot.get_center().x > hud._root.size.x * 0.6 and absf(spot.get_center().y - hud._root.size.y / 2.0) < 2.0, "le menu est à droite, centré en hauteur")
+	check(spot.position.x < 80.0 and spot.end.x < hud._root.size.x * 0.6 and absf(spot.get_center().y - hud._root.size.y / 2.0) < 2.0, "le menu est à gauche, centré en hauteur")
+	check(not hud._title.visible and hud._profile.text == "Profil", "ni nom du jeu, ni pseudo dans le menu")
 	# Sans internet, « Créer la partie » joue hors ligne, sans rien demander.
 	var relay: String = Net.relay_url
 	Net.relay_url = ""
@@ -2488,11 +2501,11 @@ func _test_creative() -> void:
 	Game.health = 100.0
 	# Seconde main : une touche échange, et son objet sert si la droite n'en a pas l'usage.
 	bar.select(Game.slots.find(Game.PORTALS))
-	await _press(KEY_H)
+	await _press(KEY_Z)
 	check(Game.slots[Game.OFFHAND] == Game.PORTALS and player.holds_gun(), "le pistolet passe dans la seconde main, et sert encore")
 	await _frames(2)
 	check(player._hands[1] != null and player._hands[1].visible and player._hands[1].position.x < 0.0, "on le voit à gauche")
-	await _press(KEY_H)
+	await _press(KEY_Z)
 	check(Game.slots[Game.OFFHAND].is_empty() and player.holds_gun(), "et revient à droite")
 	bar.select(0)
 	player.target = null

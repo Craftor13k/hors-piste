@@ -92,6 +92,7 @@ func _draw_box(warm: float, slide: float) -> void:
 	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x
 	var grow := 1.0 + 0.06 * warm
 	draw_set_transform(Vector2((size.x - wide * grow) / 2.0, _baseline(font, letters, grow)), 0.0, Vector2.ONE * grow)
+	Fonts.halo(self, font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Fonts.LIGHT.lerp(RED, warm), (0.5 + 1.1 * warm) * slide)
 	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(PALE.lerp(Color.WHITE, warm), slide))
 	draw_set_transform(Vector2.ZERO)
 
@@ -101,16 +102,17 @@ func _draw_item(warm: float, slide: float) -> void:
 	var letters := get_theme_font_size("font_size")
 	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x
 	var grow := 1.0 + 0.12 * warm
-	var left := 32.0 + 8.0 * warm + 40.0 * (1.0 - slide)
+	var left := 32.0 + 8.0 * warm - 40.0 * (1.0 - slide)
 	var band := Rect2(0, 0, maxf(size.x, left + wide * grow + 24.0), size.y)
-	_shine(PackedVector2Array([band.position, Vector2(band.end.x, 0), band.end, Vector2(0, band.end.y)]), Color(RED, 0.55 * warm))
+	_shine(PackedVector2Array([band.position, Vector2(band.end.x, 0), band.end, Vector2(0, band.end.y)]), Color(RED, 0.3 * warm))
 	var tint := RED if kind == Kind.MAIN else PALE
-	tint = tint.lerp(Color.WHITE if kind == Kind.MAIN else RED, warm).lerp(Color.WHITE, _flash)
+	tint = tint.lerp(Color.WHITE, maxf(warm, _flash))
 	# Le losange grandit et tourne d'un quart de tour.
 	draw_set_transform(Vector2(11, size.y / 2.0), PI / 4 + PI / 2 * warm, Vector2.ONE * (1.0 + 0.9 * warm))
-	draw_rect(Rect2(-3.5, -3.5, 7, 7), Color(tint, slide))
+	draw_rect(Rect2(-3.5, -3.5, 7, 7), Color(tint.lerp(RED, warm), slide))
 	draw_set_transform(Vector2(left, _baseline(font, letters, grow)), 0.0, Vector2.ONE * grow)
-	draw_string_outline(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, 8, Color(0.03, 0.05, 0.12, 0.7 * slide))
+	var shine := RED if kind == Kind.MAIN else Fonts.LIGHT.lerp(RED, warm)
+	Fonts.halo(self, font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, shine, (1.0 + 2.0 * warm) * slide)
 	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(tint, slide))
 	draw_set_transform(Vector2.ZERO)
 	draw_rect(Rect2(left, size.y - 3, wide * grow * warm, 3), RED)

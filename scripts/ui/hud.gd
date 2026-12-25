@@ -22,7 +22,8 @@ var _loading := Label.new()
 var _menu := VBoxContainer.new()
 var _head := VBoxContainer.new() ## Titre et sous-titre, en haut à gauche.
 var _dim := ColorRect.new() ## En pause, assombrit le jeu derrière le menu.
-var _shade := TextureRect.new() ## Ombre à droite, sous les boutons.
+var _shade := TextureRect.new() ## Ombre à gauche, sous les boutons.
+var _wide := false ## Un grand panneau est ouvert.
 var _escaped := false ## On ferme le menu avec Échap.
 var _deaf_until := 0
 var who := PlayerList.new()
@@ -116,7 +117,7 @@ func _ready() -> void:
 	_rocket.visible = false
 	_root.add_child(_rocket)
 	_label(_down, Control.PRESET_CENTER, Vector2(-350, 110), 24, HORIZONTAL_ALIGNMENT_CENTER, 700)
-	_down.add_theme_color_override("font_color", Color("ff9a8e"))
+	_down.label_settings.font_color = Color("ff9a8e")
 	_down.visible = false
 	Game.hurt_taken.connect(func(_amount: float) -> void:
 		if Game.health <= Game.DANGER:
@@ -158,8 +159,7 @@ func _label(label: Label, preset: Control.LayoutPreset, offset: Vector2, size: i
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	label.add_theme_constant_override("outline_size", 7)
+	Fonts.glow(label, true)
 	_root.add_child(label)
 
 
@@ -173,12 +173,12 @@ func _item(text: String, main := false) -> Button:
 	return GlowButton.create(text, 54 if main else 32, GlowButton.Kind.MAIN if main else GlowButton.Kind.ITEM)
 
 
-## Tous les menus sont à droite, centrés en hauteur, quelle que soit leur taille.
+## Tous les menus sont à gauche, centrés en hauteur, quelle que soit leur taille.
 func _place_menu() -> void:
-	_dim.visible = _menu.visible and (not _home or not _title.visible)
+	_dim.visible = _menu.visible and (not _home or _wide)
 	var screen := _root.size
 	_menu.size = _menu.get_combined_minimum_size()
-	_menu.position = Vector2(screen.x - 64 - _menu.size.x, maxf(8.0, (screen.y - _menu.size.y) / 2.0))
+	_menu.position = Vector2(56, maxf(8.0, (screen.y - _menu.size.y) / 2.0))
 
 
 func _build_menu() -> void:
@@ -187,12 +187,12 @@ func _build_menu() -> void:
 	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_dim)
 	var fade := Gradient.new()
-	fade.set_color(0, Color(0.04, 0.07, 0.17, 0.0))
-	fade.set_color(1, Color(0.04, 0.07, 0.17, 0.88))
+	fade.set_color(0, Color(0.04, 0.07, 0.17, 0.88))
+	fade.set_color(1, Color(0.04, 0.07, 0.17, 0.0))
 	var slope := GradientTexture2D.new()
 	slope.gradient = fade
-	slope.fill_from = Vector2(0.38, 0)
-	slope.fill_to = Vector2(0.95, 0)
+	slope.fill_from = Vector2(0.05, 0)
+	slope.fill_to = Vector2(0.62, 0)
 	_shade.texture = slope
 	_shade.stretch_mode = TextureRect.STRETCH_SCALE
 	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -205,7 +205,6 @@ func _build_menu() -> void:
 	_menu.visibility_changed.connect(func() -> void:
 		for behind: Control in [_head, _shade, _dim]:
 			behind.visible = _menu.visible
-
 		_objective.visible = not _menu.visible)
 	_menu.custom_minimum_size.x = 440
 	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -220,8 +219,7 @@ func _build_menu() -> void:
 		label.custom_minimum_size.x = 440
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD
-		label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-		label.add_theme_constant_override("outline_size", 10)
+		Fonts.glow(label)
 	_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_address.placeholder_text = "Adresse : 192.168.1.20"
 	_address.custom_minimum_size = Vector2(420, 54)
@@ -235,8 +233,8 @@ func _build_menu() -> void:
 	_with_code = _item("Rejoindre une partie")
 	_join = _item("Chercher une partie")
 	_public.add_theme_font_size_override("font_size", 24)
-	_public.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	_public.add_theme_constant_override("outline_size", 8)
+	_public.add_theme_color_override("font_outline_color", Color(Fonts.LIGHT, 0.16))
+	_public.add_theme_constant_override("outline_size", 14)
 	_public.custom_minimum_size = Vector2(420, 54)
 	_public.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	for on: bool in [true, false]:
@@ -354,7 +352,7 @@ func _name_profile() -> void:
 			button.visible = Account.admin
 	elif (games.is_visible_in_tree() or people.is_visible_in_tree()) and not Account.admin:
 		show_home()
-	_profile.text = "Profil : " + (Account.title if not Account.title.is_empty() else "choisir un pseudo")
+
 
 
 func _name_friends() -> void:
@@ -544,12 +542,13 @@ func _show_only(nodes: Array) -> void:
 	_note.text = ""
 	_subtitle.visible = _subtitle in nodes and not _subtitle.text.is_empty()
 	# Les panneaux larges prennent la place du titre.
-	_title.visible = not nodes.any(func(node: Control) -> bool: return node in [wardrobe, _panel, games, people, publics])
+	_wide = nodes.any(func(node: Control) -> bool: return node in [wardrobe, _panel, games, people, publics])
+	_title.visible = not _wide and not _title.text.is_empty()
 	_place_menu()
 
 
 func show_menu(title: String, subtitle: String, button: String, home: bool) -> void:
-	_title.text = title
+	_title.text = "" if home else title
 	_subtitle.text = subtitle
 	_play.text = button
 	_paused = not home and button == "Reprendre"

@@ -24,8 +24,7 @@ var _busy := false
 func setup(make_button: Callable) -> void:
 	add_theme_constant_override("separation", 10)
 	_info.add_theme_font_size_override("font_size", 20)
-	_info.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	_info.add_theme_constant_override("outline_size", 10)
+	Fonts.glow(_info)
 	_info.custom_minimum_size.x = 560
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	add_child(_info)

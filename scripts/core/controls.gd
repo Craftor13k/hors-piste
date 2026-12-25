@@ -29,7 +29,7 @@ const LABELS := {
 }
 ## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
 const RIGHT_SIDE := 1 << 30
-const VERSION := 5 ## Version des touches par défaut, voir _without_old().
+const VERSION := 6 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
@@ -46,7 +46,7 @@ const BASE := {
 	"hit": [-MOUSE_BUTTON_LEFT],
 	"view": [KEY_APOSTROPHE],
 	"inventory": [KEY_B],
-	"swap": [KEY_H],
+	"swap": [KEY_Z],
 	"players": [KEY_P],
 	"chat": [KEY_T],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
@@ -94,8 +94,8 @@ static func azerty() -> bool:
 
 
 ## Les chiffres restent des secours pour les cases. Sur un clavier français, la
-## touche « ' » est celle du 4, et « W » est à la place du Z anglais ; avancer
-## marche alors avec W et avec Z.
+## touche « ' » est celle du 4, et « W » est à la place du Z anglais : on avance
+## avec W, et la touche Z (le W anglais) échange les mains.
 static func _defaults(french := azerty()) -> Dictionary:
 	var all := BASE.duplicate(true)
 	for i in range(1, 10):
@@ -105,7 +105,8 @@ static func _defaults(french := azerty()) -> Dictionary:
 		all.slot_4.erase(KEY_4)
 		all.players = [KEY_7] # La touche « è ».
 		all.slot_7.erase(KEY_7)
-		all.forward.push_front(KEY_Z)
+		all.forward = [KEY_Z, KEY_UP]
+		all.swap = [KEY_W]
 	return all
 
 
@@ -116,8 +117,12 @@ static func _without_old(action: String, saved: Array, version: int) -> Array:
 		# La lampe a laissé sa touche au zoom dans la version 0.8, et s'accroupir est
 		# passé de Maj droite à Maj gauche dans la 0.9.
 		var moved: bool = (action == "lamp" and version == 2 and saved[0] == KEY_V) or (action == "crouch" and version < 4 and saved[0] == KEY_SHIFT | RIGHT_SIDE)
-		if moved:
+		# Dans la 0.10.1, échanger les mains est passé de H à Z.
+		if moved or (action == "swap" and saved[0] == KEY_H):
 			return []
+		# Cette touche était un secours pour avancer sur un clavier français.
+		if action == "forward" and KEY_W in DEFAULTS.swap:
+			saved = saved.filter(func(code: int) -> bool: return code != KEY_W or code == saved[0])
 		# Depuis la 0.10, « è » montre les joueurs : ce n'est plus un secours de la case 7.
 		if action == "slot_7" and KEY_7 in DEFAULTS.players:
 			return saved.filter(func(code: int) -> bool: return code != KEY_7 or code == saved[0])
@@ -237,4 +242,6 @@ static func load_from(settings: ConfigFile) -> void:
 		keys[action] = DEFAULTS[action].filter(func(code: int) -> bool: return code not in used)
 	if keys.crouch.is_empty() and KEY_SHIFT | RIGHT_SIDE not in used:
 		keys.crouch = [KEY_SHIFT | RIGHT_SIDE] # Maj gauche sert déjà à autre chose.
+	if keys.swap.is_empty() and KEY_H not in used:
+		keys.swap = [KEY_H] # Z aussi.
 	apply()

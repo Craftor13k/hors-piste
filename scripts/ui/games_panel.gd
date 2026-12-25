@@ -112,7 +112,7 @@ func _player(who: Dictionary) -> void:
 	var online: bool = who.get("online") == true
 	var kind := "  (admin)" if who.get("admin") == true else ("  (invité)" if who.get("kind") == "guest" else "")
 	var label := _text("●  %s%s  ·  %s" % [who.get("name", ""), kind, "en ligne" if online else "hors ligne"])
-	label.add_theme_color_override("font_color", Color("7be08c") if online else Color("a9b4c8"))
+	label.label_settings.font_color = Color("7be08c") if online else Color("a9b4c8")
 	_rows.add_child(label)
 
 
@@ -121,6 +121,5 @@ func _text(text: String) -> Label:
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	label.add_theme_font_size_override("font_size", 19)
-	label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-	label.add_theme_constant_override("outline_size", 8)
+	Fonts.glow(label)
 	return label

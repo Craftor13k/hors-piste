@@ -55,7 +55,7 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Lampe | N | Y |
 | Zoom (maintenir) | V | LB |
 | Descendre d'un véhicule | Maj gauche (s'accroupir) | B |
-| Échanger l'objet tenu et celui de la seconde main | H | |
+| Échanger l'objet tenu et celui de la seconde main | Z | |
 | Liste des joueurs (maintenir) | È (P hors clavier français) | |
 | Taper | Clic gauche | X |
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
