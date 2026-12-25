@@ -23,7 +23,7 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.7"
+const VERSION := "hors-piste-0.8"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
@@ -34,8 +34,10 @@ const REFUSALS := {
 	"playing": "Cette partie a déjà commencé, avec une ancienne version du jeu.",
 	"full": "Cette partie est complète.",
 	"identity": "Ton pseudo n'est plus reconnu. Reconnecte-toi dans Profil.",
-	"twin": "Ce pseudo est déjà dans la partie.",
-	"kicked": "Un admin t'a retiré de la partie.",
+	"twin": "Tu es déjà dans cette partie, sur un autre appareil.",
+	"kicked": "Tu as été retiré de la partie.",
+	"banned": "Tu as été banni de cette partie.",
+	"white": "Cette partie est réservée aux joueurs invités.",
 }
 
 var online := false
@@ -57,7 +59,10 @@ var _heir: Array = []
 var _port := PORT
 var _greeted := false ## L'hôte nous a dit où en est la partie.
 var _my_ready := "" ## Phase demandée, à redire à un nouvel hôte.
-var _banned: Dictionary[String, bool] = {} ## Pseudos expulsés de cette partie.
+var banned: Array = [] ## Pseudos bannis de cette partie, connus de tous : l'hôte peut changer.
+var whitelist := false ## Seuls les invités et les admins peuvent entrer.
+var _invited: Array = [] ## Wi-Fi : pseudos invités. En ligne, le serveur les garde.
+var _last_title := ""
 var _level: Node
 var _queue: Array[Array] = []
 var _ready_peers: Array[int] = []
@@ -94,6 +99,7 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(func() -> void:
 		if _relay == null:
 			_on_connected())
+	Account.changed.connect(_on_account_changed)
 	multiplayer.connection_failed.connect(_on_refused)
 	multiplayer.server_disconnected.connect(_on_server_lost)
 
@@ -186,11 +192,29 @@ func look(peer: int) -> Array[int]:
 	return Game.look if peer == me() else Look.clean(_looks.get(peer))
 
 
+## Un pseudo peut changer en pleine partie : les autres doivent le savoir.
+func _on_account_changed() -> void:
+	if Account.title == _last_title:
+		return
+	_last_title = Account.title
+	if not online or not _connected():
+		return
+	_profile.rpc(Game.look, Account.title)
+	if _relay:
+		_relay.refresh_rights()
+	roster_changed.emit()
+
+
 ## Seul le serveur décide : jamais sur la parole d'un joueur.
 func is_admin(peer: int) -> bool:
 	if peer == me():
 		return Account.admin
 	return _relay.admins.get(peer, false) if _relay else _admins.get(peer, false)
+
+
+## Il gère sa partie : invitations, exclusions, liste blanche.
+func is_boss(peer: int) -> bool:
+	return peer == host_id or is_admin(peer)
 
 
 func is_creative(peer: int) -> bool:
@@ -313,7 +337,9 @@ func _open_room(code: String, hosting: bool) -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	_relay = peer
-	peer.rights_changed.connect(Account.refresh)
+	peer.rights_changed.connect(func() -> void:
+		Account.refresh()
+		roster_changed.emit())
 	peer.host_changed.connect(_change_host)
 	# Différé : pendant la lecture, Godot ne connaît pas encore les autres joueurs.
 	peer.joined.connect(func() -> void:
@@ -353,7 +379,9 @@ func leave() -> void:
 	_alias.clear()
 	_heirs.clear()
 	_awaiting.clear()
-	_banned.clear()
+	banned = []
+	whitelist = false
+	_invited = []
 	_moving = 0.0
 	_greeted = false
 	_my_ready = ""
@@ -404,20 +432,82 @@ func _hello(version: String, old_id: int, _their_epoch: int) -> void:
 	if version != VERSION:
 		_refused.rpc_id(wire)
 		return
+	var back := old_id in _awaiting
 	if _relay == null:
-		if old_id in _awaiting:
+		if back:
 			_alias[wire] = old_id
 			_awaiting.erase(old_id)
 		_aliases.rpc(_alias, host_id)
 		_share_heirs()
 	var id := _id_of(wire)
-	if not _name(id).is_empty() and _banned.has(_name(id).to_lower()):
-		kick(id)
+	if _relay == null and not back and not await _may_enter(id):
 		return
-	var now := {"playing": playing, "phase": phase, "seed": level_seed, "epoch": epoch, "creative": creative, "snap": {}}
+	var now := {"playing": playing, "phase": phase, "seed": level_seed, "epoch": epoch, "creative": creative, "snap": {}, "door": [banned, whitelist, _invited]}
 	if playing and _level and _level.has_method("snapshot"):
 		now.snap = _level.call("snapshot")
 	_welcome.rpc_id(wire, now)
+
+
+## Wi-Fi : bannis et liste blanche. Un admin entre toujours, le temps de le prouver.
+func _may_enter(id: int) -> bool:
+	var pseudo := _name(id).to_lower()
+	var out := pseudo in banned
+	if not out and (not whitelist or pseudo in _invited):
+		return true
+	for i in 25:
+		if is_admin(id):
+			return true
+		await get_tree().create_timer(0.2).timeout
+		if not is_host() or id not in peers():
+			return false
+	kick(id, "banned" if out else "white")
+	return false
+
+
+## Hôte : prévient tout le monde, pour que la règle survive à son départ.
+func _share_door() -> void:
+	_door.rpc(banned, whitelist, _invited)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _door(now_banned: Array, now_white: bool, now_invited: Array) -> void:
+	if _from_host():
+		banned = now_banned
+		whitelist = now_white
+		_invited = now_invited
+
+
+func ban(peer: int) -> void:
+	if not is_host() or peer == me():
+		return
+	var pseudo := _name(peer).to_lower()
+	if not pseudo.is_empty() and pseudo not in banned:
+		banned.append(pseudo)
+		_share_door()
+	if _relay:
+		_relay.ban(peer)
+	else:
+		kick(peer, "banned")
+
+
+func unban(pseudo: String) -> void:
+	banned.erase(pseudo.to_lower())
+	_share_door()
+	if _relay:
+		_relay.unban(pseudo)
+
+
+func set_whitelist(on: bool) -> void:
+	whitelist = on
+	_share_door()
+	if _relay:
+		_relay.only_invited(on)
+
+
+func allow(pseudo: String) -> void:
+	if pseudo.to_lower() not in _invited:
+		_invited.append(pseudo.to_lower())
+		_share_door()
 
 
 ## Réponse de l'hôte : où en est la partie. On rejoint la phase en cours, ou,
@@ -428,6 +518,9 @@ func _welcome(now: Dictionary) -> void:
 		return
 	_joining = 0.0
 	_greeted = true
+	banned = now.door[0]
+	whitelist = now.door[1]
+	_invited = now.door[2]
 	creative.clear()
 	for id: int in now.creative:
 		creative[id] = now.creative[id] == true
@@ -845,7 +938,7 @@ func _command(text: String) -> void:
 	var sender := _sender()
 	if not is_host():
 		return
-	if not is_admin(sender):
+	if not is_admin(sender) and not (sender == host_id and Commands.for_host(text)):
 		_notice.rpc_id(_wire_of(sender), Commands.REFUSED)
 		return
 	var reply: String = commands.call(sender, clean_text(text))
@@ -875,13 +968,11 @@ func _effect(id: int, what: String, args: Array) -> void:
 		effected.emit(what, args)
 
 
-func kick(peer: int) -> void:
+func kick(peer: int, why := "kicked") -> void:
 	if not is_host() or peer == me():
 		return
-	if not _name(peer).is_empty():
-		_banned[_name(peer).to_lower()] = true
 	var wire := _wire_of(peer)
-	_kicked.rpc_id(wire)
+	_kicked.rpc_id(wire, why)
 	# S'il ne part pas de lui-même, on coupe sa connexion.
 	await get_tree().create_timer(1.0).timeout
 	if online and wire in multiplayer.get_peers():
@@ -889,11 +980,11 @@ func kick(peer: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _kicked() -> void:
+func _kicked(why: String) -> void:
 	if not _from_host():
 		return
 	# Pas pendant la lecture du message : la connexion serait détruite en pleine lecture.
-	_fail.call_deferred(REFUSALS.kicked)
+	_fail.call_deferred(REFUSALS.get(why, REFUSALS.kicked))
 
 
 ## Par internet, une position sur deux suffit : moins de données mobiles.

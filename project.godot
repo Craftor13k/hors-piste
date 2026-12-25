@@ -6,7 +6,7 @@ config/name="Hors-Piste"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.svg"
 config/quit_on_go_back=false
-config/version="0.7.0"
+config/version="0.8.0"
 config/features=PackedStringArray("4.8", "Mobile")
 
 [autoload]
@@ -33,6 +33,8 @@ relais="wss://hors-piste.craftor13.workers.dev"
 
 pointing/emulate_touch_from_mouse=false
 pointing/emulate_mouse_from_touch=true
+sensors/enable_accelerometer=true
+sensors/enable_gravity=true
 
 [physics]
 

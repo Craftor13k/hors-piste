@@ -4,6 +4,7 @@ extends SceneTree
 
 const MAX_PLAYERS := 4
 const SILENCE_MS := 20000
+const ADMINS := ["scorpion", "craftor"]
 
 
 class Client:
@@ -15,6 +16,8 @@ class Client:
 	var host := false
 	var heir := false
 	var phase := ""
+	var uid := ""
+	var base := "" ## Pseudo choisi ; name peut devenir « Bob_2 ».
 	var name := ""
 	var admin := false
 	var kind := ""
@@ -25,13 +28,16 @@ class Client:
 
 var _server := TCPServer.new()
 var _clients: Array[Client] = []
-var _players := {} ## pseudo en minuscules -> {name, kind, password}
-var _sessions := {} ## jeton -> pseudo en minuscules
+var _players := {} ## uid -> {name, kind, password, frozen, renew}
+var _founders := {} ## « scorpion », « craftor » -> uid
+var _sessions := {} ## jeton -> uid
 var _tickets := {}
-var _ops := {} ## pseudo en minuscules -> encore admin ?
+var _ops := {} ## uid -> encore admin ?
 var _bonds := {} ## [demandeur, invité] -> accepté ?
-var _presence := {} ## pseudo en minuscules -> [salon, instant]
-var _doing := {} ## pseudo en minuscules -> « solo:ski », « wifi:chalet »
+var _presence := {} ## uid -> [salon, instant]
+var _doing := {} ## uid -> « solo:ski », « wifi:chalet »
+var _invites: Array = [] ## {to, room, author, id}
+var _doors := {} ## salon -> {banned: {uid: pseudo}, white}
 
 
 func _initialize() -> void:
@@ -77,6 +83,32 @@ func _room(name: String) -> Array[Client]:
 	return _clients.filter(func(c: Client) -> bool: return c.id != 0 and c.room == name)
 
 
+## Deux invités du même nom : le second devient « Bob_2 ». Les comptes d'abord.
+func _sort_names(room: String) -> bool:
+	var used := {}
+	var changed := false
+	var all := _room(room)
+	for kind: String in ["account", "guest", ""]:
+		for client in all:
+			if client.kind != kind:
+				continue
+			var name := client.base
+			var i := 2
+			while not name.is_empty() and used.has(name.to_lower()):
+				name = "%s_%d" % [client.base, i]
+				i += 1
+			used[name.to_lower()] = true
+			changed = changed or name != client.name
+			client.name = name
+	return changed
+
+
+func _tell_names(room: String) -> void:
+	var players := _room(room)
+	for other in players:
+		other.ws.send_text(JSON.stringify({"t": "rights", "who": players.map(func(c: Client) -> Dictionary: return {"id": c.id, "admin": c.admin, "name": c.name})}))
+
+
 func _welcome(client: Client) -> void:
 	var url := client.ws.get_requested_url()
 	if url.ends_with("/account"):
@@ -84,7 +116,9 @@ func _welcome(client: Client) -> void:
 		return
 	if url.contains("ticket="):
 		var who := _redeem(url.get_slice("ticket=", 1).get_slice("&", 0))
-		client.name = who.get("name", "")
+		client.uid = who.get("uid", "")
+		client.base = who.get("name", "")
+		client.name = client.base
 		client.admin = who.get("admin", false)
 		client.kind = who.get("kind", "")
 		if who.has("error"):
@@ -96,6 +130,7 @@ func _welcome(client: Client) -> void:
 	var hosts := others.filter(func(c: Client) -> bool: return c.host)
 	var hosting := url.contains("host=1")
 	var refusal := ""
+	var door: Dictionary = _doors.get(client.room, {"banned": {}, "white": false})
 	if hosting:
 		refusal = "taken" if not others.is_empty() else ""
 	elif hosts.is_empty():
@@ -104,9 +139,13 @@ func _welcome(client: Client) -> void:
 		refusal = "version"
 	elif hosts[0].locked:
 		refusal = "playing"
+	elif not client.admin and door.banned.has(client.uid):
+		refusal = "banned"
+	elif not client.admin and door.white and not _invites.any(func(i: Dictionary) -> bool: return i.to == client.uid and i.room == client.room):
+		refusal = "white"
 	elif others.size() >= MAX_PLAYERS:
 		refusal = "full"
-	elif not client.name.is_empty() and others.any(func(c: Client) -> bool: return c.name == client.name):
+	elif not client.uid.is_empty() and others.any(func(c: Client) -> bool: return c.uid == client.uid):
 		refusal = "twin"
 	if not refusal.is_empty():
 		client.ws.close(4000, refusal)
@@ -114,25 +153,45 @@ func _welcome(client: Client) -> void:
 	client.id = 1 if hosting else randi_range(2, 2000000000)
 	client.host = hosting
 	client.heir = url.contains("heir=1")
+	if hosting:
+		_doors[client.room] = {"banned": {}, "white": false}
+	var renamed := _sort_names(client.room)
 	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "host": client.id if hosting else hosts[0].id, "name": client.name, "admin": client.admin, "peers": others.map(func(c: Client) -> int: return c.id),
 		"who": others.map(func(c: Client) -> Dictionary: return {"id": c.id, "name": c.name, "admin": c.admin})}))
 	for other in others:
 		other.ws.send_text(JSON.stringify({"t": "join", "id": client.id, "name": client.name, "admin": client.admin}))
+	if renamed:
+		_tell_names(client.room)
 
 
 func _text(client: Client, text: String) -> void:
 	if client.account:
 		client.ws.send_text(JSON.stringify(_answer(JSON.parse_string(text))))
 	elif text == "rights":
-		var players := _room(client.room)
-		for other in players:
-			other.admin = other.kind == "account" and _is_admin(other.name.to_lower())
-		for other in players:
-			other.ws.send_text(JSON.stringify({"t": "rights", "who": players.map(func(c: Client) -> Dictionary: return {"id": c.id, "admin": c.admin})}))
+		for other in _room(client.room):
+			if _players.has(other.uid):
+				other.admin = _is_admin(other.uid)
+				other.kind = _players[other.uid].kind
+				other.base = _players[other.uid].name
+		_sort_names(client.room)
+		_tell_names(client.room)
 	elif client.host and text.begins_with("kick:"):
 		for other in _room(client.room):
 			if other.id == int(text.trim_prefix("kick:")) and other != client:
 				_leave(other, 4000, "kicked")
+	elif client.host and text.begins_with("ban:"):
+		for other in _room(client.room):
+			if other.id == int(text.trim_prefix("ban:")) and other != client and not other.admin:
+				if not other.uid.is_empty():
+					_doors[client.room].banned[other.uid] = other.name
+				_leave(other, 4000, "banned")
+	elif client.host and text.begins_with("unban:"):
+		var banned: Dictionary = _doors[client.room].banned
+		for uid: String in banned.keys():
+			if banned[uid].to_lower() == text.trim_prefix("unban:").to_lower():
+				banned.erase(uid)
+	elif client.host and text.begins_with("white:"):
+		_doors[client.room].white = text == "white:1"
 	elif text == "ping":
 		client.ws.send_text("pong")
 	elif client.host and text in ["lock", "unlock"]:
@@ -175,34 +234,113 @@ func _leave(client: Client, code := 1000, reason := "") -> void:
 
 
 # --- Comptes, en mémoire : mêmes réponses que relay/accounts.js -------------------
+# Ici, un joueur est désigné par son numéro (uid), qui ne change jamais.
 
-func _describe(key: String) -> Dictionary:
-	var player: Dictionary = _players[key]
-	return {"ok": true, "name": player.name, "kind": player.kind, "admin": _is_admin(key)}
-
-
-func _is_admin(key: String) -> bool:
-	return _players.has(key) and _players[key].kind == "account" and (key in ["scorpion", "craftor"] or _ops.get(key, false))
+func _describe(uid: String) -> Dictionary:
+	var player: Dictionary = _players[uid]
+	return {"ok": true, "name": player.name, "kind": player.kind, "admin": _is_admin(uid), "renew": player.get("renew", false)}
 
 
-func _set_rights(mine: String, key: String, active: bool) -> Dictionary:
+func _is_admin(uid: String) -> bool:
+	return _players.has(uid) and _players[uid].kind == "account" and (uid in _founders.values() or _ops.get(uid, false))
+
+
+func _account(name: String) -> String:
+	for uid: String in _players:
+		if _players[uid].kind == "account" and _players[uid].name.to_lower() == name.to_lower():
+			return uid
+	return ""
+
+
+## Un compte, sinon un invité connecté, s'il n'y a pas d'hésitation.
+func _find(name: String, room := "") -> String:
+	if not _account(name).is_empty():
+		return _account(name)
+	var here := _players.keys().filter(func(uid: String) -> bool: return _players[uid].name.to_lower() == name.to_lower() and _presence.has(uid))
+	var close := here.filter(func(uid: String) -> bool: return not room.is_empty() and _presence[uid][0] == room)
+	return close[0] if close.size() == 1 else (here[0] if here.size() == 1 else "")
+
+
+func _bond(mine: String, name: String) -> String:
+	for bond: Array in _bonds:
+		if mine in bond:
+			var other: String = bond[1] if bond[0] == mine else bond[0]
+			if _players[other].name.to_lower() == name.to_lower():
+				return other
+	return ""
+
+
+func _reserved(name: String, mine: String) -> bool:
+	return name.to_lower() in ADMINS and _founders.get(name.to_lower(), "") != mine
+
+
+func _set_rights(mine: String, name: String, active: bool) -> Dictionary:
 	if not _is_admin(mine):
 		return {"error": "admin"}
-	if key in ["scorpion", "craftor"]:
+	var uid := _find(name)
+	if uid in _founders.values() or name.to_lower() in ADMINS:
 		return {"error": "already" if active else "protected"}
-	if not _players.has(key):
+	if uid.is_empty():
 		return {"error": "unknown"}
-	if _players[key].kind != "account":
+	if _players[uid].kind != "account":
 		return {"error": "guest"}
-	if _is_admin(key) == active:
+	if _is_admin(uid) == active:
 		return {"error": "already" if active else "never"}
-	_ops[key] = active
-	return {"ok": true, "name": _players[key].name}
+	_ops[uid] = active
+	return {"ok": true, "name": _players[uid].name}
+
+
+func _valid(name: String) -> bool:
+	return name.length() >= 3 and name.length() <= 16 and not name.contains(" ")
+
+
+func _set_name(uid: String, name: String) -> Dictionary:
+	if not _valid(name):
+		return {"error": "name"}
+	if _reserved(name, uid):
+		return {"error": "reserved"}
+	if _account(name) not in ["", uid]:
+		return {"error": "taken"}
+	_players[uid].name = name
+	return _describe(uid)
+
+
+func _rename_other(mine: String, pair: String, room: String) -> Dictionary:
+	if not _is_admin(mine):
+		return {"error": "admin"}
+	for i in range(pair.length() - 1, 0, -1):
+		if pair[i] not in ["_", " "]:
+			continue
+		var uid := _find(pair.left(i), room)
+		if uid.is_empty():
+			continue
+		if _is_admin(uid) and uid != mine:
+			return {"error": "op"}
+		var old: String = _players[uid].name
+		var answer := _set_name(uid, pair.substr(i + 1).strip_edges())
+		return {"ok": true, "old": old, "name": answer.name} if answer.has("ok") else answer
+	return {"error": "unknown"}
+
+
+func _invite(mine: String, name: String, room: String) -> Dictionary:
+	var host := _clients.filter(func(c: Client) -> bool: return c.host and c.room == room)
+	if host.is_empty():
+		return {"error": "room"}
+	if host[0].uid != mine and not _is_admin(mine):
+		return {"error": "host"}
+	var uid := _bond(mine, name)
+	if uid.is_empty():
+		uid = _find(name)
+	if uid.is_empty():
+		return {"error": "unknown"}
+	if uid == mine:
+		return {"error": "self"}
+	_invites = _invites.filter(func(i: Dictionary) -> bool: return i.to != uid or i.room != room)
+	_invites.append({"to": uid, "room": room, "author": mine, "id": "%s-%d" % [room, Time.get_ticks_usec()]})
+	return {"ok": true, "name": _players[uid].name, "online": Time.get_ticks_msec() - _presence.get(uid, ["", -999999])[1] < 75000}
 
 
 func _friends(mine: String, room: String) -> Dictionary:
-	if not _players.has(mine):
-		return {"error": "session"}
 	_presence[mine] = [room, Time.get_ticks_msec()]
 	var list := []
 	for bond: Array in _bonds:
@@ -212,121 +350,165 @@ func _friends(mine: String, room: String) -> Dictionary:
 			var seen: Array = _presence.get(other, ["", -999999])
 			var online: bool = state == "friend" and Time.get_ticks_msec() - seen[1] < 75000
 			list.append({"name": _players[other].name, "state": state, "online": online, "room": seen[0] if online else ""})
-	return {"ok": true, "list": list}
+	var open := _invites.filter(func(i: Dictionary) -> bool: return i.to == mine and not _room(i.room).is_empty())
+	return {"ok": true, "me": _players[mine].name, "list": list, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
 
 
 func _games(mine: String) -> Dictionary:
-	if not _players.has(mine):
-		return {"error": "session"}
 	if not _is_admin(mine):
 		return {"error": "admin"}
 	var list := []
 	for client in _clients:
 		if client.host:
 			list.append({"kind": "net", "room": client.room, "players": _room(client.room).map(func(c: Client) -> String: return c.name), "phase": client.phase})
-	for key: String in _doing:
-		if _players.has(key) and _doing[key].contains(":"):
-			list.append({"kind": _doing[key].get_slice(":", 0), "room": "", "players": [_players[key].name], "phase": _doing[key].get_slice(":", 1)})
+	for uid: String in _doing:
+		if _players.has(uid) and _doing[uid].contains(":"):
+			list.append({"kind": _doing[uid].get_slice(":", 0), "room": "", "players": [_players[uid].name], "phase": _doing[uid].get_slice(":", 1)})
 	return {"ok": true, "list": list}
 
 
-func _befriend(mine: String, key: String, room: String) -> Dictionary:
-	if not _players.has(mine):
-		return {"error": "session"}
-	if key == mine:
-		return {"error": "self"}
-	if _bonds.get([key, mine], false) or _bonds.get([mine, key], false):
-		return {"error": "friend"}
-	if _bonds.has([mine, key]):
-		return {"error": "asked"}
-	if _bonds.has([key, mine]):
-		_bonds[[key, mine]] = true
-	elif not _players.has(key):
+func _befriend(mine: String, name: String, room: String) -> Dictionary:
+	var other := _bond(mine, name)
+	if other.is_empty():
+		other = _find(name)
+	if other.is_empty():
 		return {"error": "unknown"}
+	if other == mine:
+		return {"error": "self"}
+	if _bonds.get([other, mine], false) or _bonds.get([mine, other], false):
+		return {"error": "friend"}
+	if _bonds.has([mine, other]):
+		return {"error": "asked"}
+	if _bonds.has([other, mine]):
+		_bonds[[other, mine]] = true
 	else:
-		_bonds[[mine, key]] = false
+		_bonds[[mine, other]] = false
 	return _friends(mine, room)
-
-
-func _follow(old: String, key: String) -> void:
-	for bond: Array in _bonds.keys():
-		if old in bond:
-			var accepted: bool = _bonds[bond]
-			_bonds.erase(bond)
-			_bonds[bond.map(func(name: String) -> String: return key if name == old else name)] = accepted
 
 
 func _redeem(ticket: String) -> Dictionary:
 	if not _tickets.has(ticket):
 		return {"error": "session"}
-	var key: String = _tickets[ticket]
+	var uid: String = _tickets[ticket]
 	_tickets.erase(ticket)
-	return _describe(key)
+	return _describe(uid).merged({"uid": uid})
 
 
 func _answer(ask: Dictionary) -> Dictionary:
 	var name: String = ask.get("name", "")
-	var key := name.to_lower()
 	var mine: String = _sessions.get(ask.get("token", ""), "")
 	match ask.op:
 		"guest", "register":
-			var guest: bool = ask.op == "guest"
-			if name.length() < 3 or name.length() > 16 or name.contains(" "):
-				return {"error": "name"}
-			if not guest and ask.password.length() < 8:
-				return {"error": "password"}
-			if key in ["scorpion", "craftor"] and guest:
-				return {"error": "reserved"}
-			var from_guest: bool = _players.has(mine) and _players[mine].kind == "guest"
-			if _players.has(key) and not (from_guest and mine == key):
-				return {"error": "taken"}
-			if from_guest:
-				_players.erase(mine)
-				_follow(mine, key)
-			_players[key] = {"name": name, "kind": "guest" if guest else "account", "password": ask.get("password", "")}
-			return _session(key)
+			return _enter(ask, name, mine)
 		"login":
-			if not _players.has(key) or _players[key].kind != "account" or _players[key].password != ask.password:
+			var uid := _account(name)
+			if uid.is_empty() or _players[uid].password != ask.password:
 				return {"error": "login"}
-			return _session(key)
+			return _session(uid)
+		"redeem":
+			var who := _redeem(ask.ticket)
+			who.erase("uid")
+			return who
+	if not _players.has(mine):
+		return {"error": "session"}
+	var room: String = ask.get("room", "")
+	match ask.op:
 		"check":
-			return _describe(mine) if _players.has(mine) else {"error": "session"}
+			return _describe(mine)
 		"logout":
 			_sessions.erase(ask.token)
 			return {"ok": true}
 		"ticket":
-			if not _players.has(mine):
-				return {"error": "session"}
 			var ticket := "t%d" % randi()
 			_tickets[ticket] = mine
 			return {"ok": true, "ticket": ticket}
 		"op", "deop":
-			return _set_rights(mine, key, ask.op == "op")
+			return _set_rights(mine, name, ask.op == "op")
 		"ops":
 			if not _is_admin(mine):
 				return {"error": "admin"}
-			var all := [{"name": "Scorpion", "active": true}, {"name": "Craftor", "active": true}]
+			var all := ADMINS.map(func(origin: String) -> Dictionary: return {"name": _players[_founders[origin]].name if _founders.has(origin) else origin.capitalize(), "active": true})
 			for op: String in _ops:
 				all.append({"name": _players[op].name, "active": _ops[op]})
 			return {"ok": true, "list": all}
+		"rename":
+			if _players[mine].get("frozen", false) and _players[mine].name.to_lower() != name.to_lower():
+				return {"error": "frozen"}
+			return _set_name(mine, name)
+		"pseudo":
+			return _rename_other(mine, name, room)
+		"freeze", "reset":
+			if not _is_admin(mine):
+				return {"error": "admin"}
+			var uid := _find(name, room) if ask.op == "freeze" else _account(name)
+			if uid.is_empty():
+				return {"error": "unknown"}
+			if _is_admin(uid):
+				return {"error": "op"}
+			if ask.op == "freeze":
+				_players[uid].frozen = ask.active
+				return {"ok": true, "name": _players[uid].name, "active": ask.active}
+			_players[uid].password = "CODE%d" % randi_range(100000, 999999)
+			_players[uid].renew = true
+			_close_sessions(uid)
+			return {"ok": true, "name": _players[uid].name, "code": _players[uid].password}
+		"password":
+			if ask.password.length() < 8:
+				return {"error": "password"}
+			if _players[mine].kind != "account":
+				return {"error": "guest"}
+			if _players[mine].password != ask.old:
+				return {"error": "login"}
+			_players[mine].password = ask.password
+			_players[mine].renew = false
+			_close_sessions(mine)
+			_sessions[ask.token] = mine
+			return _describe(mine)
+		"invite":
+			return _invite(mine, name, room)
 		"rooms":
 			return _games(mine)
 		"friends":
-			if _players.has(mine):
-				_doing[mine] = ask.get("doing", "")
-			return _friends(mine, ask.get("room", ""))
+			_doing[mine] = ask.get("doing", "")
+			return _friends(mine, room)
 		"friend":
-			return _befriend(mine, key, ask.get("room", ""))
+			return _befriend(mine, name, room)
 		"unfriend":
-			_bonds.erase([mine, key])
-			_bonds.erase([key, mine])
-			return _friends(mine, ask.get("room", ""))
-		"redeem":
-			return _redeem(ask.ticket)
+			var other := _bond(mine, name)
+			_bonds.erase([mine, other])
+			_bonds.erase([other, mine])
+			return _friends(mine, room)
 	return {"error": "server"}
 
 
-func _session(key: String) -> Dictionary:
+## Un invité ne réserve pas son pseudo ; s'il crée un compte, il garde ses amis.
+func _enter(ask: Dictionary, name: String, mine: String) -> Dictionary:
+	var guest: bool = ask.op == "guest"
+	if not _valid(name):
+		return {"error": "name"}
+	if not guest and ask.password.length() < 8:
+		return {"error": "password"}
+	if name.to_lower() in ADMINS and (guest or _founders.has(name.to_lower())):
+		return {"error": "reserved" if _account(name).is_empty() else "taken"}
+	var uid := mine if _players.has(mine) and _players[mine].kind == "guest" else "u%d" % randi()
+	if _players.has(uid) and _players[uid].get("frozen", false) and _players[uid].name.to_lower() != name.to_lower():
+		return {"error": "frozen"}
+	if not _account(name).is_empty():
+		return {"error": "taken"}
+	_close_sessions(uid)
+	_players[uid] = {"name": name, "kind": "guest" if guest else "account", "password": ask.get("password", ""), "frozen": _players.get(uid, {}).get("frozen", false)}
+	if name.to_lower() in ADMINS:
+		_founders[name.to_lower()] = uid
+	return _session(uid)
+
+
+func _close_sessions(uid: String) -> void:
+	for token: String in _sessions.keys():
+		if _sessions[token] == uid:
+			_sessions.erase(token)
+
+
+func _session(uid: String) -> Dictionary:
 	var token := "s%d%d" % [randi(), randi()]
-	_sessions[token] = key
-	return _describe(key).merged({"token": token})
+	_sessions[token] = uid
+	return _describe(uid).merged({"token": token})

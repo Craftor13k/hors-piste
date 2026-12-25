@@ -4,6 +4,7 @@ extends RefCounted
 ## #=mur .=sol P=entrée X=sortie S=Père Noël i=objet possible h=armoire b=grelots
 ## /=escalier qui monte _=trémie au-dessus d'un escalier g=porte du grenier
 ## c=coffre k=coffre-fort l=leviers o=tableau de l'ordre 123=chiffres du code
+## t=grande table v=vide : le palier y forme un balcon au-dessus de l'étage du bas
 ##
 ## Une case est un Vector2i(x, z). Celles du premier étage commencent à x = 100,
 ## celles du grenier à x = 200 : le reste du jeu n'a pas à connaître les étages.
@@ -12,59 +13,48 @@ const CELL := 2.6
 const STOREY := 3.2 ## Hauteur d'un niveau, plancher compris.
 const SHIFT := 100
 const PLAN: Array[String] = [
-	"#########################",
-	"#i....#....h#....i#.....#",
-	"#.##..#.##..#.##..#.###.#",
-	"#.#h..b..#....#...#.#c..#",
-	"#.####.#.####.#.###.#####",
-	"#......#....#.b.........#",
-	"###.####.##.####..#.###.#",
-	"#i..#h.S.#....i#..#.//#.#",
-	"#.#.#.####.###.#.h#.###.#",
-	"#.#...#....#h..b..#.....#",
-	"#.###.#.##.###.##.#.###.#",
-	"#...b...#i...#...i#i.1o.#",
-	"#.##.##.####.#.##.#######",
-	"#h...#..P........X#######",
-	"#########################",
+	"###############",
+	"#i..h#..c.#..i#",
+	"#....#....#.S.#",
+	"#..b.........o#",
+	"###.###.####.##",
+	"#h............#",
+	"#.....tt.....X#",
+	"#.............#",
+	"#1...b.......i#",
+	"#..P..h..//#.h#",
+	"###############",
 ]
 const FIRST: Array[String] = [
-	"#########################",
-	"#i....#....h#.....#....i#",
-	"#.###.#.##..#.###.#.##..#",
-	"#.#2..l..#....#k..#..#..#",
-	"#.####.#.####.#.###.##.##",
-	"#......#....#.........h.#",
-	"#.######.##.#####.#####.#",
-	"#.#//.g...#h....#.##__..#",
-	"#.#####.#.##.##.#.#####.#",
-	"#.......#...b......i....#",
-	"#.###.#.###.###.#.###.#.#",
-	"#h.......#....#....#....#",
-	"#.##.#.####.##.#.##.##.##",
-	"#i...#.......#.....h....#",
-	"#########################",
+	"###############",
+	"#i..h##//g...l#",
+	"#....#####....#",
+	"#b............#",
+	"#.............#",
+	"#...vvvvvv...k#",
+	"#h..vvvvvv...i#",
+	"#...vvvvvv....#",
+	"#2..........b.#",
+	"#i..h....__..h#",
+	"###############",
 ]
 const ATTIC: Array[String] = [
-	"#########################",
-	"#########################",
-	"#########################",
-	"#.....#....i#############",
-	"#.###.#.###.#############",
-	"#i..#...#..h#############",
-	"#.#####.#.###############",
-	"#..__##...3.#############",
-	"#.#####.###.#############",
-	"#...b....h..#############",
-	"#.###.###.#.#############",
-	"#i..#.....#i#############",
-	"#########################",
-	"#########################",
-	"#########################",
+	"###############",
+	"#i.....__######",
+	"#.............#",
+	"#..##......b.i#",
+	"#h.#.vv.###..h#",
+	"#..........#.3#",
+	"#..b....h....i#",
+	"###############",
+	"###############",
+	"###############",
+	"###############",
 ]
 const PLANS: Array[Array] = [PLAN, FIRST, ATTIC]
 ## Escaliers : première marche, sens de la montée. Deux cases de long.
-const STAIRS: Array[Array] = [[Vector2i(20, 7), Vector2i.RIGHT], [Vector2i(104, 7), Vector2i.LEFT]]
+const STAIRS: Array[Array] = [[Vector2i(9, 9), Vector2i.RIGHT], [Vector2i(108, 1), Vector2i.LEFT]]
+const HOLES := "_v" ## Cases sans plancher.
 
 var graph := AStar3D.new()
 var floors: Array[Vector2i] = []
@@ -75,15 +65,29 @@ func _init() -> void:
 		for z in PLANS[f].size():
 			for x in PLANS[f][z].length():
 				var cell := Vector2i(f * SHIFT + x, z)
-				if symbol(cell) not in "#h_":
+				if symbol(cell) not in "#h_vt":
 					floors.append(cell)
 					graph.add_point(_id(cell), world(cell))
 	for cell in floors:
 		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
-			if graph.has_point(_id(cell + step)):
+			if graph.has_point(_id(cell + step)) and not _over_rail(cell, step):
 				graph.connect_points(_id(cell), _id(cell + step))
 	for stair in STAIRS:
 		graph.connect_points(_id(stair[0] + stair[1]), _id(top_of(stair)))
+
+
+## Un escalier se prend par ses bouts, jamais par le côté.
+static func _over_rail(cell: Vector2i, step: Vector2i) -> bool:
+	for stair in STAIRS:
+		for tread: Vector2i in [stair[0], stair[0] + stair[1]]:
+			if (cell == tread or cell + step == tread) and step.x * stair[1].x + step.y * stair[1].y == 0:
+				return true
+	return false
+
+
+## Vrai si le niveau du dessus n'a pas de plancher ici : on voit jusqu'en haut.
+static func open_above(cell: Vector2i) -> bool:
+	return symbol(cell + Vector2i(SHIFT, 0)) in HOLES
 
 
 static func _id(cell: Vector2i) -> int:

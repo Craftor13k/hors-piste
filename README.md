@@ -15,10 +15,10 @@ Télécharger la dernière version dans les [releases](../../releases) :
 
 ### Pseudo et compte
 
-Au premier lancement, choisir un pseudo : personne d'autre ne pourra le prendre.
+Au premier lancement, choisir un pseudo.
 
-- **Invité** : un pseudo suffit. Il reste lié à l'appareil, et redevient libre après 90 jours sans jouer.
-- **Compte** : pseudo et mot de passe, pour le garder pour toujours et sur tous ses appareils.
+- **Invité** : un pseudo suffit, mais il n'est pas réservé : un autre joueur peut porter le même.
+- **Compte** : pseudo et mot de passe, pour être seul à le porter, sur tous ses appareils. **Profil** permet ensuite de changer l'un et l'autre.
 
 Cliquer sur le personnage du menu ouvre le vestiaire.
 
@@ -32,6 +32,8 @@ Tout le monde doit avoir la même version du jeu.
 
 - **Par internet** : un joueur choisit **Créer une partie en ligne** et donne le code à 6 chiffres ; les autres choisissent **Rejoindre avec un code**. PC, Android et iPhone peuvent jouer ensemble.
 - **Sur le même Wi-Fi, sans internet** : **Créer une partie sur mon Wi-Fi**, et **Chercher sur mon Wi-Fi** pour les autres. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte. Pas disponible dans un navigateur, donc pas sur iPhone.
+
+**Inviter**, au salon et dans le menu pause, propose la partie à ses amis. Celui qui a créé la partie peut aussi taper `/invite`, `/kick`, `/ban`, `/unban` et `/whitelist` dans le chat.
 
 On peut rejoindre une partie déjà commencée : le menu pause rappelle son code. Si l'hôte s'en va, le joueur présent depuis le plus longtemps prend sa place et la partie continue.
 
@@ -49,13 +51,16 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Courir | X | Clic stick gauche |
 | S'accroupir | Maj droite | B |
 | Sauter | Espace | RB |
-| Lampe | V | Y |
+| Lampe | N | Y |
+| Zoom (maintenir) | V | LB |
+| Descendre d'un véhicule | Maj droite (s'accroupir) | B |
 | Taper | Clic gauche | X |
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
 | Inventaire | B | Select |
 | Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
 | Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
-| Chat | T | |
+| Chat ; flèches haut et bas : messages précédents | T | |
+| Créatif / survie (admins) | F3 et F4 ensemble | |
 | Commande (admins) | / | |
 | Pause, retour, reprendre | Échap | Start |
 | Plein écran | F11 ou Alt+Entrée | |
@@ -68,13 +73,17 @@ Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**
 
 ### Vie
 
-Un coup retire 10 % de vie. Sous 30 %, l'écran rougit et le cœur bat ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+Un coup retire 10 % de vie. Sous 30 %, l'écran rougit et le cœur bat ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Admins
 
 Les admins ont dans le menu un bouton **Parties en cours** : qui joue, où, et le code pour rejoindre.
 
-L'inventaire créatif contient une **cape d'invisibilité**, introuvable sur la carte : en main, clic droit rend invisible, y compris pour le Père Noël ; clic droit encore rend visible.
+L'inventaire créatif contient des objets introuvables sur la carte :
+
+- **Cape d'invisibilité** : clic droit rend invisible, y compris pour le Père Noël ; clic droit encore rend visible.
+- **Pistolet à portails** : clic gauche pose le portail orange, clic droit le bleu. Entrer dans l'un fait sortir par l'autre.
+- **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus le range. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
 
 ### Commandes d'admin
 
@@ -87,16 +96,22 @@ Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affic
 | `/op <pseudo>` | Donne les droits d'admin à un joueur qui a un compte |
 | `/deop <pseudo>` | Retire ces droits (impossible pour Scorpion et Craftor) |
 | `/op list` | Liste les admins ; en rouge, ceux qui l'ont été et ne le sont plus |
+| `/invite <pseudo>` | Invite un joueur dans la partie, même commencée |
+| `/kick <pseudo>`, `/ban <pseudo>`, `/unban <pseudo>` | Exclut une fois, exclut pour de bon, lève l'exclusion ; sans effet sur les admins |
+| `/whitelist`, `/whitelist off` | Réserve la partie aux invités et aux admins, ou l'ouvre à tous |
+| `/pseudo block <pseudo>` | Empêche un joueur de changer de pseudo |
+| `/pseudo <ancien>_<nouveau>` | Change le pseudo d'un joueur |
+| `/reset <pseudo>` | Annule le mot de passe d'un compte et donne un code provisoire à transmettre au joueur (aussi dans **Profil**) |
 
-En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, sauter fait monter et s'accroupir fait descendre.
+En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, on traverse les murs. Les portes verrouillées s'ouvrent sans clé et la réanimation est immédiate. En vol, sauter fait monter et s'accroupir fait descendre.
 
 ## Déroulé
 
-1. **Station** : ski, foule que l'on peut bousculer, musique calme, jusqu'à la fermeture des pistes.
+1. **Station** : ski, foule que l'on peut bousculer, musique calme. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
 2. **Vestiaire** : on retire l'équipement, la musique s'arrête.
 3. **Nuit** : station déserte, un chalet éclairé au loin.
 4. **Chalet** : trois niveaux, des clés, un coffre et des énigmes pour obtenir trois objets ; le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
-5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
+5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et percuté par des rennes ; courir allume une fusée, vite vidée et lente à recharger. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
 
 ## Développer
 

@@ -15,6 +15,7 @@ const LABELS := {
 	"crouch": "S'accroupir / descendre",
 	"interact": "Agir",
 	"lamp": "Lampe",
+	"zoom": "Zoom (maintenir)",
 	"hit": "Taper",
 	"view": "Changer de vue",
 	"inventory": "Inventaire",
@@ -26,7 +27,7 @@ const LABELS := {
 }
 ## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
 const RIGHT_SIDE := 1 << 30
-const VERSION := 2 ## Version des touches par défaut, voir _without_old().
+const VERSION := 3 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
@@ -37,7 +38,8 @@ const BASE := {
 	"jump": [KEY_SPACE],
 	"crouch": [KEY_SHIFT | RIGHT_SIDE],
 	"interact": [-MOUSE_BUTTON_RIGHT],
-	"lamp": [KEY_V],
+	"lamp": [KEY_N],
+	"zoom": [KEY_V],
 	"pause": [KEY_ESCAPE],
 	"hit": [-MOUSE_BUTTON_LEFT],
 	"view": [KEY_APOSTROPHE],
@@ -103,7 +105,10 @@ static func _defaults(french := azerty()) -> Dictionary:
 
 ## Touches enregistrées par une ancienne version : celles que le joueur n'avait
 ## pas changées laissent la place aux nouvelles, et les secours d'alors aussi.
-static func _without_old(action: String, saved: Array) -> Array:
+static func _without_old(action: String, saved: Array, version: int) -> Array:
+	# La lampe a laissé sa touche au zoom dans la version 0.8.
+	if version == 2:
+		return [] if action == "lamp" and saved[0] == KEY_V else saved
 	var i := int(action.right(1)) if action.begins_with("slot_") else 0
 	if saved[0] in ([KEY_0 + i, KEY_KP_0 + i] if i > 0 else OLD.get(action, [])):
 		return []
@@ -204,11 +209,11 @@ static func save_to(settings: ConfigFile) -> void:
 static func load_from(settings: ConfigFile) -> void:
 	var used: Array = []
 	var fresh: Array[String] = []
-	var recent: bool = settings.get_value("controls", "version", 1) is int and settings.get_value("controls", "version", 1) >= VERSION
+	var version: int = settings.get_value("controls", "version", 1) if settings.get_value("controls", "version", 1) is int else 1
 	for action: String in DEFAULTS:
 		var saved: Variant = settings.get_value("controls", action, [])
 		if saved is Array and not saved.is_empty() and saved.all(func(code: Variant) -> bool: return code is int and code != 0):
-			keys[action] = saved.duplicate() if recent else _without_old(action, saved)
+			keys[action] = saved.duplicate() if version >= VERSION else _without_old(action, saved, version).duplicate()
 		else:
 			keys[action] = []
 		if keys[action].is_empty():

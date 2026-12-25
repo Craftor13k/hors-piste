@@ -1,0 +1,494 @@
+class_name Vehicle
+extends CharacterBody3D
+## Un véhicule du mode créatif. Celui qui est à la première place conduit et
+## calcule le mouvement ; les autres joueurs suivent les positions reçues.
+## Comme il n'y a pas d'eau, le bateau glisse sur la neige ; le dauphin et le
+## sous-marin nagent dans l'air.
+
+enum Move { ROAD, HORSE, PLANE, FLOAT }
+
+const GRAVITY := 18.0
+const STALL := 0.4 ## Part de la vitesse maximale sous laquelle l'avion tombe.
+## top : m/s. seats : assise de chacun, le conducteur d'abord. size : largeur,
+## hauteur, longueur. wheels : [position, rayon, largeur].
+const KINDS := {
+	"Moto": {"move": Move.ROAD, "top": 24.0, "pull": 11.0, "turn": 2.0, "size": Vector3(0.7, 1.1, 2.1), "seats": [Vector3(0, 0.86, 0.2), Vector3(0, 0.94, 0.68)],
+		"wheels": [[Vector3(0, 0.34, -0.8), 0.34, 0.13], [Vector3(0, 0.34, 0.78), 0.34, 0.17]], "sound": 1.25},
+	"Vélo": {"move": Move.ROAD, "top": 9.0, "pull": 5.0, "turn": 2.3, "size": Vector3(0.6, 1.1, 1.8), "seats": [Vector3(0, 0.98, 0.3)],
+		"wheels": [[Vector3(0, 0.36, -0.62), 0.36, 0.05], [Vector3(0, 0.36, 0.58), 0.36, 0.05]], "sound": 0.0},
+	"Avion": {"move": Move.PLANE, "top": 34.0, "pull": 10.0, "turn": 1.1, "size": Vector3(1.4, 1.7, 6.2), "seats": [Vector3(0, 1.25, -0.2), Vector3(0, 1.25, 1.0)],
+		"wheels": [[Vector3(-0.7, 0.28, -1.3), 0.28, 0.14], [Vector3(0.7, 0.28, -1.3), 0.28, 0.14]], "sound": 1.0},
+	"Car": {"move": Move.ROAD, "top": 16.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.4, 3.1, 8.4),
+		"seats": [Vector3(-0.6, 1.3, -3.0), Vector3(0.6, 1.3, -1.6), Vector3(-0.6, 1.3, -1.6), Vector3(0.6, 1.3, 0.0)],
+		"wheels": [[Vector3(-1.1, 0.5, -2.6), 0.5, 0.3], [Vector3(1.1, 0.5, -2.6), 0.5, 0.3], [Vector3(-1.1, 0.5, 2.4), 0.5, 0.3], [Vector3(1.1, 0.5, 2.4), 0.5, 0.3]], "sound": 0.6},
+	"Bateau": {"move": Move.ROAD, "top": 18.0, "pull": 7.0, "turn": 1.3, "size": Vector3(1.9, 1.3, 4.8), "seats": [Vector3(0, 0.85, 0.3), Vector3(-0.45, 0.8, 1.3), Vector3(0.45, 0.8, 1.3)], "wheels": [], "sound": 0.85},
+	"Hélicoptère": {"move": Move.FLOAT, "top": 22.0, "pull": 9.0, "turn": 1.4, "size": Vector3(1.9, 2.4, 5.4), "seats": [Vector3(-0.42, 1.0, -0.7), Vector3(0.42, 1.0, -0.7), Vector3(-0.42, 1.0, 0.4), Vector3(0.42, 1.0, 0.4)], "wheels": [], "sound": 0.75},
+	"Cheval": {"move": Move.HORSE, "top": 11.0, "pull": 9.0, "turn": 2.2, "size": Vector3(0.8, 1.7, 2.3), "seats": [Vector3(0, 1.5, 0.0), Vector3(0, 1.5, 0.52)], "wheels": [], "sound": 0.0},
+	"Dauphin": {"move": Move.FLOAT, "top": 15.0, "pull": 10.0, "turn": 1.9, "size": Vector3(0.9, 1.1, 2.8), "seats": [Vector3(0, 1.0, 0.05)], "wheels": [], "sound": 0.0},
+	"Sous-marin": {"move": Move.FLOAT, "top": 10.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.0, 2.2, 4.6), "seats": [Vector3(0, 1.75, -0.3), Vector3(0, 1.75, 0.6)], "wheels": [], "sound": 0.5},
+	"Voiture": {"move": Move.ROAD, "top": 26.0, "pull": 10.0, "turn": 1.7, "size": Vector3(1.8, 1.4, 4.0), "seats": [Vector3(-0.42, 0.72, 0.1), Vector3(0.42, 0.72, 0.1), Vector3(-0.42, 0.78, 1.05), Vector3(0.42, 0.78, 1.05)],
+		"wheels": [[Vector3(-0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(-0.82, 0.36, 1.25), 0.36, 0.24], [Vector3(0.82, 0.36, 1.25), 0.36, 0.24]], "sound": 1.0},
+}
+
+var id := 0
+var kind := ""
+var spec: Dictionary
+var riders: Array[int] = [] ## Un numéro de joueur par place, 0 si elle est libre.
+var speed := 0.0
+var handle: Interactable
+var _model := Node3D.new()
+var _turning: Array[Array] = [] ## [nœud, rayon] des roues ; rayon 0 pour une hélice.
+var _legs: Array[Node3D] = []
+var _tail: Node3D
+var _sound: AudioStreamPlayer3D
+var _goal := Vector3.ZERO
+var _goal_turn := Vector3.ZERO
+var _goal_speed := 0.0
+var _gait := 0.0
+var _settled := false
+var _noise := 0.0
+
+
+static func create(number: int, what: String, at: Vector3, turn: Vector3) -> Vehicle:
+	var v := Vehicle.new()
+	v.id = number
+	v.kind = what
+	v.spec = KINDS[what]
+	v.riders.resize((v.spec.seats as Array).size())
+	v.position = at
+	v.rotation = turn
+	v._goal = at
+	v._goal_turn = turn
+	return v
+
+
+## Corps couché, un peu au-dessus du sol pour passer les bosses.
+static func hull(what: String) -> CapsuleShape3D:
+	var size: Vector3 = KINDS[what].size
+	var shape := CapsuleShape3D.new()
+	shape.radius = clampf(size.x / 2.0, 0.3, 1.0)
+	shape.height = maxf(size.z, shape.radius * 2.0 + 0.1)
+	return shape
+
+
+static func hull_at(what: String, extra := 0.0) -> Transform3D:
+	return Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0, hull(what).radius + 0.06 + extra, 0))
+
+
+## Inclinaison du sol sous un véhicule, du nez à l'arrière.
+static func slope(space: PhysicsDirectSpaceState3D, what: String, at: Vector3, yaw: float, skip: Array[RID] = []) -> float:
+	var ahead := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	var reach: float = KINDS[what].size.z * 0.36
+	var heights: Array[float] = []
+	for side: float in [1.0, -1.0]:
+		var spot := at + ahead * reach * side
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(spot + Vector3.UP * 1.6, spot + Vector3.DOWN * 2.5, 1, skip))
+		if hit.is_empty():
+			return 0.0
+		heights.append(hit.position.y)
+	return clampf(atan2(heights[0] - heights[1], reach * 2.0), -0.7, 0.7)
+
+
+func _ready() -> void:
+	collision_layer = 1
+	collision_mask = 1
+	floor_snap_length = 0.5
+	floor_max_angle = deg_to_rad(55)
+	var shape := CollisionShape3D.new()
+	shape.shape = hull(kind)
+	shape.transform = hull_at(kind)
+	add_child(shape)
+	add_child(_model)
+	var lit := LowPoly.new()
+	var glow := LowPoly.new()
+	build(kind, lit, glow)
+	lit.node(_model)
+	if not glow.verts.is_empty():
+		glow.node(_model, Vector3.ZERO, "glow")
+	for wheel: Array in spec.wheels:
+		var lp := LowPoly.new()
+		_wheel(lp, Vector3.ZERO, wheel[1], wheel[2])
+		_turning.append([lp.node(_model, wheel[0]), wheel[1]])
+	_moving_parts()
+	var size: Vector3 = spec.size
+	handle = Interactable.create(self, Vector3(0, size.y / 2 + 0.1, 0), "", func() -> void: Net.request("ride", [id]), 5.0, size + Vector3.ONE * 0.3)
+	if spec.sound > 0.0:
+		_sound = Sfx.emitter(self, "engine", -8.0)
+		_sound.max_distance = 70.0
+	_label_handle()
+
+
+func driver() -> int:
+	return riders[0]
+
+
+func flies() -> bool:
+	return spec.move in [Move.PLANE, Move.FLOAT]
+
+
+func empty() -> bool:
+	return riders.all(func(peer: int) -> bool: return peer == 0)
+
+
+func set_rider(seat: int, peer: int) -> void:
+	riders[seat] = peer
+	_settled = false
+	if seat == 0:
+		_goal = global_position
+		_goal_turn = rotation
+		_goal_speed = 0.0
+	_label_handle()
+
+
+func _label_handle() -> void:
+	handle.prompt = ("Monter : %s" if riders.has(0) else "Complet : %s") % kind
+
+
+## Pieds de celui qui est assis là : la figure est posée debout, puis pliée.
+func seat_at(seat: int) -> Transform3D:
+	return _model.global_transform * Transform3D(Basis.IDENTITY, spec.seats[seat] + Vector3.DOWN * 0.84)
+
+
+## Position reçue du conducteur.
+func follow(where: Vector3, turn: Vector3, pace: float) -> void:
+	_goal = where
+	_goal_turn = turn
+	_goal_speed = pace
+	if global_position.distance_to(where) > 12.0:
+		global_position = where
+
+
+## Conduite. steer et throttle vont de -1 à 1, lift de même pour la hauteur.
+func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
+	var top: float = spec.top
+	var pull: float = spec.pull
+	var floored := is_on_floor()
+	var turn: float = -steer * spec.turn
+	var fall := velocity.y - GRAVITY * dt
+	match spec.move:
+		Move.FLOAT:
+			speed = move_toward(speed, throttle * top * (1.0 if throttle > 0.0 else 0.4), pull * dt)
+			fall = lerpf(velocity.y, lift * top * 0.45, minf(1.0, 4.0 * dt))
+		Move.PLANE:
+			var wanted := top * (0.7 if throttle == 0.0 else (1.0 if throttle > 0.0 else STALL + 0.05))
+			if floored:
+				wanted = top * throttle * (1.0 if throttle > 0.0 else 0.15)
+				turn *= clampf(absf(speed) / 5.0, 0.0, 1.0) * signf(speed)
+			speed = move_toward(speed, wanted, pull * dt)
+			if speed > top * STALL:
+				fall = lerpf(velocity.y, maxf(lift, 0.0 if not floored else -0.1) * speed * 0.4 if lift >= 0.0 else lift * speed * 0.4, minf(1.0, 3.0 * dt))
+		_:
+			if throttle * speed < 0.0:
+				speed = move_toward(speed, 0.0, pull * 2.5 * dt)
+			else:
+				speed = move_toward(speed, throttle * top * (1.0 if throttle > 0.0 else 0.3), pull * (1.0 if throttle != 0.0 else 0.5) * dt)
+			# On ne tourne pas sur place, sauf à cheval.
+			var grip := clampf(speed / 4.0, -1.0, 1.0)
+			turn *= grip if spec.move == Move.ROAD else maxf(0.45, grip)
+			if floored:
+				fall = 7.0 if spec.move == Move.HORSE and lift > 0.0 else -1.0
+	rotation.y += turn * dt
+	var flat := Basis(Vector3.UP, rotation.y) * Vector3.FORWARD * speed
+	velocity = Vector3(flat.x, fall, flat.z)
+	floor_snap_length = 0.0 if fall > 0.0 or flies() else 0.5
+	var before := global_position
+	move_and_slide()
+	# Bloqué par un mur : la vitesse retombe.
+	var gone := Vector2(global_position.x - before.x, global_position.z - before.z).length() / dt
+	if is_on_wall() and gone < absf(speed) * 0.6:
+		speed = signf(speed) * gone
+	_lean(dt, steer, floored)
+	_animate(dt)
+	_noise -= dt
+	if spec.sound > 0.0 and _noise <= 0.0 and absf(speed) > 1.0:
+		_noise = 0.8
+		Game.noise(global_position, 16.0)
+
+
+func _lean(dt: float, steer: float, floored: bool) -> void:
+	var nose := 0.0
+	if floored:
+		nose = slope(get_world_3d().direct_space_state, kind, global_position, rotation.y, [get_rid()])
+	elif flies():
+		nose = clampf(velocity.y / maxf(8.0, absf(speed)), -0.6, 0.6) - (speed * 0.012 if kind == "Hélicoptère" else 0.0)
+	rotation.x = lerpf(rotation.x, nose, minf(1.0, 8.0 * dt))
+	var bank := 0.55 if spec.move == Move.PLANE else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else 0.12)
+	if spec.move == Move.PLANE and floored:
+		bank = 0.0
+	rotation.z = lerpf(rotation.z, -steer * bank * clampf(absf(speed) / 6.0, 0.0, 1.0), minf(1.0, 5.0 * dt))
+
+
+func _physics_process(dt: float) -> void:
+	if driver() == Net.me() and Net.me() != 0:
+		return # Le joueur appelle drive().
+	if driver() != 0:
+		speed = _goal_speed
+		global_position = global_position.lerp(_goal, minf(1.0, 12.0 * dt))
+		for axis in 3:
+			rotation[axis] = lerp_angle(rotation[axis], _goal_turn[axis], minf(1.0, 12.0 * dt))
+		_animate(dt)
+		return
+	if _settled:
+		return
+	# Personne aux commandes : il ralentit et retombe.
+	speed = move_toward(speed, 0.0, 9.0 * dt)
+	var flat := Basis(Vector3.UP, rotation.y) * Vector3.FORWARD * speed
+	velocity = Vector3(flat.x, velocity.y - GRAVITY * dt if not is_on_floor() else -1.0, flat.z)
+	move_and_slide()
+	_lean(dt, 0.0, is_on_floor())
+	_animate(dt)
+	if is_on_floor() and speed == 0.0 and absf(rotation.z) < 0.01:
+		_settled = true
+
+
+func _animate(dt: float) -> void:
+	for part in _turning:
+		if part[1] > 0.0:
+			part[0].rotate_object_local(Vector3.RIGHT, -speed / part[1] * dt)
+		elif driver() != 0 or not _settled:
+			part[0].rotate_object_local(part[2], (26.0 if driver() != 0 else 4.0) * dt)
+	_gait += speed * dt
+	for i in _legs.size():
+		_legs[i].rotation.x = sin(_gait * 1.7 + (0.0 if i in [0, 3] else PI)) * clampf(absf(speed) / 6.0, 0.0, 0.7)
+	if _tail:
+		_tail.rotation.x = sin(Time.get_ticks_msec() * 0.004 + _gait * 0.9) * (0.12 + clampf(absf(speed) * 0.03, 0.0, 0.35))
+	if _sound:
+		if driver() != 0 and not _sound.playing:
+			_sound.play()
+		elif driver() == 0 and _sound.playing:
+			_sound.stop()
+		_sound.pitch_scale = maxf(0.2, spec.sound * (0.65 + 0.6 * absf(speed) / spec.top))
+
+
+# --- Modèles --------------------------------------------------------------------
+
+## Tout le véhicule dans une seule forme, pour l'objet tenu ou posé par terre.
+static func toy(what: String) -> LowPoly:
+	var lp := LowPoly.new()
+	var length: float = KINDS[what].size.z
+	lp.at(Vector3.DOWN * 0.05, 0.0, 0.62 / length)
+	build(what, lp, lp)
+	for wheel: Array in KINDS[what].wheels:
+		_wheel(lp, wheel[0], wheel[1], wheel[2])
+	return lp
+
+
+static func _wheel(lp: LowPoly, at: Vector3, radius: float, width: float) -> void:
+	lp.cyl(radius, radius, width, at, Color("1a1d24"), 12, Vector3(0, 0, PI / 2))
+	lp.cyl(radius * 0.55, radius * 0.55, width + 0.02, at, Color("b8c0ca"), 6, Vector3(0, 0, PI / 2))
+
+
+static func build(what: String, lp: LowPoly, glow: LowPoly) -> void:
+	var dark := Color("22262f")
+	var steel := Color("9aa2ad")
+	var glass := Color("a9d9e8")
+	match what:
+		"Moto":
+			var red := Color("d8342c")
+			lp.box(Vector3(0.24, 0.3, 0.6), Vector3(0, 0.42, 0.02), steel.darkened(0.3))
+			lp.box(Vector3(0.3, 0.24, 0.55), Vector3(0, 0.76, -0.24), red, Vector3(0.18, 0, 0))
+			lp.box(Vector3(0.26, 0.1, 0.8), Vector3(0, 0.79, 0.42), dark, Vector3(0.08, 0, 0))
+			lp.box(Vector3(0.22, 0.12, 0.3), Vector3(0, 0.84, 0.88), red, Vector3(0.35, 0, 0))
+			lp.box(Vector3(0.3, 0.34, 0.12), Vector3(0, 0.9, -0.62), red, Vector3(0.45, 0, 0))
+			lp.box(Vector3(0.26, 0.2, 0.03), Vector3(0, 1.12, -0.58), glass, Vector3(0.6, 0, 0))
+			for side: float in [-0.11, 0.11]:
+				lp.rod(Vector3(side, 0.34, -0.8), Vector3(side, 0.98, -0.52), 0.05, steel)
+				lp.rod(Vector3(side, 0.34, 0.78), Vector3(side, 0.45, 0.1), 0.06, dark)
+			lp.box(Vector3(0.72, 0.04, 0.05), Vector3(0, 1.02, -0.46), dark)
+			lp.cyl(0.05, 0.07, 0.7, Vector3(0.2, 0.36, 0.55), steel, 7, Vector3(PI / 2 - 0.12, 0, 0))
+			glow.ball(0.09, Vector3(0, 0.88, -0.72), Color("fff3c4"))
+			glow.box(Vector3(0.14, 0.05, 0.03), Vector3(0, 0.84, 1.03), Color("ff4a3a"))
+		"Vélo":
+			var frame := Color("2f9e8f")
+			for pair: Array in [[Vector3(0, 0.36, 0.58), Vector3(0, 0.42, 0.05)], [Vector3(0, 0.42, 0.05), Vector3(0, 0.92, 0.28)], [Vector3(0, 0.42, 0.05), Vector3(0, 0.86, -0.42)], [Vector3(0, 0.84, 0.24), Vector3(0, 0.9, -0.42)], [Vector3(0, 0.36, 0.58), Vector3(0, 0.84, 0.24)], [Vector3(0, 0.36, -0.62), Vector3(0, 1.02, -0.4)]]:
+				lp.rod(pair[0], pair[1], 0.05, frame)
+			lp.box(Vector3(0.16, 0.06, 0.28), Vector3(0, 0.95, 0.3), dark)
+			lp.box(Vector3(0.56, 0.035, 0.04), Vector3(0, 1.06, -0.42), dark)
+			for side: float in [-1.0, 1.0]:
+				lp.box(Vector3(0.05, 0.04, 0.14), Vector3(side * 0.26, 1.06, -0.36), Color("a5593a"))
+				lp.box(Vector3(0.1, 0.03, 0.1), Vector3(side * 0.13, 0.42 - side * 0.14, 0.05), dark)
+			lp.cyl(0.1, 0.1, 0.02, Vector3(0.05, 0.42, 0.05), steel, 10, Vector3(0, 0, PI / 2))
+			lp.box(Vector3(0.26, 0.2, 0.2), Vector3(0, 0.98, -0.62), Color("b98a56"))
+		"Avion":
+			var blue := Color("2f6fd0")
+			var cream := Color("f2ead6")
+			lp.cyl(0.52, 0.6, 2.6, Vector3(0, 0.95, -1.1), blue, 9, Vector3(PI / 2, 0, 0))
+			lp.cyl(0.6, 0.16, 3.0, Vector3(0, 0.95, 1.6), blue, 9, Vector3(-PI / 2, 0, 0))
+			lp.cyl(0.4, 0.55, 0.3, Vector3(0, 0.95, -2.5), cream, 9, Vector3(-PI / 2, 0, 0))
+			for y: float in [0.72, 2.15]:
+				lp.box(Vector3(8.0, 0.1, 1.2), Vector3(0, y, -0.95), cream)
+				lp.box(Vector3(8.0, 0.11, 0.2), Vector3(0, y, -1.5), blue)
+			for x: float in [-2.9, -0.65, 0.65, 2.9]:
+				for z: float in [-1.35, -0.55]:
+					lp.rod(Vector3(x, 0.75, z), Vector3(x, 2.13, z), 0.06, dark)
+			for z: float in [-0.2, 1.0]:
+				lp.box(Vector3(0.62, 0.06, 0.62), Vector3(0, 1.45, z), dark)
+				lp.box(Vector3(0.56, 0.26, 0.03), Vector3(0, 1.6, z - 0.4), glass, Vector3(0.4, 0, 0))
+			lp.box(Vector3(2.6, 0.07, 0.7), Vector3(0, 1.05, 2.8), cream)
+			lp.box(Vector3(0.07, 1.0, 0.7), Vector3(0, 1.5, 2.85), Color("d8342c"))
+			for side: float in [-0.7, 0.7]:
+				lp.rod(Vector3(side, 0.28, -1.3), Vector3(side * 0.4, 0.7, -1.1), 0.07, dark)
+			lp.rod(Vector3(-0.7, 0.28, -1.3), Vector3(0.7, 0.28, -1.3), 0.05, dark)
+			lp.box(Vector3(0.06, 0.4, 0.1), Vector3(0, 0.6, 2.8), dark)
+		"Car":
+			var body := Color("e8b52e")
+			lp.box(Vector3(2.4, 0.75, 8.4), Vector3(0, 0.88, 0), body)
+			lp.box(Vector3(2.44, 0.12, 8.44), Vector3(0, 0.95, 0), Color("d2452f"))
+			lp.box(Vector3(2.4, 0.16, 8.4), Vector3(0, 3.02, 0), body.lightened(0.25))
+			lp.box(Vector3(2.2, 0.05, 8.2), Vector3(0, 1.0, 0), dark)
+			for side: float in [-1.0, 1.0]:
+				for i in 7:
+					lp.box(Vector3(0.08, 1.75, 0.16), Vector3(side * 1.16, 2.1, -4.1 + i * 1.367), body.darkened(0.08))
+			for z: float in [-4.14, 4.14]:
+				lp.box(Vector3(2.4, 0.2, 0.1), Vector3(0, 2.85, z), body)
+			for i in 4:
+				for side: float in [-0.6, 0.6]:
+					if i == 0 and side > 0.0:
+						continue
+					var z: float = [-3.0, -1.6, 0.0, 1.6][i]
+					lp.box(Vector3(0.8, 0.12, 0.55), Vector3(side, 1.24, z), Color("3f5f9c"))
+					lp.box(Vector3(0.8, 0.7, 0.12), Vector3(side, 1.6, z + 0.3), Color("4a6cae"))
+			lp.cyl(0.24, 0.24, 0.04, Vector3(-0.6, 1.75, -3.6), dark, 10, Vector3(0.9, 0, 0))
+			for side: float in [-0.85, 0.85]:
+				glow.box(Vector3(0.4, 0.22, 0.06), Vector3(side, 0.85, -4.22), Color("fff3c4"))
+				glow.box(Vector3(0.3, 0.2, 0.06), Vector3(side, 0.9, 4.22), Color("ff4a3a"))
+		"Bateau":
+			var wood := Color("9a5f38")
+			lp.box(Vector3(1.6, 0.14, 3.6), Vector3(0, 0.34, 0.5), wood.darkened(0.25))
+			for side: float in [-1.0, 1.0]:
+				lp.box(Vector3(0.12, 0.62, 3.5), Vector3(side * 0.86, 0.64, 0.6), Color("f4f7fb"), Vector3(0, 0, -side * 0.12))
+				lp.box(Vector3(0.18, 0.08, 3.5), Vector3(side * 0.9, 0.97, 0.6), wood)
+				lp.box(Vector3(0.12, 0.62, 1.65), Vector3(side * 0.46, 0.66, -1.72), Color("f4f7fb"), Vector3(0, -side * 0.55, 0))
+				lp.box(Vector3(0.18, 0.08, 1.65), Vector3(side * 0.47, 1.0, -1.72), wood, Vector3(0, -side * 0.55, 0))
+			lp.box(Vector3(1.7, 0.62, 0.12), Vector3(0, 0.64, 2.32), Color("f4f7fb"))
+			lp.box(Vector3(1.2, 0.1, 1.2), Vector3(0, 0.62, -1.5), wood)
+			lp.cyl(0.2, 0.75, 4.4, Vector3(0, 0.2, 0.1), Color("d2452f"), 6, Vector3(-PI / 2, 0, 0))
+			lp.box(Vector3(0.5, 0.36, 0.42), Vector3(0, 0.6, 0.35), Color("3f5f9c"))
+			lp.box(Vector3(1.5, 0.12, 0.4), Vector3(0, 0.72, 1.35), wood)
+			lp.box(Vector3(0.7, 0.55, 0.3), Vector3(0, 0.85, -0.55), Color("f4f7fb"))
+			lp.box(Vector3(0.9, 0.36, 0.04), Vector3(0, 1.28, -0.72), glass, Vector3(0.4, 0, 0))
+			lp.cyl(0.18, 0.18, 0.04, Vector3(0, 1.12, -0.36), dark, 9, Vector3(1.1, 0, 0))
+			lp.box(Vector3(0.4, 0.5, 0.4), Vector3(0, 0.95, 2.55), dark)
+		"Hélicoptère":
+			var green := Color("3d8f5a")
+			lp.box(Vector3(1.8, 0.4, 2.7), Vector3(0, 0.62, -0.2), green)
+			lp.box(Vector3(1.7, 0.45, 0.5), Vector3(0, 0.85, -1.6), green, Vector3(0.5, 0, 0))
+			lp.box(Vector3(1.6, 0.9, 0.04), Vector3(0, 1.55, -1.45), glass, Vector3(0.42, 0, 0))
+			lp.box(Vector3(1.8, 0.2, 2.4), Vector3(0, 2.15, 0.0), green.lightened(0.1))
+			lp.box(Vector3(1.7, 1.4, 0.2), Vector3(0, 1.45, 1.1), green)
+			for x: float in [-0.82, 0.82]:
+				lp.rod(Vector3(x, 0.8, 0.1), Vector3(x, 2.1, 0.1), 0.09, dark)
+				lp.rod(Vector3(x, 1.0, -1.55), Vector3(x, 2.1, -1.1), 0.07, dark)
+				lp.rod(Vector3(x * 1.1, 0.08, -1.5), Vector3(x * 1.1, 0.08, 1.3), 0.1, steel)
+				for z: float in [-0.9, 0.7]:
+					lp.rod(Vector3(x * 1.1, 0.1, z), Vector3(x * 0.7, 0.5, z), 0.07, steel)
+			for x: float in [-0.42, 0.42]:
+				for z: float in [-0.7, 0.4]:
+					lp.box(Vector3(0.6, 0.12, 0.5), Vector3(x, 0.92, z), dark)
+					lp.box(Vector3(0.6, 0.55, 0.1), Vector3(x, 1.2, z + 0.28), dark)
+			lp.cyl(0.34, 0.12, 2.6, Vector3(0, 1.6, 2.4), green, 7, Vector3(-PI / 2, 0, 0))
+			lp.box(Vector3(0.08, 0.9, 0.5), Vector3(0, 2.0, 3.6), Color("f0b62e"))
+			lp.box(Vector3(1.1, 0.06, 0.35), Vector3(0, 1.65, 3.4), green)
+			lp.cyl(0.08, 0.1, 0.4, Vector3(0, 2.4, 0), dark, 7)
+			glow.ball(0.1, Vector3(0, 0.7, -1.75), Color("fff3c4"))
+		"Cheval":
+			var coat := Color("8a5532")
+			var mane := Color("3a2418")
+			lp.ball(0.42, Vector3(0, 1.15, 0.1), coat, Vector3(0.8, 0.85, 1.75))
+			lp.cyl(0.17, 0.3, 0.85, Vector3(0, 1.6, -0.72), coat, 7, Vector3(-0.6, 0, 0))
+			lp.box(Vector3(0.26, 0.3, 0.4), Vector3(0, 1.98, -0.98), coat, Vector3(-0.25, 0, 0))
+			lp.box(Vector3(0.2, 0.22, 0.34), Vector3(0, 1.88, -1.24), coat.darkened(0.12), Vector3(-0.35, 0, 0))
+			lp.box(Vector3(0.08, 0.02, 0.4), Vector3(0, 2.06, -1.16), Color("f1e8dc"), Vector3(-0.3, 0, 0))
+			for side: float in [-0.09, 0.09]:
+				lp.box(Vector3(0.06, 0.16, 0.05), Vector3(side, 2.2, -0.86), coat)
+				lp.ball(0.03, Vector3(side * 1.5, 2.02, -1.06), Color("14100c"))
+			for i in 5:
+				lp.box(Vector3(0.09, 0.26, 0.2), Vector3(0, 2.12 - i * 0.16, -0.78 + i * 0.1), mane, Vector3(-0.6, 0, 0))
+			lp.box(Vector3(0.12, 0.75, 0.14), Vector3(0, 0.98, 0.94), mane, Vector3(-0.3, 0, 0))
+			lp.box(Vector3(0.72, 0.05, 0.62), Vector3(0, 1.49, 0.1), Color("b3262e"))
+			lp.box(Vector3(0.44, 0.1, 0.5), Vector3(0, 1.53, 0.06), Color("4a2c1c"))
+			lp.box(Vector3(0.36, 0.12, 0.08), Vector3(0, 1.62, 0.34), Color("4a2c1c"))
+		"Dauphin":
+			var skin := Color("5d88ad")
+			lp.ball(0.46, Vector3(0, 0.6, -0.1), skin, Vector3(0.9, 0.85, 1.9))
+			lp.ball(0.4, Vector3(0, 0.48, -0.2), Color("dfe9f1"), Vector3(0.82, 0.72, 1.8))
+			lp.ball(0.31, Vector3(0, 0.66, -0.98), skin, Vector3(0.95, 0.95, 1.1))
+			lp.box(Vector3(0.18, 0.11, 0.4), Vector3(0, 0.55, -1.38), skin.darkened(0.08), Vector3(-0.06, 0, 0))
+			lp.box(Vector3(0.06, 0.34, 0.3), Vector3(0, 1.08, 0.5), skin.darkened(0.1), Vector3(-0.5, 0, 0))
+			for side: float in [-1.0, 1.0]:
+				lp.box(Vector3(0.5, 0.05, 0.24), Vector3(side * 0.52, 0.42, -0.42), skin.darkened(0.1), Vector3(0, side * 0.5, -side * 0.4))
+				lp.ball(0.035, Vector3(side * 0.26, 0.74, -1.12), Color("10141a"))
+		"Sous-marin":
+			var yellow := Color("f2c230")
+			lp.cyl(0.95, 0.95, 2.6, Vector3(0, 1.05, 0), yellow, 10, Vector3(PI / 2, 0, 0))
+			lp.ball(0.95, Vector3(0, 1.05, -1.3), yellow, Vector3(1, 1, 0.85))
+			lp.cyl(0.95, 0.3, 1.0, Vector3(0, 1.05, 1.8), yellow.darkened(0.06), 10, Vector3(-PI / 2, 0, 0))
+			lp.box(Vector3(1.98, 0.12, 2.6), Vector3(0, 1.05, 0), Color("d2452f"))
+			for i in 8:
+				var a := TAU * i / 8.0
+				lp.box(Vector3(0.62, 0.36, 0.08), Vector3(sin(a) * 0.75, 2.05, 0.15 + cos(a) * 0.95), yellow.darkened(0.1), Vector3(0, a, 0))
+			lp.box(Vector3(1.2, 0.05, 1.6), Vector3(0, 1.94, 0.15), dark)
+			lp.rod(Vector3(0.45, 2.0, 1.0), Vector3(0.45, 2.9, 1.0), 0.09, steel)
+			lp.box(Vector3(0.14, 0.14, 0.3), Vector3(0.45, 2.95, 0.92), steel)
+			for side: float in [-1.0, 1.0]:
+				lp.box(Vector3(0.9, 0.08, 0.5), Vector3(side * 0.7, 1.05, 1.85), Color("d2452f"))
+				lp.box(Vector3(0.16, 0.16, 3.0), Vector3(side * 0.55, 0.08, 0), dark)
+				for z: float in [-0.8, 0.0, 0.8]:
+					lp.cyl(0.24, 0.24, 0.08, Vector3(side * 0.94, 1.32, z), steel, 9, Vector3(0, 0, PI / 2))
+					glow.cyl(0.17, 0.17, 0.1, Vector3(side * 0.95, 1.32, z), Color("bfeaf5"), 9, Vector3(0, 0, PI / 2))
+			lp.box(Vector3(0.08, 0.9, 0.5), Vector3(0, 1.4, 1.95), Color("d2452f"))
+			glow.ball(0.14, Vector3(0, 0.85, -2.05), Color("fff3c4"))
+		"Voiture":
+			var paint := Color("d8342c")
+			lp.box(Vector3(1.76, 0.36, 4.0), Vector3(0, 0.5, 0), paint)
+			lp.box(Vector3(1.6, 0.2, 1.25), Vector3(0, 0.76, -1.32), paint.lightened(0.06), Vector3(0.07, 0, 0))
+			lp.box(Vector3(1.6, 0.22, 0.6), Vector3(0, 0.76, 1.68), paint.lightened(0.06))
+			for side: float in [-0.82, 0.82]:
+				lp.box(Vector3(0.12, 0.3, 2.1), Vector3(side, 0.8, 0.35), paint.darkened(0.08))
+			lp.box(Vector3(1.5, 0.05, 2.1), Vector3(0, 0.69, 0.35), dark)
+			for x: float in [-0.42, 0.42]:
+				for z: float in [0.1, 1.05]:
+					lp.box(Vector3(0.62, 0.12, 0.5), Vector3(x, 0.72, z), Color("e7d8bd"))
+					lp.box(Vector3(0.62, 0.5, 0.12), Vector3(x, 0.98, z + 0.28), Color("e7d8bd"))
+			lp.box(Vector3(1.55, 0.46, 0.04), Vector3(0, 1.12, -0.68), glass, Vector3(0.5, 0, 0))
+			lp.cyl(0.18, 0.18, 0.04, Vector3(-0.42, 1.02, -0.36), dark, 10, Vector3(1.0, 0, 0))
+			for z: float in [-2.02, 2.02]:
+				lp.box(Vector3(1.7, 0.14, 0.12), Vector3(0, 0.38, z), steel)
+			for side: float in [-0.6, 0.6]:
+				glow.box(Vector3(0.32, 0.16, 0.05), Vector3(side, 0.6, -2.02), Color("fff3c4"))
+				glow.box(Vector3(0.32, 0.12, 0.05), Vector3(side, 0.6, 2.02), Color("ff4a3a"))
+
+
+func _moving_parts() -> void:
+	var dark := Color("22262f")
+	match kind:
+		"Avion":
+			var blade := LowPoly.new()
+			blade.box(Vector3(0.16, 2.0, 0.05), Vector3.ZERO, Color("6b4a2e"))
+			blade.ball(0.16, Vector3(0, 0, -0.05), Color("d8342c"))
+			_turning.append([blade.node(_model, Vector3(0, 0.95, -2.72)), 0.0, Vector3.BACK])
+		"Hélicoptère":
+			var rotor := LowPoly.new()
+			rotor.box(Vector3(6.4, 0.05, 0.26), Vector3.ZERO, dark)
+			rotor.box(Vector3(0.26, 0.05, 6.4), Vector3.ZERO, dark)
+			_turning.append([rotor.node(_model, Vector3(0, 2.62, 0)), 0.0, Vector3.UP])
+			var tail := LowPoly.new()
+			tail.box(Vector3(0.04, 1.2, 0.12), Vector3.ZERO, dark)
+			_turning.append([tail.node(_model, Vector3(0.14, 1.7, 3.6)), 0.0, Vector3.RIGHT])
+		"Sous-marin", "Bateau":
+			var screw := LowPoly.new()
+			for a: float in [0.0, PI / 3, -PI / 3]:
+				screw.box(Vector3(0.12, 0.8 if kind == "Sous-marin" else 0.4, 0.05), Vector3.ZERO, Color("c98a2e"), Vector3(0, 0, a))
+			_turning.append([screw.node(_model, Vector3(0, 1.05, 2.38) if kind == "Sous-marin" else Vector3(0, 0.3, 2.62)), 0.0, Vector3.BACK])
+		"Cheval":
+			for i in 4:
+				var leg := LowPoly.new()
+				leg.cyl(0.11, 0.07, 0.8, Vector3(0, -0.4, 0), Color("7a4a2c"), 6)
+				leg.cyl(0.08, 0.09, 0.13, Vector3(0, -0.84, 0), Color("2a1b12"), 6)
+				_legs.append(leg.node(_model, Vector3(-0.2 if i % 2 == 0 else 0.2, 0.92, -0.45 if i < 2 else 0.62)))
+		"Dauphin":
+			var fin := LowPoly.new()
+			fin.cyl(0.24, 0.1, 0.7, Vector3(0, 0, 0.3), Color("5d88ad"), 7, Vector3(-PI / 2, 0, 0))
+			for side: float in [-1.0, 1.0]:
+				fin.box(Vector3(0.5, 0.05, 0.24), Vector3(side * 0.24, 0, 0.7), Color("4f769a"), Vector3(0, -side * 0.45, 0))
+			_tail = fin.node(_model, Vector3(0, 0.6, 0.62))

@@ -19,6 +19,8 @@ const ERRORS := {
 	"protected": "Scorpion et Craftor restent toujours admins.",
 	"already": "Ce joueur est déjà admin.",
 	"never": "Ce joueur n'est pas admin.",
+	"op": "Impossible sur un admin.",
+	"frozen": "Un admin a bloqué ton pseudo : tu ne peux pas en changer.",
 	"session": "Ta session a expiré. Reconnecte-toi.",
 	"server": "Le serveur a eu un problème. Réessaie.",
 }
@@ -27,6 +29,7 @@ var title := "" ## Pseudo, vide si le joueur n'en a pas encore.
 var kind := "" ## "guest" ou "account".
 var admin := false ## Confirmé par le serveur depuis le lancement, jamais enregistré.
 var token := ""
+var renew := false ## Un admin a enlevé le mot de passe : il faut en choisir un autre.
 
 
 func _ready() -> void:
@@ -66,6 +69,22 @@ func login(name_wanted: String, password: String) -> String:
 	return _enter(await ask({"op": "login", "name": name_wanted, "password": password}))
 
 
+## Le jeton reste valable : seuls le pseudo ou le mot de passe changent.
+func rename(name_wanted: String) -> String:
+	return _changed(await ask({"op": "rename", "name": name_wanted, "token": token}))
+
+
+func change_password(old: String, password: String) -> String:
+	return _changed(await ask({"op": "password", "old": old, "password": password, "token": token}))
+
+
+func _changed(answer: Dictionary) -> String:
+	if not answer.has("ok"):
+		return str(answer.get("error", "server"))
+	_accept(answer)
+	return ""
+
+
 func logout() -> void:
 	ask({"op": "logout", "token": token})
 	_forget()
@@ -91,6 +110,7 @@ func _accept(answer: Dictionary) -> void:
 	title = str(answer.name)
 	kind = str(answer.kind)
 	admin = answer.admin == true
+	renew = answer.get("renew") == true
 	_save()
 	changed.emit()
 
@@ -100,6 +120,7 @@ func _forget() -> void:
 	kind = ""
 	token = ""
 	admin = false
+	renew = false
 	_save()
 	changed.emit()
 

@@ -137,6 +137,8 @@ func _control(text: String) -> void:
 		"rights":
 			for who: Dictionary in data.get("who", []):
 				admins[int(who.id)] = who.get("admin") == true
+				if who.has("name"):
+					names[int(who.id)] = str(who.name)
 			rights_changed.emit()
 		"leave":
 			var gone := int(data.id)
@@ -150,6 +152,19 @@ func _control(text: String) -> void:
 func tell_phase(phase: String) -> void:
 	if _status == CONNECTION_CONNECTED:
 		_ws.send_text("phase:" + phase)
+
+
+## Hôte : exclure un joueur, lui pardonner, ou n'accepter que les invités.
+func ban(peer: int) -> void:
+	_ws.send_text("ban:%d" % peer)
+
+
+func unban(pseudo: String) -> void:
+	_ws.send_text("unban:" + pseudo)
+
+
+func only_invited(on: bool) -> void:
+	_ws.send_text("white:1" if on else "white:0")
 
 
 ## Demande au relais de relire les droits de tous les joueurs du salon.

@@ -8,6 +8,9 @@ var opened := false
 var entry := LineEdit.new()
 var _log := RichTextLabel.new()
 var _quiet := 99.0
+var _sent: Array[String] = [] ## Ce qu'on a déjà écrit, retrouvé avec les flèches.
+var _at := 0
+var _draft := "" ## Texte en cours quand on est remonté dans l'historique.
 
 
 func _ready() -> void:
@@ -23,7 +26,8 @@ func _ready() -> void:
 	entry.visible = false
 	entry.text_submitted.connect(func(text: String) -> void:
 		close()
-		Net.chat(text))
+		send(text))
+	entry.gui_input.connect(_browse)
 	add_child(entry)
 	_log.position = Vector2(28, 150)
 	_log.size = Vector2(470, 210)
@@ -37,6 +41,31 @@ func _ready() -> void:
 	add_child(_log)
 	Net.chat_received.connect(add_line)
 	visible = false
+
+
+func send(text: String) -> void:
+	text = text.strip_edges()
+	if not text.is_empty() and (_sent.is_empty() or _sent[-1] != text):
+		_sent.append(text)
+		if _sent.size() > 50:
+			_sent.pop_front()
+	Net.chat(text)
+
+
+## Flèche du haut : message précédent. Flèche du bas : suivant, puis le brouillon.
+func _browse(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.keycode not in [KEY_UP, KEY_DOWN]:
+		return
+	entry.accept_event()
+	var next := clampi(_at + (-1 if key.keycode == KEY_UP else 1), 0, _sent.size())
+	if next == _at:
+		return
+	if _at == _sent.size():
+		_draft = entry.text
+	_at = next
+	entry.text = _draft if _at == _sent.size() else _sent[_at]
+	entry.caret_column = entry.text.length()
 
 
 func add_line(author: String, text: String, color: Color) -> void:
@@ -61,11 +90,12 @@ func open(start := "") -> void:
 		WebText.ask("Message, ou /commande", start, false, Net.CHAT_LENGTH, func(text: Variant) -> void:
 			Game.ui_open = false
 			if text != null:
-				Net.chat(str(text)))
+				send(str(text)))
 		return
 	opened = true
 	Game.ui_open = true
 	entry.text = start
+	_at = _sent.size()
 	entry.visible = true
 	entry.grab_focus()
 	entry.caret_column = start.length()

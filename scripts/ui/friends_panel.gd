@@ -10,6 +10,9 @@ var _make: Callable
 var _rows := VBoxContainer.new()
 var _busy := false
 var _removing := "" ## Retirer un ami demande un second appui.
+var inviting := false ## Écran « Inviter des amis », ouvert depuis une partie.
+var _invited: Dictionary[String, bool] = {}
+var _top: Button
 
 
 func setup(make_button: Callable) -> void:
@@ -23,10 +26,11 @@ func setup(make_button: Callable) -> void:
 	pseudo.custom_minimum_size = Vector2(320, 48)
 	pseudo.virtual_keyboard_enabled = not Game.on_web
 	pseudo.add_theme_font_size_override("font_size", 21)
-	pseudo.text_submitted.connect(func(_text: String) -> void: _add())
+	pseudo.text_submitted.connect(func(_text: String) -> void: _submit())
 	WebText.attach(pseudo)
 	top.add_child(pseudo)
-	top.add_child(_small("Ajouter", 150, _add))
+	_top = _small("Ajouter", 150, _submit)
+	top.add_child(_top)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(640, 300)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -38,8 +42,11 @@ func setup(make_button: Callable) -> void:
 	_fill()
 
 
-func open() -> void:
+func open(to_invite := false) -> void:
 	_removing = ""
+	inviting = to_invite
+	_invited.clear()
+	_top.text = "Inviter" if inviting else "Ajouter"
 	_fill()
 	Friends.refresh()
 	if Account.title.is_empty():
@@ -51,6 +58,27 @@ func _small(text: String, width: float, action: Callable) -> Button:
 	button.custom_minimum_size = Vector2(width, 44)
 	button.pressed.connect(action)
 	return button
+
+
+func _submit() -> void:
+	if inviting:
+		_invite(pseudo.text)
+	else:
+		_add()
+
+
+func _invite(name: String) -> void:
+	if _busy or name.strip_edges().is_empty():
+		return
+	_busy = true
+	note.emit("Un instant…")
+	var answer := await Friends.invite(name)
+	_busy = false
+	note.emit(answer)
+	if answer.contains("est invité"):
+		_invited[name] = true
+		pseudo.text = ""
+		_fill()
 
 
 func _add() -> void:
@@ -83,9 +111,13 @@ func _fill() -> void:
 	for child in _rows.get_children():
 		_rows.remove_child(child)
 		child.queue_free()
-	if Friends.list.is_empty():
-		_rows.add_child(_text("Aucun ami pour l'instant. Écris le pseudo d'un joueur pour l'ajouter.", Color("c9d8f4")))
-	for friend in Friends.list:
+	var shown := Friends.list.filter(func(friend: Dictionary) -> bool: return not inviting or friend.state == "friend")
+	if inviting:
+		# Ceux qui peuvent venir tout de suite d'abord.
+		shown.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.online and not b.online)
+	if shown.is_empty():
+		_rows.add_child(_text("Aucun ami pour l'instant. Écris le pseudo d'un joueur pour %s." % ("l'inviter" if inviting else "l'ajouter"), Color("c9d8f4")))
+	for friend: Dictionary in shown:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		_rows.add_child(row)
@@ -100,6 +132,12 @@ func _fill() -> void:
 		var label := _text("%s  ·  %s" % [friend.name, state], color)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(label)
+		if inviting:
+			if _invited.has(friend.name):
+				row.add_child(_text("invité", Color("6fdc7f")))
+			else:
+				row.add_child(_small("Inviter", 120, func() -> void: _invite(friend.name)))
+			continue
 		if friend.state == "received":
 			row.add_child(_small("Accepter", 110, func() -> void: _send(func() -> String: return await Friends.add(friend.name))))
 		elif friend.state == "friend" and not friend.room.is_empty():

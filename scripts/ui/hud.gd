@@ -9,6 +9,8 @@ signal leave_pressed
 signal online_pressed
 signal code_entered(code: String)
 signal quit_pressed
+signal call_accepted(code: String)
+signal lobby_wanted
 
 var _root := Control.new()
 var _objective := Label.new()
@@ -22,6 +24,9 @@ var _title := Label.new()
 var _subtitle := Label.new()
 var _roster := Label.new()
 var _note := Label.new()
+var _calls := VBoxContainer.new() ## Invitations reçues, en haut de l'écran.
+var _invite: Button
+var _leave: Button
 var _found := VBoxContainer.new()
 var _address := LineEdit.new()
 var _play: Button
@@ -49,6 +54,7 @@ var _keypad := GridContainer.new()
 var _health := HealthBar.new()
 var _danger := Danger.new()
 var _down := Label.new()
+var _rocket := ProgressBar.new() ## Fusée du deltaplane.
 var _quake := 0.0 ## Tremblement de l'interface après un coup.
 var _friends: Button
 var _pads: Button
@@ -82,6 +88,21 @@ func _ready() -> void:
 	_crosshair.draw.connect(_draw_crosshair)
 	_root.add_child(_crosshair)
 	_root.add_child(_health)
+	_rocket.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_rocket.offset_left = -130
+	_rocket.offset_right = 130
+	_rocket.offset_top = -46
+	_rocket.offset_bottom = -32
+	_rocket.max_value = 1.0
+	_rocket.step = 0.0
+	_rocket.show_percentage = false
+	_rocket.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fuel := StyleBoxFlat.new()
+	fuel.bg_color = Color("ff8a2a")
+	fuel.set_corner_radius_all(4)
+	_rocket.add_theme_stylebox_override("fill", fuel)
+	_rocket.visible = false
+	_root.add_child(_rocket)
 	_label(_down, Control.PRESET_CENTER, Vector2(-350, 110), 24, HORIZONTAL_ALIGNMENT_CENTER, 700)
 	_down.add_theme_color_override("font_color", Color("ff9a8e"))
 	_down.visible = false
@@ -101,6 +122,12 @@ func _ready() -> void:
 	_loading.text = "Chargement…"
 	_loading.visible = false
 	_build_menu()
+	_calls.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_calls.position = Vector2(-280, 92)
+	_calls.custom_minimum_size.x = 560
+	_calls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_calls)
+	Friends.invited.connect(show_call)
 	editor.setup(self)
 	editor.closed.connect(_leave_editor)
 	add_child(editor)
@@ -136,6 +163,8 @@ func _button(text: String, size := 24) -> Button:
 		style.border_color = Color("8fb4f0")
 		style.set_border_width_all(2 if state != "focus" else 3)
 		style.set_corner_radius_all(6)
+		style.content_margin_left = 12
+		style.content_margin_right = 12
 		button.add_theme_stylebox_override(state, style)
 	return button
 
@@ -147,6 +176,7 @@ func _build_menu() -> void:
 	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu.add_theme_constant_override("separation", 12)
 	_title.add_theme_font_size_override("font_size", 74)
+	_title.add_theme_font_override("font", Fonts.title())
 	_subtitle.add_theme_font_size_override("font_size", 22)
 	_roster.add_theme_font_size_override("font_size", 22)
 	_note.add_theme_font_size_override("font_size", 20)
@@ -157,7 +187,7 @@ func _build_menu() -> void:
 		label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
 		label.add_theme_constant_override("outline_size", 10)
 	_title.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_address.placeholder_text = "Adresse de l'hôte, ex. 192.168.1.20"
+	_address.placeholder_text = "Adresse : 192.168.1.20"
 	_address.custom_minimum_size = Vector2(420, 54)
 	_address.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_address.add_theme_font_size_override("font_size", 22)
@@ -197,13 +227,17 @@ func _build_menu() -> void:
 	_build_keypad()
 	_connect = _button("Se connecter")
 	_back = _button("Retour")
-	_quit = _button("Menu principal")
+	_quit = _button("Quitter la partie")
+	_leave = _button("Oui, quitter")
+	_leave.pressed.connect(func() -> void: quit_pressed.emit())
+	_invite = _button("Inviter des amis", 22)
+	_invite.pressed.connect(show_invite)
 
 	_exit = _button("Quitter le jeu", 20)
 
 	_exit.pressed.connect(func() -> void: get_tree().quit())
 
-	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _join, _host, _panel, account, friends, games, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads]), _games, _back, _quit, _exit, _note]:
+	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _invite, _leave, _together, _online, _with_code, _join, _host, _panel, account, friends, games, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads]), _games, _back, _quit, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 	_host.pressed.connect(func() -> void: host_pressed.emit())
@@ -212,7 +246,7 @@ func _build_menu() -> void:
 		if not _address.text.strip_edges().is_empty():
 			join_pressed.emit(_address.text.strip_edges()))
 	_back.pressed.connect(go_back)
-	_quit.pressed.connect(func() -> void: quit_pressed.emit())
+	_quit.pressed.connect(show_quit)
 	_root.add_child(_menu)
 
 
@@ -235,6 +269,9 @@ func go_back() -> bool:
 		play_pressed.emit()
 	elif _paused:
 		_show_only(_pause_buttons())
+	elif friends.inviting and friends.visible:
+		friends.inviting = false
+		lobby_wanted.emit()
 	elif not _home:
 		quit_pressed.emit()
 	elif _play.visible and _profile.visible:
@@ -266,6 +303,65 @@ func _name_friends() -> void:
 func show_friends() -> void:
 	_show_only([friends, _back])
 	friends.open()
+
+
+## Depuis le salon ou la pause : inviter des amis dans la partie en ligne.
+func show_invite() -> void:
+	_show_only([friends, _back])
+	friends.open(true)
+
+
+func can_invite() -> bool:
+	return not Net.room.is_empty() and Net.is_boss(Net.me())
+
+
+## Quitter demande une confirmation : la partie serait perdue.
+func show_quit() -> void:
+	_show_only([_roster, _leave, _back] + ([] if Game.on_web or Game.touch else [_exit]))
+	_roster.text = "Quitter la partie ?" + ("\nLes autres joueurs pourront continuer sans toi." if Net.peers().size() > 1 else "\nLa partie en cours sera perdue.")
+	_leave.grab_focus()
+
+
+## Une invitation : on y répond au menu ou en pause, sans interrompre le jeu.
+func show_call(from: String, code: String) -> void:
+	for old in _calls.get_children():
+		if old.get_meta("code") == code or _calls.get_child_count() >= 3:
+			_calls.remove_child(old)
+			old.queue_free()
+	var box := PanelContainer.new()
+	box.set_meta("code", code)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("14224ae8")
+	style.border_color = Color("ffc25c")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(10)
+	box.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var label := Label.new()
+	label.text = "%s t'invite dans sa partie." % from
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_font_size_override("font_size", 19)
+	row.add_child(label)
+	for spec: Array in [["Rejoindre", 130], ["Non", 70]]:
+		var button := _button(spec[0], 18)
+		button.custom_minimum_size = Vector2(spec[1], 42)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(func() -> void:
+			box.queue_free()
+			if spec[0] == "Rejoindre":
+				call_accepted.emit(code))
+		row.add_child(button)
+	_calls.add_child(box)
+	Sfx.play("bell", -8.0)
+	if not menu_open() and not Game.touch:
+		Game.say("%s t'invite. Mets le jeu en pause pour répondre." % from)
+	await get_tree().create_timer(90.0).timeout
+	if is_instance_valid(box):
+		box.queue_free()
 
 
 func show_games() -> void:
@@ -302,7 +398,7 @@ func _home_buttons() -> Array:
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _play, _quit, _controls] + ([_pads] if Game.touch else [])
+	return [_subtitle, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + [_quit]
 
 
 func _build_keypad() -> void:
@@ -347,7 +443,7 @@ func show_together() -> void:
 
 
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, account, friends, games, wardrobe, _profile, _friends, _games, _controls, _pads, _back, _quit, _exit]:
+	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _invite, _leave, _together, _online, _with_code, _host, _join, _panel, account, friends, games, wardrobe, _profile, _friends, _games, _controls, _pads, _back, _quit, _exit]:
 		node.visible = node in nodes
 	for row: Array in [[_profile, _friends], [_controls, _pads]]:
 		(row[0].get_parent() as Control).visible = row.any(func(button: Button) -> bool: return button.visible)
@@ -395,7 +491,9 @@ func show_home() -> void:
 func show_lobby(text: String, can_start: bool) -> void:
 	_roster.text = text
 	_play.text = "Lancer la partie"
-	_show_only([_roster, _play, _back] if can_start else [_roster, _back])
+	if friends.inviting and friends.visible:
+		return # On est en train d'inviter : ne pas fermer cet écran.
+	_show_only([_roster] + ([_play] if can_start else []) + ([_invite] if can_invite() and Net._joining <= 0.0 else []) + [_back])
 
 
 func show_join() -> void:
@@ -473,6 +571,7 @@ func _show_message(text: String) -> void:
 
 
 func _process(dt: float) -> void:
+	_name_touch(hotbar.player if is_instance_valid(hotbar.player) else null)
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
 	var player := hotbar.player if is_instance_valid(hotbar.player) else null
@@ -480,7 +579,11 @@ func _process(dt: float) -> void:
 	_down.visible = player != null and not alive and not menu_open()
 	if _down.visible:
 		_down.text = "Tu es à terre. Un autre joueur doit te réanimer." if Net.peers().size() > 1 else "Tu es à terre…"
+		if Game.back_in >= 0.0:
+			_down.text += "\nRetour à l'entrée dans %d s, contre une chance." % ceili(Game.back_in)
 	_danger.update(dt, player != null and not menu_open(), alive)
+	_rocket.visible = Game.rocket >= 0.0 and not menu_open()
+	_rocket.value = maxf(0.0, Game.rocket)
 	_quake = move_toward(_quake, 0.0, 2.2 * dt)
 	offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 14.0 * _quake if _quake > 0.0 else Vector2.ZERO
 
@@ -570,6 +673,20 @@ func _build_touch() -> void:
 	get_viewport().size_changed.connect(_layout_touch)
 	_layout_touch()
 	_touch.visible = false
+
+
+## En véhicule, trois boutons changent de rôle, et donc de nom.
+func _name_touch(player: Player) -> void:
+	if not _touch.visible or editor.opened:
+		return
+	var names := {"run": "Fusée"} if Game.rocket >= 0.0 else {}
+	if player and player.vehicle:
+		names["crouch"] = "Quitter"
+		if player.vehicle.flies():
+			names.merge({"jump": "Monter", "run": "Baisser"})
+	for child in _touch.get_children():
+		if child is TouchScreenButton and child.get_child_count() > 0:
+			(child.get_child(0) as Label).text = names.get(child.get_meta("id"), child.get_meta("title"))
 
 
 ## Place chaque commande : à l'endroit choisi par le joueur, sinon par défaut.
