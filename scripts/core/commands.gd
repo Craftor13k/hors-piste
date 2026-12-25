@@ -1,0 +1,171 @@
+class_name Commands
+extends RefCounted
+## Commandes du chat. L'hôte les exécute, et Net._command refuse d'abord tout
+## joueur qui n'est pas admin : une commande ajoutée ici est donc protégée d'office.
+##
+## Ajouter une commande : une ligne _add() dans _init(), et une fonction
+## (sender: int, args: PackedStringArray) -> String qui renvoie la réponse.
+
+const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "descente": "descent"}
+const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2}
+const NOT_HERE := "Impossible dans cette phase."
+
+var main: Node
+var list: Dictionary[String, Dictionary] = {}
+
+
+func _init(owner: Node) -> void:
+	main = owner
+	_add("aide", "", "affiche cette liste", _help)
+	_add("tp", "<joueur> [vers]", "va vers un joueur, ou l'envoie vers un autre", _tp)
+	_add("donner", "<pied|fusible|cle|tout> [joueur]", "donne un objet du chalet", _give)
+	_add("phase", "<ski|vestiaire|nuit|chalet|descente>", "change de phase", _phase)
+	_add("chances", "<1-9>", "règle le nombre de chances", _chances)
+	_add("vitesse", "<0.2-4> [joueur]", "change la vitesse", _speed)
+	_add("assommer", "<joueur>", "fait tomber un joueur", _stun)
+	_add("tuer", "<joueur>", "tue un joueur, qui réapparaît", _kill)
+	_add("noel", "<stop|go>", "arrête ou relance le Père Noël", _santa)
+	_add("annonce", "<texte>", "affiche un message à tous", _announce)
+	_add("expulser", "<joueur>", "retire un joueur de la partie", _kick)
+
+
+func _add(name: String, usage: String, help: String, action: Callable) -> void:
+	list[name] = {"usage": usage, "help": help, "action": action}
+
+
+func run(sender: int, text: String) -> String:
+	var words := text.trim_prefix("/").split(" ", false)
+	if words.is_empty() or not list.has(words[0].to_lower()):
+		return "Commande inconnue. Tape /aide."
+	return list[words[0].to_lower()].action.call(sender, words.slice(1))
+
+
+func _usage(name: String) -> String:
+	return "Utilisation : /%s %s" % [name, list[name].usage]
+
+
+## Un joueur par son pseudo (ou le début), « moi » pour soi. 0 si introuvable.
+func _find(sender: int, args: PackedStringArray, at := 0) -> int:
+	if at >= args.size() or args[at].to_lower() == "moi":
+		return sender
+	var close := 0
+	for peer in Net.peers():
+		var name := Net.title(peer).to_lower()
+		if name == args[at].to_lower():
+			return peer
+		if name.begins_with(args[at].to_lower()):
+			close = peer
+	return close
+
+
+func _help(_sender: int, _args: PackedStringArray) -> String:
+	var lines: Array[String] = []
+	for name in list:
+		lines.append("/%s %s : %s" % [name, list[name].usage, list[name].help])
+	return "\n".join(lines)
+
+
+func _tp(sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("tp")
+	var who := sender if args.size() == 1 else _find(sender, args)
+	var to := _find(sender, args, args.size() - 1)
+	if who == 0 or to == 0:
+		return "Joueur introuvable."
+	if main.player == null:
+		return NOT_HERE
+	var body: Node3D = main.level.body_of(to)
+	if body == null or who == to:
+		return "Rien à faire."
+	Net.effect("tp", [who, body.feet() + Vector3(0, 0.1, 0)])
+	return "%s → %s" % [Net.title(who), Net.title(to)]
+
+
+func _give(sender: int, args: PackedStringArray) -> String:
+	if args.is_empty() or not (ITEMS.has(args[0].to_lower()) or args[0].to_lower() == "tout"):
+		return _usage("donner")
+	var who := _find(sender, args, 1)
+	if who == 0:
+		return "Joueur introuvable."
+	if main.phase != "chalet":
+		return "Les objets n'existent que dans le chalet."
+	var given := 0
+	for index: int in ([0, 1, 2] if args[0].to_lower() == "tout" else [ITEMS[args[0].to_lower()]]):
+		if main.level.pickups[index].enabled:
+			Net.event("taken", [index, who])
+			given += 1
+	return "%d objet(s) donné(s) à %s." % [given, Net.title(who)] if given > 0 else "Déjà ramassé."
+
+
+func _phase(_sender: int, args: PackedStringArray) -> String:
+	if args.is_empty() or not PHASES.has(args[0].to_lower()):
+		return _usage("phase")
+	Net.travel(PHASES[args[0].to_lower()])
+	return "En route : " + args[0].to_lower()
+
+
+func _chances(_sender: int, args: PackedStringArray) -> String:
+	if args.is_empty() or not args[0].is_valid_int():
+		return _usage("chances")
+	Net.effect("chances", [clampi(int(args[0]), 1, 9)])
+	return "Chances : %d" % clampi(int(args[0]), 1, 9)
+
+
+func _speed(sender: int, args: PackedStringArray) -> String:
+	if args.is_empty() or not args[0].is_valid_float():
+		return _usage("vitesse")
+	var who := _find(sender, args, 1)
+	if who == 0:
+		return "Joueur introuvable."
+	var factor := clampf(float(args[0]), 0.2, 4.0)
+	Net.effect("speed", [who, factor])
+	return "Vitesse de %s : ×%s" % [Net.title(who), factor]
+
+
+func _stun(sender: int, args: PackedStringArray) -> String:
+	return _harm("assommer", "knock", sender, args)
+
+
+func _kill(sender: int, args: PackedStringArray) -> String:
+	return _harm("tuer", "kill", sender, args)
+
+
+func _harm(name: String, what: String, sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage(name)
+	var who := _find(sender, args)
+	if who == 0:
+		return "Joueur introuvable."
+	if main.player == null:
+		return NOT_HERE
+	Net.effect(what, [who])
+	return "/%s %s" % [name, Net.title(who)]
+
+
+func _santa(_sender: int, args: PackedStringArray) -> String:
+	if args.is_empty() or args[0].to_lower() not in ["stop", "go"]:
+		return _usage("noel")
+	if main.phase != "chalet":
+		return NOT_HERE
+	main.level.santa.active = args[0].to_lower() == "go"
+	return "Le Père Noël " + ("repart." if main.level.santa.active else "ne bouge plus.")
+
+
+func _announce(_sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("annonce")
+	Net.effect("say", [" ".join(args)])
+	return ""
+
+
+func _kick(sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("expulser")
+	var who := _find(sender, args)
+	if who == 0:
+		return "Joueur introuvable."
+	if who == sender or who == 1:
+		return "On ne peut expulser ni soi-même, ni l'hôte."
+	var name := Net.title(who)
+	Net.kick(who)
+	return name + " a été expulsé."

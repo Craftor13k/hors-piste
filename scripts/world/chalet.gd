@@ -63,7 +63,7 @@ func _ready() -> void:
 	santa.puppet = not Net.is_host()
 	santa.position = Maze.world(Maze.find("S")[0])
 	santa.caught.connect(_on_caught)
-	santa.spotted.connect(func(victim: Node3D) -> void: Net.event("spotted", [_peer_of(victim)]))
+	santa.spotted.connect(func(victim: Node3D) -> void: Net.event("spotted", [peer_of(victim)]))
 	add_child(santa)
 	Game.noise_made.connect(func(where: Vector3, radius: float) -> void: Net.request("noise", [where, radius]))
 
@@ -72,24 +72,12 @@ func begin() -> void:
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
 	player.lamp.visible = true
-	Game.items.clear()
-	Game.inventory_changed.emit()
+	Game.clear_items()
 	Game.chances = Game.MAX_CHANCES + Net.peers().size() - 1
 	Sfx.music("horror")
 	Sfx.play("slam", 4.0)
 	Game.objective("S'échapper : trouver un pied-de-biche, un fusible et une clé")
 	Game.say("La porte s'est verrouillée !  Accroupi : silencieux.")
-
-
-func _peer_of(node: Node3D) -> int:
-	return (node as Avatar).peer if node is Avatar else Net.me()
-
-
-func _body_of(peer: int) -> Node3D:
-	for node in get_tree().get_nodes_in_group("players"):
-		if _peer_of(node) == peer:
-			return node
-	return null
 
 
 # --- Construction -----------------------------------------------------------------
@@ -404,12 +392,12 @@ func _on_caught(victim: Node3D) -> void:
 		return
 	_catching = true
 	santa.active = false
-	Net.event("caught", [_peer_of(victim), Game.chances - 1])
+	Net.event("caught", [peer_of(victim), Game.chances - 1])
 	if Game.chances <= 0:
 		Net.travel("lose")
 		return
 	if not Game.fast:
-		await get_tree().create_timer(1.6, false).timeout
+		await get_tree().create_timer(2.6, false).timeout
 	if not is_inside_tree():
 		return
 	santa.reset_to(Maze.world(Maze.find("S")[0]))
@@ -420,8 +408,14 @@ func _on_caught(victim: Node3D) -> void:
 func _caught(peer: int, chances: int) -> void:
 	Game.chances = chances
 	Sfx.play("caught", 3.0)
+	var victim := body_of(peer)
+	var push := Vector3.UP * 1.5
+	if victim:
+		push += (victim.feet() - santa.global_position).normalized() * 2.0
 	if peer != Net.me():
-		Game.say("%s s'est fait attraper !" % Net.title(peer))
+		Game.say("Le Père Noël a tué %s !" % Net.title(peer))
+		if chances > 0:
+			death(peer, push, 0.7)
 		return
 	player.set_mode(Player.Mode.FROZEN)
 	var face := santa.global_position + Vector3.UP * 1.8
@@ -430,17 +424,10 @@ func _caught(peer: int, chances: int) -> void:
 	player.shake(1.0)
 	if chances <= 0:
 		return
-	Game.say("Il t'a attrapé… et ramené dans l'entrée.")
-	if not Game.fast:
-		await get_tree().create_timer(1.5, false).timeout
-	if not is_inside_tree():
-		return
+	Game.say("Il t'a eu… Tu te réveilles dans l'entrée.")
 	if player.hide_spot:
 		player.hide_spot.prompt = "Se cacher"
-	var back := spawn()
-	back.origin += spawn_offset(Net.slot(Net.me()))
-	player.place(back)
-	player.set_mode(Player.Mode.WALK)
+	death(peer, push, 0.7)
 
 
 func _physics_process(dt: float) -> void:

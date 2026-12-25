@@ -14,7 +14,6 @@ var _root := Control.new()
 var _objective := Label.new()
 var _message := Label.new()
 var _prompt := Label.new()
-var _items := Label.new()
 var _status := Label.new()
 var _black := ColorRect.new()
 var _loading := Label.new()
@@ -38,6 +37,14 @@ var _online: Button
 var _with_code: Button
 var _controls: Button
 var _panel := ControlsPanel.new()
+var _profile: Button
+var account := AccountPanel.new()
+var wardrobe := Wardrobe.new()
+var hotbar := Hotbar.new()
+var chat := ChatBox.new()
+var _hint := Label.new()
+var _home := false
+var _last_point := Vector2.ZERO ## Dernière position du doigt qui regarde.
 var _keypad := GridContainer.new()
 var _code := ""
 var _paused := false
@@ -57,13 +64,16 @@ func _ready() -> void:
 	add_child(_root)
 	_label(_objective, Control.PRESET_TOP_LEFT, Vector2(28, 22), 22, HORIZONTAL_ALIGNMENT_LEFT)
 	_label(_status, Control.PRESET_TOP_RIGHT, Vector2(-428, 22), 22, HORIZONTAL_ALIGNMENT_RIGHT)
-	_label(_items, Control.PRESET_BOTTOM_LEFT, Vector2(28, -56), 20, HORIZONTAL_ALIGNMENT_LEFT)
 	_label(_prompt, Control.PRESET_CENTER, Vector2(-350, 70), 24, HORIZONTAL_ALIGNMENT_CENTER, 700)
-	_label(_message, Control.PRESET_CENTER_BOTTOM, Vector2(-450, -150), 26, HORIZONTAL_ALIGNMENT_CENTER, 900)
+	_label(_message, Control.PRESET_CENTER_BOTTOM, Vector2(-450, -205), 26, HORIZONTAL_ALIGNMENT_CENTER, 900)
 	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_crosshair.draw.connect(_draw_crosshair)
 	_root.add_child(_crosshair)
+	_root.add_child(hotbar)
+	_root.add_child(chat)
+	_label(_hint, Control.PRESET_TOP_RIGHT, Vector2(-628, 22), 20, HORIZONTAL_ALIGNMENT_RIGHT, 600)
+	_hint.text = ("Touche" if Game.touch else "Clique sur") + " ton personnage pour ouvrir le vestiaire"
 	_build_touch()
 	_black.color = Color(0, 0, 0, 0)
 	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -77,7 +87,6 @@ func _ready() -> void:
 	Game.prompt_changed.connect(func(text: String) -> void:
 		_prompt.text = "" if text.is_empty() else ("[Agir]  " if _touch.visible else "[%s]  " % Controls.name_of("interact")) + text
 		_crosshair.queue_redraw())
-	Game.inventory_changed.connect(_show_items)
 	Game.message_shown.connect(_show_message)
 
 
@@ -114,6 +123,7 @@ func _build_menu() -> void:
 	_menu.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	_menu.position = Vector2(80, -270)
 	_menu.custom_minimum_size.x = 520
+	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu.add_theme_constant_override("separation", 12)
 	_title.add_theme_font_size_override("font_size", 74)
 	_subtitle.add_theme_font_size_override("font_size", 22)
@@ -142,17 +152,29 @@ func _build_menu() -> void:
 	_with_code.pressed.connect(show_code)
 	_controls.pressed.connect(func() -> void: _show_only([_panel, _back]))
 	_panel.setup(_button)
+	account.setup(_button)
+	account.note.connect(note)
+	account.done.connect(show_home)
+	wardrobe.setup(_button)
+	_profile = _button("Profil", 20)
+	_profile.pressed.connect(show_account)
+	Account.changed.connect(_name_profile)
+	_name_profile()
 	_build_keypad()
 	_connect = _button("Se connecter")
 	_back = _button("Retour")
 	_quit = _button("Menu principal")
 	_screen = _button("", 20)
 	_exit = _button("Quitter le jeu", 20)
-	_screen.pressed.connect(func() -> void: Game.set_fullscreen(not Game.fullscreen))
+	_screen.pressed.connect(func() -> void:
+		if Game.can_fullscreen:
+			Game.set_fullscreen(not Game.fullscreen)
+		else:
+			note("Sur iPhone : bouton Partager de Safari, puis « Sur l'écran d'accueil ». Lance le jeu depuis cette icône : il prend tout l'écran."))
 	_exit.pressed.connect(func() -> void: get_tree().quit())
 	Game.fullscreen_changed.connect(_update_screen_button)
 	_update_screen_button()
-	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, _controls, _screen, _back, _quit, _exit, _note]:
+	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, account, wardrobe, _profile, _controls, _screen, _back, _quit, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 	_host.pressed.connect(func() -> void: host_pressed.emit())
@@ -170,15 +192,45 @@ func _build_menu() -> void:
 
 
 func _update_screen_button() -> void:
-	_screen.text = ("Mode fenêtré" if Game.fullscreen else "Plein écran") + "  (F11)"
+	_screen.text = ("Quitter le plein écran" if Game.fullscreen else "Plein écran") + ("" if Game.touch else "  (F11)")
 
+
+func _screen_buttons() -> Array:
+	return [_screen] if Game.can_fullscreen or Game.needs_install() else []
+
+
+func _name_profile() -> void:
+	_profile.text = "Profil : " + (Account.title if not Account.title.is_empty() else "choisir un pseudo")
+
+
+func show_account() -> void:
+	_show_only([account, _back])
+	if not Game.touch and account.pseudo.visible:
+		account.pseudo.grab_focus()
+
+
+func show_wardrobe() -> void:
+	_show_only([wardrobe, _back])
+
+
+## L'accueil est affiché : on peut cliquer sur le personnage.
+func at_home() -> bool:
+	return _menu.visible and _home and _play.visible and _profile.visible
+
+
+func player_changed(player: Player) -> void:
+	hotbar.player = player
+	hotbar.close()
+	chat.close()
+	hotbar.visible = player != null
+	chat.visible = not _menu.visible
 
 func _home_buttons() -> Array:
-	return [_subtitle, _play, _together] + ([] if Game.touch else [_controls]) + ([_screen, _exit] if Game.can_fullscreen else [])
+	return [_subtitle, _play, _together, _profile] + ([] if Game.touch else [_controls]) + _screen_buttons() + ([] if Game.on_web or Game.touch else [_exit])
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _play, _quit] + ([] if Game.touch else [_controls]) + ([_screen] if Game.can_fullscreen else [])
+	return [_subtitle, _play, _quit] + ([] if Game.touch else [_controls]) + _screen_buttons()
 
 
 func _build_keypad() -> void:
@@ -223,9 +275,13 @@ func show_together() -> void:
 
 
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, _controls, _back, _quit, _screen, _exit]:
+	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _together, _online, _with_code, _host, _join, _panel, account, wardrobe, _profile, _controls, _back, _quit, _screen, _exit]:
 		node.visible = node in nodes
 	_note.text = ""
+	_hint.visible = at_home()
+	_subtitle.visible = _subtitle in nodes and not _subtitle.text.is_empty()
+	# Les longs écrans se passent du titre.
+	_title.visible = wardrobe not in nodes and _panel not in nodes
 
 
 func show_menu(title: String, subtitle: String, button: String, home: bool) -> void:
@@ -233,7 +289,14 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 	_subtitle.text = subtitle
 	_play.text = button
 	_paused = not home and button == "Reprendre"
+	_home = home
 	_menu.visible = true
+	hotbar.close()
+	chat.close()
+	if home:
+		chat.clear()
+	hotbar.visible = false
+	chat.visible = false
 	_crosshair.visible = false
 	_show_only(_home_buttons() if home else _pause_buttons())
 	_touch.visible = false
@@ -285,6 +348,9 @@ func menu_open() -> bool:
 
 func hide_menu(aiming := true) -> void:
 	_menu.visible = false
+	_hint.visible = false
+	chat.visible = true
+	hotbar.visible = hotbar.player != null
 	_crosshair.visible = aiming
 	_touch.visible = Game.touch
 	if not _touch.visible:
@@ -321,10 +387,6 @@ func fade(to: float, seconds := 0.7) -> void:
 		await get_tree().process_frame
 
 
-func _show_items() -> void:
-	_items.text = "" if Game.items.is_empty() else "Sac : " + ", ".join(Game.items)
-
-
 func _show_message(text: String) -> void:
 	_message.text = text
 	_message_left = 2.0 + text.length() * 0.05
@@ -335,6 +397,44 @@ func _process(dt: float) -> void:
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
 
 
+## Chat, inventaire et cases de la barre. Les joueurs à pied et à ski s'en servent.
+func _unhandled_input(event: InputEvent) -> void:
+	if menu_open() or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
+		return
+	var key := event as InputEventKey
+	var typing := key != null and key.pressed and not key.echo
+	if hotbar.opened:
+		if event.is_action_pressed("inventory"):
+			hotbar.close()
+		for i in 9:
+			if event.is_action_pressed("slot_%d" % (i + 1)):
+				hotbar.send_to(i)
+		return
+	if Game.ui_open:
+		return
+	if event.is_action_pressed("chat"):
+		_open_chat("")
+	elif typing and key.unicode == 47:
+		_open_chat("/")
+	elif hotbar.player == null:
+		return
+	elif event.is_action_pressed("inventory"):
+		hotbar.open()
+	else:
+		for i in 9:
+			if event.is_action_pressed("slot_%d" % (i + 1)):
+				hotbar.select(i)
+		var wheel := event as InputEventMouseButton
+		if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			hotbar.select(Game.selected + (1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
+
+
+## Différé : la lettre qui ouvre le chat ne doit pas s'y écrire.
+func _open_chat(start: String) -> void:
+	get_viewport().set_input_as_handled()
+	chat.open.call_deferred(start)
+
+
 # --- Commandes tactiles -------------------------------------------------
 
 func _build_touch() -> void:
@@ -342,15 +442,25 @@ func _build_touch() -> void:
 	_knob.texture = _disc(110)
 	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
 	_touch.add_child(_knob)
-	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)]]:
+	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)],
+			["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
+		# Un nombre au lieu d'une position : rangée en haut au milieu.
+		var top: bool = spec[2] is float
+		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen):
+			continue
+		var side := 84 if top else 110
 		var button := TouchScreenButton.new()
-		button.texture_normal = _disc(110)
+		button.texture_normal = _disc(side)
 		button.action = spec[0]
+		button.set_meta("side", side)
+		if spec[0] == "":
+			# Au relâchement : les navigateurs refusent le plein écran avant.
+			button.released.connect(func() -> void: Game.set_fullscreen(not Game.fullscreen))
 		button.self_modulate = Color(0.08, 0.14, 0.3, 0.6)
 		button.set_meta("corner", spec[2])
 		var label := Label.new()
 		label.text = spec[1]
-		label.size = Vector2(110, 110)
+		label.size = Vector2(side, side)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.add_theme_color_override("font_color", Color.WHITE)
@@ -366,7 +476,11 @@ func _layout_touch() -> void:
 	_knob.position = Vector2(170, screen.y - 170)
 	for child in _touch.get_children():
 		if child is TouchScreenButton:
-			(child as TouchScreenButton).position = screen + (child.get_meta("corner") as Vector2) - Vector2(20, 20)
+			var corner: Variant = child.get_meta("corner")
+			if corner is float:
+				(child as TouchScreenButton).position = Vector2(screen.x / 2 + corner * 96.0 - 42.0, 10)
+			else:
+				(child as TouchScreenButton).position = screen + (corner as Vector2) - Vector2(20, 20)
 
 
 func _disc(size: int) -> Texture2D:
@@ -386,12 +500,19 @@ func _disc(size: int) -> Texture2D:
 
 func _on_button(point: Vector2) -> bool:
 	for child in _touch.get_children():
-		if child is TouchScreenButton and Rect2((child as TouchScreenButton).position, Vector2(110, 110)).has_point(point):
+		if child is TouchScreenButton and Rect2((child as TouchScreenButton).position, Vector2.ONE * float(child.get_meta("side"))).has_point(point):
 			return true
 	return false
 
 
 func _input(event: InputEvent) -> void:
+	var pressed := event as InputEventKey
+	if pressed and pressed.pressed and pressed.keycode == KEY_ESCAPE and (chat.opened or hotbar.opened):
+		get_viewport().set_input_as_handled()
+		chat.close()
+		hotbar.close()
+		return
+	_follow_device(event)
 	if _keypad.is_visible_in_tree() and event is InputEventKey and event.pressed and not event.echo:
 		var typed := char((event as InputEventKey).unicode)
 		if typed.is_valid_int():
@@ -402,6 +523,11 @@ func _input(event: InputEvent) -> void:
 			_type_code("Effacer")
 	if not _touch.visible:
 		return
+	if Game.ui_open:
+		_stick_finger = -1
+		_look_finger = -1
+		Game.joystick = Vector2.ZERO
+		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if not touch.pressed:
@@ -411,15 +537,36 @@ func _input(event: InputEvent) -> void:
 				_layout_touch()
 			elif touch.index == _look_finger:
 				_look_finger = -1
-		elif touch.position.x < get_viewport().get_visible_rect().size.x * 0.45:
+		elif hotbar.visible and hotbar.cell_at(touch.position) >= 0:
+			hotbar.select(hotbar.cell_at(touch.position))
+		elif _on_button(touch.position):
+			return
+		elif _stick_finger < 0 and touch.position.x < get_viewport().get_visible_rect().size.x * 0.45:
 			_stick_finger = touch.index
 			_stick_origin = touch.position
 		elif not _on_button(touch.position):
 			_look_finger = touch.index
+			_last_point = touch.position
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == _stick_finger:
 			Game.joystick = ((drag.position - _stick_origin) / 90.0).limit_length()
 			_knob.position = _stick_origin + Game.joystick * 90.0
 		elif drag.index == _look_finger:
-			Game.look_delta += drag.relative
+			# Pas drag.relative : dans un navigateur, Godot y mélange les doigts, et la
+			# caméra saute dès qu'un autre doigt tient le joystick.
+			Game.look_delta += drag.position - _last_point
+			_last_point = drag.position
+
+
+## Navigateur : un PC à écran tactile passe du doigt à la souris, et inversement.
+func _follow_device(event: InputEvent) -> void:
+	if not Game.on_web or _menu.visible:
+		return
+	if Game.touch and event is InputEventKey and event.pressed and not Game.ui_open and event.physical_keycode != 0:
+		Game.touch = false
+		_touch.visible = false
+	elif not Game.touch and event is InputEventScreenTouch and event.pressed:
+		Game.touch = true
+		_touch.visible = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -13,6 +13,15 @@ Télécharger la dernière version dans les [releases](../../releases) :
 
 **iPhone et iPad** : ouvrir <https://craftor13k.github.io/hors-piste/> dans Safari, puis Partager → « Sur l'écran d'accueil » pour jouer en plein écran. Tenir le téléphone à l'horizontale.
 
+### Pseudo et compte
+
+Au premier lancement, choisir un pseudo : personne d'autre ne pourra le prendre.
+
+- **Invité** : un pseudo suffit. Il reste lié à l'appareil, et redevient libre après 90 jours sans jouer.
+- **Compte** : pseudo et mot de passe, pour le garder pour toujours et sur tous ses appareils.
+
+Cliquer sur le personnage du menu ouvre le vestiaire.
+
 ### À plusieurs
 
 Tout le monde doit avoir la même version du jeu.
@@ -34,8 +43,16 @@ Les touches du clavier et de la souris se changent dans **Contrôles**. Avancer 
 | Courir | Maj | Clic stick gauche |
 | S'accroupir | Ctrl ou C | B |
 | Lampe | F | Y |
+| Taper | Clic gauche | X |
+| Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
+| Inventaire | B | Select |
+| Cases de la barre | 1 à 9, ou molette | |
+| Chat | T | |
+| Commande (admins) | / | |
 | Pause | Échap | Start |
-| Plein écran (PC) | F11 ou Alt+Entrée | |
+| Plein écran | F11 ou Alt+Entrée | |
+
+Sur un clavier AZERTY, « ' » et 4 sont la même touche : la case 4 utilise donc le 4 du pavé numérique. Tout se change dans **Contrôles**.
 
 Sur écran tactile, un joystick et des boutons s'affichent.
 

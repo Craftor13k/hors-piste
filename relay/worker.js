@@ -3,6 +3,9 @@
 // d'un même salon. Protocole décrit dans docs/ARCHITECTURE.md.
 // tests/relay.gd parle le même protocole, pour les tests locaux.
 import { DurableObject } from "cloudflare:workers";
+import { Accounts } from "./accounts.js";
+
+export { Accounts };
 
 const MAX_PLAYERS = 4;
 const MAX_MESSAGE = 32 * 1024;
@@ -13,10 +16,12 @@ export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
 		const match = url.pathname.match(/^\/room\/(\d{6})$/);
-		if (!match) return new Response("Relais Hors-Piste : en marche.\n");
+		const account = url.pathname === "/account";
+		if (!match && !account) return new Response("Relais Hors-Piste : en marche.\n");
 		if (request.headers.get("Upgrade") !== "websocket") {
 			return new Response("WebSocket attendu", { status: 426 });
 		}
+		if (account) return env.ACCOUNTS.get(env.ACCOUNTS.idFromName("all")).fetch(request);
 		return env.ROOMS.get(env.ROOMS.idFromName(match[1])).fetch(request);
 	},
 };
@@ -35,17 +40,24 @@ export class Room extends DurableObject {
 	async fetch(request) {
 		const params = new URL(request.url).searchParams;
 		const { 0: client, 1: server } = new WebSocketPair();
+		const ticket = params.get("ticket");
+		// Pseudo et droits garantis par le serveur, jamais par le joueur.
+		const who = ticket ? await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("all")).redeem(ticket) : null;
+		const name = who?.name ?? "";
+		const admin = who?.admin ?? false;
 		const players = this.players();
 		const host = players.find((ws) => ws.deserializeAttachment().id === 1);
 		const hosting = params.get("host") === "1";
 		const version = (params.get("v") ?? "").slice(0, 40);
 		let refusal = "";
-		if (hosting) {
+		if (ticket && !who) refusal = "identity";
+		else if (hosting) {
 			if (players.length > 0) refusal = "taken";
 		} else if (!host) refusal = "none";
 		else if (host.deserializeAttachment().version !== version) refusal = "version";
 		else if (host.deserializeAttachment().locked) refusal = "playing";
 		else if (players.length >= MAX_PLAYERS) refusal = "full";
+		else if (name && players.some((ws) => ws.deserializeAttachment().name === name)) refusal = "twin";
 		if (refusal) {
 			server.accept();
 			server.close(4000, refusal);
@@ -53,9 +65,10 @@ export class Room extends DurableObject {
 		}
 		const id = hosting ? 1 : 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2_000_000_000);
 		this.ctx.acceptWebSocket(server);
-		server.serializeAttachment({ id, version, locked: false, since: Date.now() });
-		server.send(JSON.stringify({ t: "hi", id, peers: players.map((ws) => ws.deserializeAttachment().id) }));
-		for (const ws of players) ws.send(JSON.stringify({ t: "join", id }));
+		server.serializeAttachment({ id, name, admin, version, locked: false, since: Date.now() });
+		const others = players.map((ws) => ws.deserializeAttachment());
+		server.send(JSON.stringify({ t: "hi", id, name, admin, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin })) }));
+		for (const ws of players) ws.send(JSON.stringify({ t: "join", id, name, admin }));
 		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
 		return new Response(null, { status: 101, webSocket: client });
 	}
@@ -64,7 +77,11 @@ export class Room extends DurableObject {
 		const me = ws.deserializeAttachment();
 		if (!me?.id || this.tooFast(me.id)) return this.drop(ws);
 		if (typeof message === "string") {
-			// Seul l'hôte peut fermer ou rouvrir son salon.
+			// Seul l'hôte peut expulser, fermer ou rouvrir son salon.
+			if (me.id === 1 && message.startsWith("kick:")) {
+				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(5)));
+				if (out) this.drop(out);
+			}
 			if (me.id === 1 && (message === "lock" || message === "unlock")) {
 				ws.serializeAttachment({ ...me, locked: message === "lock" });
 			}

@@ -356,6 +356,14 @@ func _bump() -> void:
 	if player.mode != Player.Mode.SKI or player.ski_speed < KNOCK_SPEED:
 		return
 	var p := player.global_position
+	for node in get_tree().get_nodes_in_group("avatars"):
+		var other := node as Avatar
+		var away := other.global_position - p
+		if not other.can_fall() or absf(away.y) > 1.6 or Vector2(away.x, away.z).length() > 1.0:
+			continue
+		Net.share("hit", [other.peer, player.velocity * 0.8 + Vector3(away.x, 0, away.z).normalized() * 1.5 + Vector3.UP * (1.6 + player.ski_speed * 0.16)], true)
+		player.ski_speed *= 0.72
+		player.shake(0.8)
 	for skiers: bool in [true, false]:
 		var list := _skiers if skiers else _crowd
 		for i in list.size():
@@ -379,7 +387,7 @@ func _physics_process(dt: float) -> void:
 	if p.y < height(p.x, p.z) - 3.0:
 		player.global_position.y = height(p.x, p.z) + 0.5
 	for node in get_tree().get_nodes_in_group("players"):
-		if node is Player and not (node as Player).is_on_floor():
+		if (node is Player and not (node as Player).is_on_floor()) or node.mode not in [Player.Mode.WALK, Player.Mode.SKI]:
 			continue
 		var tracks := _ski_tracks if node.mode == Player.Mode.SKI else _foot_tracks
 		tracks.follow(node.get_instance_id(), ground(node.global_position))

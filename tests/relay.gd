@@ -12,12 +12,18 @@ class Client:
 	var room := ""
 	var version := ""
 	var locked := false
+	var name := ""
+	var admin := false
+	var account := false
 	var greeted := false
 	var seen := Time.get_ticks_msec()
 
 
 var _server := TCPServer.new()
 var _clients: Array[Client] = []
+var _players := {} ## pseudo en minuscules -> {name, kind, password}
+var _sessions := {} ## jeton -> pseudo en minuscules
+var _tickets := {}
 
 
 func _initialize() -> void:
@@ -65,6 +71,16 @@ func _room(name: String) -> Array[Client]:
 
 func _welcome(client: Client) -> void:
 	var url := client.ws.get_requested_url()
+	if url.ends_with("/account"):
+		client.account = true
+		return
+	if url.contains("ticket="):
+		var who := _redeem(url.get_slice("ticket=", 1).get_slice("&", 0))
+		client.name = who.get("name", "")
+		client.admin = who.get("admin", false)
+		if who.has("error"):
+			client.ws.close(4000, "identity")
+			return
 	client.room = url.get_slice("/room/", 1).get_slice("?", 0)
 	client.version = url.get_slice("v=", 1).get_slice("&", 0)
 	var others := _room(client.room)
@@ -81,17 +97,26 @@ func _welcome(client: Client) -> void:
 		refusal = "playing"
 	elif others.size() >= MAX_PLAYERS:
 		refusal = "full"
+	elif not client.name.is_empty() and others.any(func(c: Client) -> bool: return c.name == client.name):
+		refusal = "twin"
 	if not refusal.is_empty():
 		client.ws.close(4000, refusal)
 		return
 	client.id = 1 if hosting else randi_range(2, 2000000000)
-	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "peers": others.map(func(c: Client) -> int: return c.id)}))
+	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "name": client.name, "admin": client.admin, "peers": others.map(func(c: Client) -> int: return c.id),
+		"who": others.map(func(c: Client) -> Dictionary: return {"id": c.id, "name": c.name, "admin": c.admin})}))
 	for other in others:
-		other.ws.send_text(JSON.stringify({"t": "join", "id": client.id}))
+		other.ws.send_text(JSON.stringify({"t": "join", "id": client.id, "name": client.name, "admin": client.admin}))
 
 
 func _text(client: Client, text: String) -> void:
-	if text == "ping":
+	if client.account:
+		client.ws.send_text(JSON.stringify(_answer(JSON.parse_string(text))))
+	elif client.id == 1 and text.begins_with("kick:"):
+		for other in _room(client.room):
+			if other.id == int(text.trim_prefix("kick:")) and other != client:
+				_leave(other)
+	elif text == "ping":
 		client.ws.send_text("pong")
 	elif client.id == 1 and text in ["lock", "unlock"]:
 		client.locked = text == "lock"
@@ -120,3 +145,64 @@ func _leave(client: Client) -> void:
 			other.ws.close(4001, "host")
 		else:
 			other.ws.send_text(JSON.stringify({"t": "leave", "id": gone}))
+
+
+# --- Comptes, en mémoire : mêmes réponses que relay/accounts.js -------------------
+
+func _describe(key: String) -> Dictionary:
+	var player: Dictionary = _players[key]
+	return {"ok": true, "name": player.name, "kind": player.kind, "admin": player.kind == "account" and key in ["scorpion", "craftor"]}
+
+
+func _redeem(ticket: String) -> Dictionary:
+	if not _tickets.has(ticket):
+		return {"error": "session"}
+	var key: String = _tickets[ticket]
+	_tickets.erase(ticket)
+	return _describe(key)
+
+
+func _answer(ask: Dictionary) -> Dictionary:
+	var name: String = ask.get("name", "")
+	var key := name.to_lower()
+	var mine: String = _sessions.get(ask.get("token", ""), "")
+	match ask.op:
+		"guest", "register":
+			var guest: bool = ask.op == "guest"
+			if name.length() < 3 or name.length() > 16 or name.contains(" "):
+				return {"error": "name"}
+			if not guest and ask.password.length() < 8:
+				return {"error": "password"}
+			if key in ["scorpion", "craftor"] and (guest or ask.get("code", "") != "code-de-test"):
+				return {"error": "reserved" if guest else "code"}
+			var from_guest: bool = _players.has(mine) and _players[mine].kind == "guest"
+			if _players.has(key) and not (from_guest and mine == key):
+				return {"error": "taken"}
+			if from_guest:
+				_players.erase(mine)
+			_players[key] = {"name": name, "kind": "guest" if guest else "account", "password": ask.get("password", "")}
+			return _session(key)
+		"login":
+			if not _players.has(key) or _players[key].kind != "account" or _players[key].password != ask.password:
+				return {"error": "login"}
+			return _session(key)
+		"check":
+			return _describe(mine) if _players.has(mine) else {"error": "session"}
+		"logout":
+			_sessions.erase(ask.token)
+			return {"ok": true}
+		"ticket":
+			if not _players.has(mine):
+				return {"error": "session"}
+			var ticket := "t%d" % randi()
+			_tickets[ticket] = mine
+			return {"ok": true, "ticket": ticket}
+		"redeem":
+			return _redeem(ask.ticket)
+	return {"error": "server"}
+
+
+func _session(key: String) -> Dictionary:
+	var token := "s%d%d" % [randi(), randi()]
+	_sessions[token] = key
+	return _describe(key).merged({"token": token})

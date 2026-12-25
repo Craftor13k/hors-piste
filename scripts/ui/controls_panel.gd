@@ -15,18 +15,18 @@ func setup(make_button: Callable) -> void:
 	_help.add_theme_constant_override("outline_size", 10)
 	add_child(_help)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.add_theme_constant_override("v_separation", 5)
 	add_child(grid)
 	for action: String in Controls.LABELS:
-		var button: Button = make_button.call("", 20)
-		button.custom_minimum_size = Vector2(400, 48)
+		var button: Button = make_button.call("", 17)
+		button.custom_minimum_size = Vector2(300, 40)
 		button.pressed.connect(func() -> void: _wait_for(action))
 		grid.add_child(button)
 		_buttons[action] = button
-	var reset: Button = make_button.call("Touches par défaut", 20)
-	reset.custom_minimum_size = Vector2(400, 48)
+	var reset: Button = make_button.call("Touches par défaut", 17)
+	reset.custom_minimum_size = Vector2(300, 40)
 	reset.pressed.connect(func() -> void:
 		Controls.reset()
 		Game.save_settings()

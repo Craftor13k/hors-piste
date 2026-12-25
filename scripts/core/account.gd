@@ -1,0 +1,133 @@
+extends Node
+## Identité du joueur : invité ou compte. Le serveur garantit que le pseudo est
+## unique et dit qui est admin. Seul un jeton est gardé ici, jamais le mot de passe.
+
+signal changed
+
+const FILE := "user://compte.cfg"
+const ERRORS := {
+	"offline": "Serveur injoignable. Vérifie ta connexion internet.",
+	"taken": "Ce pseudo est déjà pris.",
+	"name": "Pseudo : 3 à 16 lettres, chiffres, - ou _ (sans espace).",
+	"password": "Le mot de passe doit faire au moins 8 caractères.",
+	"reserved": "Ce pseudo est réservé.",
+	"code": "Pseudo d'admin : entre le code secret.",
+	"login": "Pseudo ou mot de passe incorrect.",
+	"busy": "Trop d'essais. Réessaie dans une heure.",
+	"session": "Ta session a expiré. Reconnecte-toi.",
+	"server": "Le serveur a eu un problème. Réessaie.",
+}
+
+var title := "" ## Pseudo, vide si le joueur n'en a pas encore.
+var kind := "" ## "guest" ou "account".
+var admin := false ## Confirmé par le serveur depuis le lancement, jamais enregistré.
+var token := ""
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var saved := ConfigFile.new()
+	if DisplayServer.get_name() == "headless" or saved.load(FILE) != OK:
+		return
+	title = str(saved.get_value("compte", "pseudo", ""))
+	kind = str(saved.get_value("compte", "type", ""))
+	token = str(saved.get_value("compte", "jeton", ""))
+	refresh()
+
+
+## Vérifie la session. Sans internet, on garde le pseudo déjà obtenu.
+func refresh() -> void:
+	if token.is_empty():
+		return
+	var asked := token
+	var answer := await ask({"op": "check", "token": token})
+	if token != asked:
+		return
+	if answer.get("error") == "session":
+		_forget()
+	elif answer.has("ok"):
+		_accept(answer)
+
+
+func guest(name_wanted: String) -> String:
+	return _enter(await ask({"op": "guest", "name": name_wanted, "token": token}))
+
+
+func register(name_wanted: String, password: String, code: String) -> String:
+	return _enter(await ask({"op": "register", "name": name_wanted, "password": password, "code": code, "token": token}))
+
+
+func login(name_wanted: String, password: String) -> String:
+	return _enter(await ask({"op": "login", "name": name_wanted, "password": password}))
+
+
+func logout() -> void:
+	ask({"op": "logout", "token": token})
+	_forget()
+
+
+## Preuve d'identité à usage unique, à montrer à l'hôte d'une partie en Wi-Fi.
+func ticket() -> String:
+	if token.is_empty():
+		return ""
+	return str((await ask({"op": "ticket", "token": token})).get("ticket", ""))
+
+
+## Renvoie "" si tout va bien, sinon le code de l'erreur.
+func _enter(answer: Dictionary) -> String:
+	if not answer.has("ok"):
+		return str(answer.get("error", "server"))
+	token = str(answer.token)
+	_accept(answer)
+	return ""
+
+
+func _accept(answer: Dictionary) -> void:
+	title = str(answer.name)
+	kind = str(answer.kind)
+	admin = answer.admin == true
+	_save()
+	changed.emit()
+
+
+func _forget() -> void:
+	title = ""
+	kind = ""
+	token = ""
+	admin = false
+	_save()
+	changed.emit()
+
+
+func _save() -> void:
+	if Game.fast or DisplayServer.get_name() == "headless":
+		return
+	var saved := ConfigFile.new()
+	saved.set_value("compte", "pseudo", title)
+	saved.set_value("compte", "type", kind)
+	saved.set_value("compte", "jeton", token)
+	saved.save(FILE)
+
+
+## Une question, une réponse.
+func ask(request: Dictionary) -> Dictionary:
+	var ws := WebSocketPeer.new()
+	if Net.relay_url.is_empty() or ws.connect_to_url(Net.relay_url + "/account") != OK:
+		return {"error": "offline"}
+	var limit := Time.get_ticks_msec() + 10000
+	var sent := false
+	while Time.get_ticks_msec() < limit:
+		ws.poll()
+		var state := ws.get_ready_state()
+		if state == WebSocketPeer.STATE_OPEN and not sent:
+			sent = true
+			ws.send_text(JSON.stringify(request))
+		if state != WebSocketPeer.STATE_CONNECTING and ws.get_available_packet_count() > 0:
+			var answer: Variant = JSON.parse_string(ws.get_packet().get_string_from_utf8())
+			ws.close()
+			return answer if answer is Dictionary else {"error": "server"}
+		if state == WebSocketPeer.STATE_CLOSED:
+			break
+		await get_tree().process_frame
+	ws.close()
+	return {"error": "offline"}

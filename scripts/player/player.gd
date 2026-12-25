@@ -1,8 +1,9 @@
 class_name Player
 extends CharacterBody3D
-## Joueur local à la première personne : à pied, à ski, caché ou immobilisé.
+## Joueur local, vu de l'intérieur, de dos ou de face : à pied, à ski, caché,
+## immobilisé, renversé (ragdoll) ou mort.
 
-enum Mode { WALK, SKI, HIDDEN, FROZEN }
+enum Mode { WALK, SKI, HIDDEN, FROZEN, DOWN, DEAD }
 
 const GRAVITY := 18.0
 const WALK_SPEED := 3.0
@@ -10,10 +11,19 @@ const RUN_SPEED := 4.7
 const CROUCH_SPEED := 1.5
 const MAX_SKI_SPEED := 17.0
 const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
+const PUNCH_REACH := 2.1
+const PUNCH_EVERY := 0.55
 const STATE_EVERY := 3 ## Envoi réseau toutes les 3 images physiques (20 Hz).
 
 var mode := Mode.WALK
-var camera := Camera3D.new()
+var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les vues.
+var outer := Camera3D.new() ## Vue à la troisième personne.
+var figure: Figure
+var dragging: Corpse
+var speed_factor := 1.0
+var winded: bool:
+	get:
+		return _winded
 var lamp := SpotLight3D.new()
 var stamina := 1.0
 var ski_speed := 0.0
@@ -31,6 +41,11 @@ var _breath_in := 1.5
 var _shown := ""
 var _tick := 0
 var _shake := 0.0
+var _before := Mode.WALK
+var _grace := 0.0
+var _punch_wait := 0.0
+var _arm: MeshInstance3D
+var _watched: Corpse
 var _door: Interactable ## Dernière porte poussée : il faut s'en écarter pour recommencer.
 
 
@@ -53,6 +68,10 @@ func _ready() -> void:
 	camera.far = 1500
 	add_child(camera)
 	camera.make_current()
+	add_child(outer)
+	outer.top_level = true
+	outer.near = 0.07
+	outer.far = 1500
 	lamp.spot_range = 16
 	lamp.spot_angle = 34
 	lamp.light_energy = 2.2
@@ -68,6 +87,31 @@ func _ready() -> void:
 	_skis.visible = false
 	_spray = Fx.spray(self, 40)
 	_breath = Fx.breath(camera, Vector3(0, -0.2, -0.4))
+	_dress(false)
+	var arm := LowPoly.new()
+	arm.cyl(0.05, 0.07, 0.5, Vector3(0, 0, 0.25), Look.coat(Game.look), 7, Vector3(PI / 2, 0, 0))
+	arm.ball(0.07, Vector3(0, 0, -0.04), Look.CLOTH[Game.look[Look.HAT]].darkened(0.35))
+	_arm = arm.node(camera)
+	_arm.visible = false
+
+
+func _dress(skis: bool) -> void:
+	if figure:
+		figure.queue_free()
+	figure = Figure.dressed(Game.look, skis)
+	figure.set_meta("skis", skis)
+	figure.visible = false
+	figure.anchor = func(where: Vector3) -> void: global_position = _floor(where)
+	figure.recovered.connect(func() -> void:
+		_grace = 1.0
+		set_mode(_before))
+	add_child(figure)
+
+
+func _floor(where: Vector3) -> Vector3:
+	var query := PhysicsRayQueryParameters3D.create(where + Vector3.UP * 0.4, where + Vector3.DOWN * 4.0, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return where if hit.is_empty() else hit.position + Vector3.UP * 0.03
 
 
 func feet() -> Vector3:
@@ -84,6 +128,14 @@ func lit() -> bool:
 
 func set_mode(value: Mode) -> void:
 	mode = value
+	if value != Mode.DOWN and figure.down:
+		figure.reset()
+	if value in [Mode.WALK, Mode.SKI] and figure.get_meta("skis") != (value == Mode.SKI):
+		_dress(value == Mode.SKI)
+	if value != Mode.WALK:
+		dragging = null
+	if value != Mode.DEAD:
+		_watched = null
 	velocity = Vector3.ZERO
 	ski_speed = 0.0
 	_skis.visible = value == Mode.SKI
@@ -98,24 +150,75 @@ func place(xf: Transform3D) -> void:
 	velocity = Vector3.ZERO
 
 
+## Projeté par un autre joueur : même ragdoll et même durée que les passants.
+func knock(impulse: Vector3) -> bool:
+	if mode not in [Mode.WALK, Mode.SKI] or _grace > 0.0:
+		return false
+	_before = mode
+	set_mode(Mode.DOWN)
+	figure.visible = true
+	figure.knock(impulse)
+	return true
+
+
+## Mort : la caméra reste sur le corps jusqu'à la réapparition.
+func die(corpse: Corpse) -> void:
+	set_mode(Mode.DEAD)
+	_watched = corpse
+
+
+func punch() -> void:
+	if mode not in [Mode.WALK, Mode.SKI] or _punch_wait > 0.0:
+		return
+	_punch_wait = PUNCH_EVERY
+	figure.punch()
+	Sfx.play("thump", -16.0, 1.7)
+	Net.share("punch")
+	var best: Avatar
+	for node in get_tree().get_nodes_in_group("avatars"):
+		var other := node as Avatar
+		if not other.can_fall():
+			continue
+		var to := other.global_position - global_position
+		if to.length() > PUNCH_REACH or (to.length() > 0.5 and to.normalized().dot(-global_basis.z) < 0.5):
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(eye(), other.eye(), 1)
+		if get_world_3d().direct_space_state.intersect_ray(ray).is_empty() and (best == null or to.length() < best.global_position.distance_to(global_position)):
+			best = other
+	if best:
+		Net.share("hit", [best.peer, -global_basis.z * 4.5 + Vector3.UP * 2.8], true)
+
+
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Sur téléphone, un doigt imite aussi la souris : ce n'est pas un clic.
+	if Game.ui_open or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_look((event as InputEventMouseMotion).relative * 0.0022)
 	elif event.is_action_pressed("interact"):
 		interact()
 	elif event.is_action_pressed("lamp"):
 		lamp.visible = not lamp.visible
+	elif event.is_action_pressed("view"):
+		Game.view = (Game.view + 1) % 3
+	elif event.is_action_pressed("hit") and (Game.touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+		punch()
 
 
 func interact() -> void:
-	if mode == Mode.HIDDEN and hide_spot:
+	if dragging:
+		dragging = null
+	elif mode == Mode.HIDDEN and hide_spot:
 		hide_spot.use()
-	elif mode != Mode.FROZEN and target and is_instance_valid(target):
-		target.use()
+	elif mode in [Mode.WALK, Mode.SKI] and target and is_instance_valid(target):
+		if target.get_parent() is Corpse:
+			dragging = target.get_parent() if mode == Mode.WALK else null
+		else:
+			target.use()
 
 
 func _look(delta: Vector2) -> void:
@@ -127,22 +230,97 @@ func _look(delta: Vector2) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	_look(Game.look_delta * 0.005)
+	if not Game.ui_open:
+		_look(Game.look_delta * 0.005)
+	_grace -= dt
+	_punch_wait -= dt
 	Game.look_delta = Vector2.ZERO
 	match mode:
 		Mode.WALK:
 			_walk(dt)
 		Mode.SKI:
 			_ski(dt)
+		Mode.DOWN:
+			if figure.body():
+				global_position = _floor(figure.body().global_position)
+	_drag()
 	_shake = move_toward(_shake, 0.0, 1.6 * dt)
 	camera.h_offset = sin(Time.get_ticks_msec() * 0.05) * _shake * 0.12
 	camera.v_offset = cos(Time.get_ticks_msec() * 0.063) * _shake * 0.12
 	_find_target()
 	_push_doors()
 	_breathe(dt)
+	_place_outer(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
 		Net.send_state([global_position, rotation.y, _pitch, mode, crouching, lamp.visible, Vector2(velocity.x, velocity.z).length()])
+
+
+## Le corps suit à bout de bras, comme au bout d'une corde.
+func _drag() -> void:
+	if dragging == null:
+		return
+	var body := dragging.torso() if is_instance_valid(dragging) else null
+	if body == null or body.global_position.distance_to(global_position) > 3.6:
+		dragging = null
+		return
+	var away := body.global_position - global_position
+	var goal := global_position + Vector3(away.x, 0, away.z).normalized() * 1.15 + Vector3.UP * 0.4
+	dragging.pull(goal)
+	if _tick % 6 == 0:
+		Net.share("drag", [dragging.id, goal])
+
+
+func third_person() -> bool:
+	return mode in [Mode.DOWN, Mode.DEAD] or (Game.view != 0 and mode in [Mode.WALK, Mode.SKI])
+
+
+func _place_outer(dt: float) -> void:
+	var third := third_person()
+	if third != outer.current:
+		(outer if third else camera).make_current()
+	if not figure.down:
+		figure.visible = third and mode != Mode.DEAD
+		figure.scale.y = lerpf(figure.scale.y, 0.72 if crouching else 1.0, 10.0 * dt)
+		if mode == Mode.SKI:
+			figure.pose(0.0, -0.5)
+		else:
+			figure.walk(dt, Vector2(velocity.x, velocity.z).length())
+	_skis.visible = mode == Mode.SKI and not third
+	var swing := 1.0 - clampf((PUNCH_EVERY - _punch_wait) / 0.3, 0.0, 1.0)
+	_arm.visible = swing > 0.0 and not third
+	_arm.position = Vector3(0.24, -0.24, -0.25 - 0.45 * sin(PI * swing))
+	if not third:
+		return
+	outer.fov = camera.fov
+	outer.h_offset = camera.h_offset
+	outer.v_offset = camera.v_offset
+	var focus := camera.global_position + Vector3.UP * 0.12
+	var place: Vector3
+	var aim: Vector3
+	var b := camera.global_basis
+	if mode in [Mode.DOWN, Mode.DEAD]:
+		var body := figure.body() if mode == Mode.DOWN else (_watched.torso() if is_instance_valid(_watched) else null)
+		if body:
+			focus = body.global_position + Vector3.UP * 0.3
+		place = focus + global_basis.z * 2.6 + Vector3.UP * 1.6
+		aim = focus
+	elif Game.view == 1:
+		place = focus + b.z * 2.7 + b.x * 0.5
+		aim = place - b.z * 5.0
+	else:
+		place = focus - b.z * 2.6
+		aim = focus
+	# Les murs repoussent la caméra vers le joueur.
+	var query := PhysicsRayQueryParameters3D.create(focus, place, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		var pulled: Vector3 = hit.position + (focus - place).normalized() * 0.22
+		aim += pulled - place if Game.view == 1 and mode in [Mode.WALK, Mode.SKI] else Vector3.ZERO
+		place = pulled
+	outer.global_position = place
+	if place.distance_to(aim) > 0.05:
+		outer.look_at(aim)
 
 
 func _breathe(dt: float) -> void:
@@ -154,14 +332,14 @@ func _breathe(dt: float) -> void:
 
 func _walk(dt: float) -> void:
 	var input := Game.move_vector()
-	crouching = Input.is_action_pressed("crouch")
+	crouching = Game.held("crouch")
 	if stamina <= 0.0:
 		_winded = true
 	elif stamina > 0.35:
 		_winded = false
-	var running := Input.is_action_pressed("run") and not crouching and not _winded and input.length() > 0.3
+	var running := Game.held("run") and not crouching and dragging == null and not _winded and input.length() > 0.3
 	stamina = clampf(stamina + (-0.22 if running else 0.16) * dt, 0.0, 1.0)
-	var speed := CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)
+	var speed := (CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)) * speed_factor * (0.6 if dragging else 1.0)
 	var wanted := basis * Vector3(input.x, 0, input.y) * speed
 	velocity.x = move_toward(velocity.x, wanted.x, 28.0 * dt)
 	velocity.z = move_toward(velocity.z, wanted.z, 28.0 * dt)
@@ -199,7 +377,7 @@ func _ski(dt: float) -> void:
 	if braking:
 		ski_speed = move_toward(ski_speed, 0.0, 14.0 * dt)
 	ski_speed -= ski_speed * 0.12 * dt
-	ski_speed = clampf(ski_speed, 0.0, MAX_SKI_SPEED)
+	ski_speed = clampf(ski_speed, 0.0, MAX_SKI_SPEED * speed_factor)
 	var flat := Vector3(velocity.x, 0, velocity.z).lerp(forward * ski_speed, minf(1.0, 4.0 * dt))
 	velocity = Vector3(flat.x, -2.0 if is_on_floor() else velocity.y - GRAVITY * dt, flat.z)
 	move_and_slide()
@@ -242,17 +420,22 @@ func _find_target() -> void:
 	var best: Interactable
 	if mode == Mode.HIDDEN:
 		best = hide_spot
-	elif mode != Mode.FROZEN:
-		var from := camera.global_position
-		var query := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * 6.0, 1 | Interactable.LAYER)
+	elif mode in [Mode.WALK, Mode.SKI] and dragging == null:
+		var eyes := camera.global_position
+		var ahead := -camera.global_basis.z
+		var from := eyes
+		if outer.current and Game.view == 1:
+			# De dos, on vise ce qui est au centre de l'écran, à partir du joueur.
+			from = outer.global_position + ahead * maxf(0.0, (eyes - outer.global_position).dot(ahead))
+		var query := PhysicsRayQueryParameters3D.create(from, from + ahead * 6.0, 1 | Interactable.LAYER)
 		query.collide_with_areas = true
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty() and hit.collider is Interactable:
 			var it := hit.collider as Interactable
-			if it.enabled and from.distance_to(hit.position) <= it.reach:
+			if it.enabled and eyes.distance_to(hit.position) <= it.reach:
 				best = it
 	target = best
-	var text := best.prompt if best else ""
+	var text := "Lâcher le corps" if dragging else (best.prompt if best else "")
 	if text != _shown:
 		_shown = text
 		Game.prompt_changed.emit(text)

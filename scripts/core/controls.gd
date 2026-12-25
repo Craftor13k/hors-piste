@@ -14,9 +14,17 @@ const LABELS := {
 	"crouch": "S'accroupir",
 	"interact": "Agir",
 	"lamp": "Lampe",
+	"hit": "Taper",
+	"view": "Changer de vue",
+	"inventory": "Inventaire",
+	"chat": "Chat",
 	"pause": "Pause",
+	"slot_1": "Case 1", "slot_2": "Case 2", "slot_3": "Case 3",
+	"slot_4": "Case 4", "slot_5": "Case 5", "slot_6": "Case 6",
+	"slot_7": "Case 7", "slot_8": "Case 8", "slot_9": "Case 9",
 }
-const DEFAULTS := {
+static var DEFAULTS := _defaults()
+const BASE := {
 	"forward": [KEY_W, KEY_UP],
 	"back": [KEY_S, KEY_DOWN],
 	"left": [KEY_A, KEY_LEFT],
@@ -26,7 +34,13 @@ const DEFAULTS := {
 	"interact": [KEY_E],
 	"lamp": [KEY_F],
 	"pause": [KEY_ESCAPE],
+	"hit": [-MOUSE_BUTTON_LEFT],
+	"view": [KEY_APOSTROPHE],
+	"inventory": [KEY_B],
+	"chat": [KEY_T],
 }
+## Position des lettres d'un clavier AZERTY, pour les afficher dans un navigateur.
+const AZERTY := {KEY_Q: KEY_A, KEY_A: KEY_Q, KEY_W: KEY_Z, KEY_Z: KEY_W, KEY_SEMICOLON: KEY_M, KEY_M: KEY_COMMA}
 const FRENCH := {
 	KEY_SHIFT: "Maj", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_ESCAPE: "Échap", KEY_SPACE: "Espace",
 	KEY_ENTER: "Entrée", KEY_TAB: "Tab", KEY_BACKSPACE: "Retour arrière", KEY_CAPSLOCK: "Verr. Maj",
@@ -36,6 +50,24 @@ const FRENCH := {
 }
 
 static var keys: Dictionary = DEFAULTS.duplicate(true)
+
+
+static func azerty() -> bool:
+	if OS.has_feature("web"):
+		return JavaScriptBridge.eval("/^fr(-(FR|BE))?$/i.test(navigator.language)", true) == true
+	return DisplayServer.get_name() != "headless" and DisplayServer.keyboard_get_label_from_physical(KEY_Q) == KEY_A
+
+
+## La touche « ' » est celle du 4 sur un clavier français : la case 4 passe
+## alors sur le pavé numérique (ou à la molette).
+static func _defaults() -> Dictionary:
+	var all := BASE.duplicate(true)
+	for i in range(1, 10):
+		all["slot_%d" % i] = [KEY_0 + i, KEY_KP_0 + i]
+	if azerty():
+		all.view = [KEY_4]
+		all.slot_4 = [KEY_KP_4]
+	return all
 
 
 ## Code d'une touche ou d'un bouton pressé, 0 si l'événement n'en est pas un.
@@ -49,7 +81,13 @@ static func code_of(event: InputEvent) -> int:
 
 
 static func name_of(action: String) -> String:
+	if keys[action].is_empty():
+		return "aucune"
 	var code: int = keys[action][0]
+	if code >= KEY_KP_0 and code <= KEY_KP_9:
+		return "Pavé %d" % (code - KEY_KP_0)
+	if code >= KEY_0 and code <= KEY_9:
+		return "'" if code == KEY_4 and azerty() else str(code - KEY_0)
 	if FRENCH.has(code):
 		return FRENCH[code]
 	if code < 0:
@@ -58,18 +96,26 @@ static func name_of(action: String) -> String:
 	var label := 0
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("web"):
 		label = DisplayServer.keyboard_get_label_from_physical(code as Key)
+	elif OS.has_feature("web") and azerty():
+		label = AZERTY.get(code, 0)
 	return OS.get_keycode_string((label if label != 0 else code) as Key)
+
+
+## Version courte, pour les cases de la barre.
+static func short_name(action: String) -> String:
+	var text := name_of(action)
+	return "" if text == "aucune" else text.replace("Pavé ", "P").left(6)
 
 
 ## Attribue une touche. Si une autre action l'utilisait, elles s'échangent.
 static func assign(action: String, code: int) -> void:
-	var old: int = keys[action][0]
+	var old: int = keys[action][0] if not keys[action].is_empty() else 0
 	for other: String in keys:
 		var list: Array = keys[other]
 		var at := list.find(code)
 		if other == action or at < 0:
 			continue
-		if at == 0:
+		if at == 0 and old != 0:
 			list[0] = old
 		else:
 			list.remove_at(at)
@@ -112,8 +158,16 @@ static func save_to(settings: ConfigFile) -> void:
 
 ## Ignore tout ce qui n'a pas la forme attendue.
 static func load_from(settings: ConfigFile) -> void:
+	var used: Array = []
+	var fresh: Array[String] = []
 	for action: String in DEFAULTS:
-		var saved: Variant = settings.get_value("controls", action, null)
+		var saved: Variant = settings.get_value("controls", action, [])
 		if saved is Array and not saved.is_empty() and saved.all(func(code: Variant) -> bool: return code is int and code != 0):
 			keys[action] = saved.duplicate()
+			used.append_array(saved)
+		else:
+			fresh.append(action)
+	# Une action ajoutée par une mise à jour ne vole pas une touche déjà choisie.
+	for action in fresh:
+		keys[action] = DEFAULTS[action].filter(func(code: int) -> bool: return code not in used)
 	apply()
