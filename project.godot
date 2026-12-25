@@ -25,7 +25,7 @@ window/handheld/orientation=4
 
 [hors_piste]
 
-relais=""
+relais="wss://hors-piste.craftor13.workers.dev"
 
 [input_devices]
 
