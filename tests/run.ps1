@@ -5,7 +5,7 @@ param([string]$Godot = "godot", [string]$Only = "", [int]$Seconds = 85)
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path ([IO.Path]::GetTempPath()) "hors-piste-tests"
 New-Item -ItemType Directory -Force $out | Out-Null
-$names = "maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "clouds", "accounts", "host", "join", "online_host", "online_join", "wifi_1", "wifi_2", "wifi_3", "relais_1", "relais_2", "relais_3"
+$names = "maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "accounts", "host", "join", "online_host", "online_join", "wifi_1", "wifi_2", "wifi_3", "relais_1", "relais_2", "relais_3"
 if ($Only) { $names = $Only -split "," }
 # Relais local pour les deux processus « online ».
 $relay = Start-Process $Godot -ArgumentList "--headless --path `"$root`" --script res://tests/relay.gd -- --port=8787" -PassThru -NoNewWindow -RedirectStandardOutput "$out\relay.log" -RedirectStandardError "$out\relay.err"

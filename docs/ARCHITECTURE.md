@@ -34,6 +34,8 @@
 | `scripts/ui/games_panel.gd` | Parties en cours et joueurs, pour les admins ; parties publiques, pour tous |
 | `web/chargement.html`, `assets/chargement.png` | Écran de chargement. L'image se refait avec `--shots=<dossier> --only=chargement` |
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
+| `scripts/ui/glow_button.gd` | Boutons des menus, avec leur lueur sous la souris |
+| `scripts/ui/player_list.gd` | Liste des joueurs de la partie |
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
 Le plan du chalet est un simple texte dans `maze.gd`, un par niveau : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible. L'origine de chaque objet est décrite en tête de `chalet.gd`. La suite `puzzles` joue douze parties en n'utilisant que ce qui est déjà atteignable : une clé enfermée derrière sa propre serrure la ferait échouer.
@@ -43,6 +45,8 @@ Le plan du chalet est un simple texte dans `maze.gd`, un par niveau : le modifie
 Chaque joueur tient le compte de sa propre vie. Un coup est annoncé par `share("hit")` ; à 0 %, la victime annonce `share("fell")`. Tous appellent alors `Level.death`, qui pose le corps et inscrit le joueur dans `downed`. L'hôte fait tomber ses objets (`Loot.drop`). `share("revive")` le relève ; si tout le monde est à terre, l'hôte appelle `wiped()`.
 
 ## Multijoueur
+
+Passants (`resort.gd`) : chaque appareil les fait marcher de son côté, ils ne sont donc pas exactement au même endroit partout. Leur vie est décidée par l'hôte : celui qui frappe envoie `npc_hit` avec l'endroit où il voit sa victime, l'hôte vérifie et envoie `npc` à tous, qui la remettent là.
 
 Un joueur héberge, les autres se connectent (4 joueurs), en réseau local (ENet) ou par internet (`RelayPeer`). Une partie seul suit exactement le même code : le joueur est son propre hôte.
 
@@ -146,8 +150,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.9.0
-       git push origin v0.9.0
+       git tag v0.10.0
+       git push origin v0.10.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

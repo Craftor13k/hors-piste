@@ -16,6 +16,7 @@ var _next := 1
 var _tick := 0
 var _struck: Dictionary[int, int] = {} ## Dernier coup de chaque joueur.
 var _fired: Dictionary[int, int] = {} ## Dernier obus de chaque tank.
+var bursts: Dictionary[int, Array] = {} ## Dernière explosion de chaque tireur : [endroit, moment].
 var _absent: Dictionary[int, int] = {} ## Passagers debout chez eux : on finit par les faire descendre.
 
 
@@ -98,9 +99,8 @@ func _shoot(sender: int, from: Vector3, goal: Vector3) -> void:
 	await get_tree().create_timer(from.distance_to(end) / SHELL_SPEED, false).timeout
 	if not is_inside_tree() or not Net.is_host():
 		return
-	Net.event("burst", [end])
-	if level.has_method("run_over"):
-		level.call("run_over", end, Vector3.UP * 7.0, BLAST)
+	bursts[sender] = [end, Time.get_ticks_msec()]
+	Net.event("burst", [end, sender])
 	for v: Vehicle in all.values():
 		if v == tank:
 			continue
@@ -140,6 +140,8 @@ func event(what: String, args: Array) -> bool:
 			_fly_shell(args[0], args[1])
 		"burst":
 			_explode(args[0])
+			if args[1] == Net.me():
+				level.blast(args[0])
 		"scrapped":
 			if all.has(args[0]):
 				for peer: int in all[args[0]].riders.duplicate():

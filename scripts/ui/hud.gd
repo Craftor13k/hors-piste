@@ -3,7 +3,7 @@ extends CanvasLayer
 ## Interface : menu, objectif, messages, inventaire, fondus, commandes tactiles.
 
 signal play_pressed
-signal host_pressed
+
 signal join_pressed(address: String)
 signal leave_pressed
 signal online_pressed
@@ -20,6 +20,12 @@ var _status := Label.new()
 var _black := ColorRect.new()
 var _loading := Label.new()
 var _menu := VBoxContainer.new()
+var _head := VBoxContainer.new() ## Titre et sous-titre, en haut à gauche.
+var _dim := ColorRect.new() ## En pause, assombrit le jeu derrière le menu.
+var _shade := TextureRect.new() ## Ombre à droite, sous les boutons.
+var _escaped := false ## On ferme le menu avec Échap.
+var _deaf_until := 0
+var who := PlayerList.new()
 var _title := Label.new()
 var _subtitle := Label.new()
 var _roster := Label.new()
@@ -30,7 +36,7 @@ var _leave: Button
 
 var _address := LineEdit.new()
 var _play: Button
-var _host: Button
+
 var _join: Button
 var _connect: Button
 var _back: Button
@@ -117,6 +123,7 @@ func _ready() -> void:
 			_quake = 1.0)
 	_root.add_child(hotbar)
 	_root.add_child(chat)
+	_root.add_child(who)
 
 	_build_touch()
 	_black.color = Color(0, 0, 0, 0)
@@ -156,38 +163,62 @@ func _label(label: Label, preset: Control.LayoutPreset, offset: Vector2, size: i
 	_root.add_child(label)
 
 
+## Bouton des panneaux.
 func _button(text: String, size := 24) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(320, 54)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	button.add_theme_font_size_override("font_size", size)
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = {"normal": Color("1d2c55d8"), "hover": Color("2f4a8ce8"), "pressed": Color("ff7a1a"), "focus": Color(0, 0, 0, 0)}[state]
-		style.border_color = Color("8fb4f0")
-		style.set_border_width_all(2 if state != "focus" else 3)
-		style.set_corner_radius_all(6)
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		button.add_theme_stylebox_override(state, style)
-	return button
+	return GlowButton.create(text, size, GlowButton.Kind.BOX)
+
+
+## Ligne d'un menu ; main : la plus importante, en rouge.
+func _item(text: String, main := false) -> Button:
+	return GlowButton.create(text, 54 if main else 32, GlowButton.Kind.MAIN if main else GlowButton.Kind.ITEM)
+
+
+## Tous les menus sont à droite, centrés en hauteur, quelle que soit leur taille.
+func _place_menu() -> void:
+	_dim.visible = _menu.visible and (not _home or not _title.visible)
+	var screen := _root.size
+	_menu.size = _menu.get_combined_minimum_size()
+	_menu.position = Vector2(screen.x - 64 - _menu.size.x, maxf(8.0, (screen.y - _menu.size.y) / 2.0))
 
 
 func _build_menu() -> void:
-	_menu.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_menu.position = Vector2(80, -270)
-	_menu.custom_minimum_size.x = 520
+	_dim.color = Color(0.03, 0.05, 0.12, 0.5)
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_dim)
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.04, 0.07, 0.17, 0.0))
+	fade.set_color(1, Color(0.04, 0.07, 0.17, 0.88))
+	var slope := GradientTexture2D.new()
+	slope.gradient = fade
+	slope.fill_from = Vector2(0.38, 0)
+	slope.fill_to = Vector2(0.95, 0)
+	_shade.texture = slope
+	_shade.stretch_mode = TextureRect.STRETCH_SCALE
+	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_shade)
+	_head.position = Vector2(56, 34)
+	_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_head)
+	_menu.visibility_changed.connect(func() -> void:
+		for behind: Control in [_head, _shade, _dim]:
+			behind.visible = _menu.visible
+
+		_objective.visible = not _menu.visible)
+	_menu.custom_minimum_size.x = 440
 	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu.add_theme_constant_override("separation", 12)
-	_title.add_theme_font_size_override("font_size", 74)
+	_menu.add_theme_constant_override("separation", 10)
+	_title.add_theme_font_size_override("font_size", 66)
 	_title.add_theme_font_override("font", Fonts.title())
 	_subtitle.add_theme_font_size_override("font_size", 22)
 	_roster.add_theme_font_size_override("font_size", 22)
 	_note.add_theme_font_size_override("font_size", 20)
 	_note.add_theme_color_override("font_color", Color("ffc25c"))
 	for label: Label in [_title, _subtitle, _roster, _note]:
-		label.custom_minimum_size.x = 520
+		label.custom_minimum_size.x = 440
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD
 		label.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
 		label.add_theme_constant_override("outline_size", 10)
@@ -196,14 +227,13 @@ func _build_menu() -> void:
 	_address.custom_minimum_size = Vector2(420, 54)
 	_address.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_address.add_theme_font_size_override("font_size", 22)
-	_play = _button("Lancer la partie", 26)
-	_together = _button("Jouer", 26)
-	_create = _button("Créer une partie")
+	_play = _item("Lancer la partie", true)
+	_together = _item("Jouer", true)
+	_create = _item("Créer une partie")
 	_create.pressed.connect(show_create)
-	_online = _button("Créer la partie")
-	_with_code = _button("Rejoindre une partie")
-	_join = _button("Chercher une partie")
-	_host = _button("Sans internet : jouer seul" if Game.on_web else "Sans internet : seul ou en Wi-Fi", 20)
+	_online = _item("Créer la partie", true)
+	_with_code = _item("Rejoindre une partie")
+	_join = _item("Chercher une partie")
 	_public.add_theme_font_size_override("font_size", 24)
 	_public.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
 	_public.add_theme_constant_override("outline_size", 8)
@@ -214,7 +244,7 @@ func _build_menu() -> void:
 			_public.add_theme_icon_override(state, _switch(on))
 	_public.toggled.connect(_name_public)
 	_name_public(false)
-	_controls = _button("Contrôles", 20)
+	_controls = _item("Contrôles")
 	_together.pressed.connect(show_together)
 	_online.pressed.connect(func() -> void: online_pressed.emit())
 	_with_code.pressed.connect(show_code)
@@ -224,20 +254,20 @@ func _build_menu() -> void:
 	account.note.connect(note)
 	account.done.connect(show_home)
 	wardrobe.setup(_button)
-	_profile = _button("Profil", 20)
+	_profile = _item("Profil")
 	_profile.pressed.connect(show_account)
-	_friends = _button("Amis", 20)
+	_friends = _item("Amis")
 	_friends.pressed.connect(show_friends)
 	friends.setup(_button)
 	friends.note.connect(note)
 	friends.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
 	Friends.changed.connect(_name_friends)
-	_games = _button("Parties en cours", 20)
+	_games = _item("Parties en cours")
 	_games.pressed.connect(show_games)
 	games.setup(_button)
 	games.note.connect(note)
 	games.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
-	_people = _button("Joueurs", 20)
+	_people = _item("Joueurs")
 	_people.pressed.connect(func() -> void:
 		_show_only([people, _back])
 		people.open())
@@ -248,27 +278,29 @@ func _build_menu() -> void:
 		panel.note.connect(note)
 	publics.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
 	publics.wifi_wanted.connect(func(address: String) -> void: join_pressed.emit(address))
-	_pads = _button("Boutons tactiles", 20)
+	_pads = _item("Boutons tactiles")
 	_pads.pressed.connect(_enter_editor)
 	Account.changed.connect(_name_profile)
 	_name_profile()
 	_build_keypad()
 	_connect = _button("Se connecter")
-	_back = _button("Retour")
-	_quit = _button("Quitter la partie")
-	_leave = _button("Oui, quitter")
+	_back = _item("Retour")
+	_quit = _item("Quitter la partie")
+	_leave = _item("Oui, quitter", true)
 	_leave.pressed.connect(func() -> void: quit_pressed.emit())
-	_invite = _button("Inviter des amis", 22)
+	_invite = _item("Inviter des amis")
 	_invite.pressed.connect(show_invite)
 
-	_exit = _button("Quitter le jeu", 20)
+	_exit = _item("Quitter le jeu")
 
 	_exit.pressed.connect(func() -> void: get_tree().quit())
 
-	for node: Control in [_title, _subtitle, _roster, _keypad, publics, _pair([_address, _connect]), _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _host, _panel, account, friends, games, people, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads]), _pair([_games, _people]), _back, _quit, _exit, _note]:
+	_head.add_child(_title)
+	_head.add_child(_subtitle)
+	for node: Control in [_roster, _keypad, publics, _pair([_address, _connect]), _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, wardrobe, _profile, _friends, _controls, _pads, _games, _people, _back, _quit, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
-	_host.pressed.connect(func() -> void: host_pressed.emit())
+
 	_join.pressed.connect(func() -> void: join_pressed.emit(""))
 	_connect.pressed.connect(func() -> void:
 		if not _address.text.strip_edges().is_empty():
@@ -318,7 +350,7 @@ func go_back() -> bool:
 func _name_profile() -> void:
 	# Les droits arrivent du serveur, et peuvent changer pendant qu'on est au menu.
 	if _people and at_home():
-		for button: Control in [_games, _people, _games.get_parent()]:
+		for button: Control in [_games, _people]:
 			button.visible = Account.admin
 	elif (games.is_visible_in_tree() or people.is_visible_in_tree()) and not Account.admin:
 		show_home()
@@ -473,7 +505,7 @@ func show_together() -> void:
 
 
 func show_create() -> void:
-	_show_only([_public, _online, _host, _back])
+	_show_only([_public, _online, _back])
 
 
 func wants_public() -> bool:
@@ -501,14 +533,19 @@ func _name_public(on: bool) -> void:
 
 
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _keypad, publics, _address, _connect, _play, _invite, _leave, _together, _create, _public, _online, _with_code, _host, _join, _panel, account, friends, games, people, wardrobe, _profile, _friends, _games, _people, _controls, _pads, _back, _quit, _exit]:
+	var late := 0
+	for node: Control in [_subtitle, _roster, _keypad, publics, _address, _connect, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, wardrobe, _profile, _friends, _controls, _pads, _games, _people, _back, _quit, _exit]:
+		var fresh := node in nodes and not node.is_visible_in_tree()
 		node.visible = node in nodes
-	for row: Array in [[_profile, _friends], [_controls, _pads], [_games, _people], [_address, _connect]]:
-		(row[0].get_parent() as Control).visible = row.any(func(button: Control) -> bool: return button.visible)
+		if fresh and node is GlowButton:
+			(node as GlowButton).enter(late * 0.035)
+			late += 1
+	(_address.get_parent() as Control).visible = _address.visible
 	_note.text = ""
 	_subtitle.visible = _subtitle in nodes and not _subtitle.text.is_empty()
-	# Les longs écrans se passent du titre.
-	_title.visible = wardrobe not in nodes and _panel not in nodes
+	# Les panneaux larges prennent la place du titre.
+	_title.visible = not nodes.any(func(node: Control) -> bool: return node in [wardrobe, _panel, games, people, publics])
+	_place_menu()
 
 
 func show_menu(title: String, subtitle: String, button: String, home: bool) -> void:
@@ -595,8 +632,16 @@ func hide_menu(aiming := true) -> void:
 	_health.visible = hotbar.visible
 	_crosshair.visible = aiming
 	_touch.visible = Game.touch
-	if not _touch.visible:
+	# Un navigateur relâche la souris qu'on vient de lui prendre avec Échap, ce qui
+	# remettait en pause aussitôt : on attend alors un clic dans le jeu.
+	if not _touch.visible and not (Game.on_web and _escaped):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_escaped = false
+
+
+## La souris perdue vient d'ouvrir le menu : le même Échap ne doit pas le refermer.
+func ignore_escape() -> void:
+	_deaf_until = Time.get_ticks_msec() + 350
 
 
 ## Petit viseur : un point, qui devient un cercle doré sur un objet utilisable.
@@ -637,6 +682,9 @@ func _show_message(text: String) -> void:
 
 func _process(dt: float) -> void:
 	_name_touch(hotbar.player if is_instance_valid(hotbar.player) else null)
+	if _menu.visible:
+		_place_menu()
+	who.visible = not menu_open() and Game.held("players")
 	_health.visible = hotbar.visible and not menu_open() and not Net.is_creative(Net.me())
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
@@ -663,6 +711,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if hotbar.opened:
 		if event.is_action_pressed("inventory"):
 			hotbar.close()
+		elif event.is_action_pressed("swap"):
+			hotbar.send_to(Game.OFFHAND)
 		for i in 9:
 			if event.is_action_pressed("slot_%d" % (i + 1)):
 				hotbar.send_to(i)
@@ -677,6 +727,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	elif event.is_action_pressed("inventory"):
 		hotbar.open()
+	elif event.is_action_pressed("swap"):
+		Game.swap_slots(Game.selected, Game.OFFHAND)
 	elif event.is_action_pressed("slot_before") or event.is_action_pressed("slot_after"):
 		hotbar.select(Game.selected + (1 if event.is_action_pressed("slot_after") else -1))
 	else:
@@ -708,7 +760,7 @@ func _build_touch() -> void:
 	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
 	_touch.add_child(_knob)
 	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)],
-			["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
+			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
 		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen):
@@ -854,6 +906,14 @@ func _on_button(point: Vector2) -> bool:
 func _input(event: InputEvent) -> void:
 	var pressed := event as InputEventKey
 	var escape := pressed != null and pressed.pressed and pressed.keycode == KEY_ESCAPE
+	if event.is_pressed() and (event is InputEventKey or event is InputEventJoypadButton):
+		GlowButton.by_key = true
+	elif event is InputEventMouse:
+		GlowButton.by_key = false
+	if escape and Time.get_ticks_msec() < _deaf_until:
+		get_viewport().set_input_as_handled()
+		return
+	_escaped = escape
 	if escape and pressed.echo and closed_now():
 		get_viewport().set_input_as_handled() # Toujours le même appui.
 		return

@@ -13,7 +13,7 @@ const PHASES := {
 	"descent": preload("res://scripts/world/descent.gd"),
 }
 
-const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(0.7, 1.5, 11.5))
+const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(5.6, 1.5, 11.5))
 
 var hud := Hud.new()
 var level: Level
@@ -28,6 +28,8 @@ var _camera: Camera3D
 var _hovered := false
 var _pause_asked := false ## Échap appuyé pendant un fondu.
 var _held_mouse := false ## La souris était capturée à l'image précédente.
+var _resumed_at := -9999
+var _asking := false
 
 
 func _ready() -> void:
@@ -35,7 +37,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.play_pressed.connect(_on_play)
 	hud.quit_pressed.connect(_on_quit)
-	hud.host_pressed.connect(_on_host)
+
 	hud.join_pressed.connect(_on_join)
 	hud.leave_pressed.connect(_on_leave_lobby)
 	hud.online_pressed.connect(_on_online)
@@ -196,6 +198,7 @@ func _on_effect(what: String, args: Array) -> void:
 func _on_play() -> void:
 	if phase != "menu":
 		get_tree().paused = false
+		_resumed_at = Time.get_ticks_msec()
 		hud.hide_menu(phase != "descent")
 		if Game.on_web and not Game.touch and level.needs_player:
 			_remind_mouse()
@@ -223,21 +226,33 @@ func _on_quit() -> void:
 	_title()
 
 
-## Sans internet : en Wi-Fi, ou seul dans un navigateur, qui ne peut pas héberger.
-func _on_host() -> void:
-	if _nameless():
-		return
-	if Game.on_web:
-		Net.leave()
-		_on_play()
-		return
-	if Net.host():
+## Sans internet : un salon sur le Wi-Fi, qu'on peut lancer seul. Un navigateur ne
+## peut pas héberger : la partie démarre aussitôt.
+func _offline_game() -> void:
+	Account.set_meta("skip", true) # Pas de pseudo à demander au serveur.
+	if not Game.on_web and not Net.addresses().is_empty() and Net.host():
 		_update_lobby()
-	else:
-		hud.note("Impossible d'héberger : le port est déjà utilisé.")
+		hud.note("Pas d'internet : joue seul, ou avec ceux qui sont sur ton Wi-Fi.")
+		return
+	Net.leave()
+	_on_play()
 
 
+## Avec internet, la partie est toujours en ligne ; sinon elle ne l'est pas.
 func _on_online() -> void:
+	if _asking:
+		return
+	_asking = true
+	hud.note("Un instant…")
+	var reached: bool = (await Account.ask({"op": "public", "token": Account.token})).get("error") != "offline"
+	_asking = false
+	if phase != "menu" or not hud._online.is_visible_in_tree():
+		return # Le joueur a changé d'écran entre-temps.
+	if not reached:
+		_offline_game()
+		return
+	if Account.has_meta("skip"):
+		Account.remove_meta("skip")
 	if _nameless():
 		return
 	if Net.host_online(hud.wants_public()):
@@ -317,7 +332,7 @@ func _menu_scene() -> void:
 	level.sky(Color("16244f"), Color("5a6ea8"), 0.55, Color("4a5c92"), 0.0016)
 	# Champ de vision étroit, comme au cinéma : la lune et les sommets paraissent
 	# énormes. La caméra recule d'autant pour garder la même scène.
-	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-13, 187, 0))
+	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-14, 183, 0))
 	Scenery.night_sky(level, moon.basis.z)
 	Scenery.mountains(level, Vector3(0, 0, -40), 300.0, 14, Color("46557c"))
 	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3dc"), Color("3a4a80"))
@@ -347,7 +362,7 @@ func _menu_scene() -> void:
 	_hero_home = Transform3D(Basis(Vector3.UP, PI + 0.35), Vector3(2.9, hill.call(2.9, -3.0), -3.0))
 	_dress_hero()
 	var shadow := Figure.santa()
-	shadow.position = Vector3(1.2, hill.call(1.2, -13.0), -13)
+	shadow.position = Vector3(-2.6, hill.call(-2.6, -13.0), -13)
 	shadow.rotation.y = PI - 0.2
 	level.add_child(shadow)
 	_camera = Camera3D.new()
@@ -375,7 +390,7 @@ func _menu_hero(dt: float) -> void:
 	if dressing:
 		var front := _hero_home.origin - _hero_home.basis.z * 8.4 + Vector3.UP * 1.25
 		view = Transform3D(Basis.IDENTITY, front).looking_at(_hero_home.origin + Vector3.UP * 1.0)
-		view.origin -= view.basis.x * 0.95
+		view.origin += view.basis.x * 1.35
 	_camera.transform = _camera.transform.interpolate_with(view, minf(1.0, 5.0 * dt))
 	_hovered = hud.at_home() and not Game.touch and _hero_at(get_viewport().get_mouse_position())
 	hero.outline(_hovered)
@@ -447,6 +462,7 @@ func _load(next: String) -> void:
 		player = Player.new()
 		player.process_mode = Node.PROCESS_MODE_PAUSABLE
 		level.player = player
+		player.level = level
 		add_child(player)
 	hud.player_changed(player)
 	add_child(level)
@@ -492,7 +508,11 @@ func _process(dt: float) -> void:
 func _watch_mouse() -> void:
 	var held := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if Game.on_web and not Game.touch and _held_mouse and not held and not Game.ui_open and not hud.menu_open() and not hud.closed_now():
-		_pause()
+		if Time.get_ticks_msec() - _resumed_at < 700:
+			Game.say("Clique dans le jeu pour reprendre la souris.") # Reprise refusée, pas une pause.
+		else:
+			_pause()
+			hud.ignore_escape()
 	elif Game.on_web and _held_mouse and not held and hud.chat.opened:
 		hud.close_panels()
 	_held_mouse = held

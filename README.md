@@ -32,7 +32,7 @@ Tout le monde doit avoir la même version du jeu.
 
 - **Par internet** : **Jouer**, puis un joueur choisit **Créer une partie** et donne le code à 6 chiffres ; les autres choisissent **Rejoindre une partie**. PC, Android et iPhone peuvent jouer ensemble.
 - **Partie publique** : l'interrupteur de **Créer une partie** la montre à tous dans **Chercher une partie**. Privée, il faut son code ; `/code` le rappelle en jeu.
-- **Sur le même Wi-Fi, sans internet** : **Créer une partie**, puis **Sans internet**, et **Chercher une partie** pour les autres. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte. Pas disponible dans un navigateur, donc pas sur iPhone.
+- **Sans internet** : **Créer une partie** le détecte et crée une partie hors ligne, pour jouer seul ou sur le même Wi-Fi ; les autres font **Chercher une partie**. Avec internet, la partie créée est toujours en ligne. Si la partie n'apparaît pas dans la liste, taper l'adresse affichée chez l'hôte. Pas disponible dans un navigateur, donc pas sur iPhone.
 
 **Inviter**, au salon et dans le menu pause, propose la partie à ses amis. Celui qui a créé la partie peut aussi taper `/invite`, `/kick`, `/ban`, `/unban` et `/whitelist` dans le chat.
 
@@ -55,13 +55,14 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Lampe | N | Y |
 | Zoom (maintenir) | V | LB |
 | Descendre d'un véhicule | Maj gauche (s'accroupir) | B |
-| Changer de main | H | |
+| Échanger l'objet tenu et celui de la seconde main | H | |
+| Liste des joueurs (maintenir) | È (P hors clavier français) | |
 | Taper | Clic gauche | X |
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
 | Inventaire | B | Select |
 | Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
 | Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
-| Chat ; flèches haut et bas : messages précédents | T | |
+| Chat ; flèches haut et bas : messages précédents ; Tab : pseudos des joueurs | T | |
 | Créatif / survie (admins) | F3 et F4 ensemble | |
 | Commande (admins) | / | |
 | Pause, retour, reprendre | Échap | Start |
@@ -86,7 +87,8 @@ L'inventaire créatif contient des objets introuvables sur la carte :
 - **Cape d'invisibilité** : portée à la place du plastron, elle rend invisible, y compris pour le Père Noël. Clic droit l'enfile ; on l'enlève depuis l'inventaire.
 - **Armure** : casque, plastron, pantalon et bottes. Clic droit pour les enfiler ; chaque pièce arrête 10 % des coups.
 - **Pistolet à portails** : clic gauche pose le portail orange, clic droit le bleu. Entrer dans l'un fait sortir par l'autre.
-- **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
+- **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
+- **Passants** : promeneurs, skieurs et vidéaste ont une vie, comme les joueurs. Un coup retire 10 % ; à zéro, ils tombent et saignent, et on peut les traîner ou les réanimer.
 
 ### Commandes d'admin
 

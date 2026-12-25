@@ -12,14 +12,15 @@ const LABELS := {
 	"right": "Droite",
 	"run": "Courir",
 	"jump": "Sauter / monter",
-	"crouch": "S'accroupir / descendre",
+	"crouch": "S'accroupir",
 	"interact": "Agir",
 	"lamp": "Lampe",
 	"zoom": "Zoom (maintenir)",
 	"hit": "Taper",
 	"view": "Changer de vue",
 	"inventory": "Inventaire",
-	"swap": "Changer de main",
+	"swap": "Échanger les mains",
+	"players": "Liste des joueurs",
 	"chat": "Chat",
 	"pause": "Pause",
 	"slot_1": "Case 1", "slot_2": "Case 2", "slot_3": "Case 3",
@@ -28,7 +29,7 @@ const LABELS := {
 }
 ## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
 const RIGHT_SIDE := 1 << 30
-const VERSION := 4 ## Version des touches par défaut, voir _without_old().
+const VERSION := 5 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
@@ -46,6 +47,7 @@ const BASE := {
 	"view": [KEY_APOSTROPHE],
 	"inventory": [KEY_B],
 	"swap": [KEY_H],
+	"players": [KEY_P],
 	"chat": [KEY_T],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
 	"slot_1": [-MOUSE_BUTTON_XBUTTON2],
@@ -101,6 +103,8 @@ static func _defaults(french := azerty()) -> Dictionary:
 	if french:
 		all.view = [KEY_4]
 		all.slot_4.erase(KEY_4)
+		all.players = [KEY_7] # La touche « è ».
+		all.slot_7.erase(KEY_7)
 		all.forward.push_front(KEY_Z)
 	return all
 
@@ -111,8 +115,13 @@ static func _without_old(action: String, saved: Array, version: int) -> Array:
 	if version >= 2:
 		# La lampe a laissé sa touche au zoom dans la version 0.8, et s'accroupir est
 		# passé de Maj droite à Maj gauche dans la 0.9.
-		var moved: bool = (action == "lamp" and version == 2 and saved[0] == KEY_V) or (action == "crouch" and saved[0] == KEY_SHIFT | RIGHT_SIDE)
-		return [] if moved else saved
+		var moved: bool = (action == "lamp" and version == 2 and saved[0] == KEY_V) or (action == "crouch" and version < 4 and saved[0] == KEY_SHIFT | RIGHT_SIDE)
+		if moved:
+			return []
+		# Depuis la 0.10, « è » montre les joueurs : ce n'est plus un secours de la case 7.
+		if action == "slot_7" and KEY_7 in DEFAULTS.players:
+			return saved.filter(func(code: int) -> bool: return code != KEY_7 or code == saved[0])
+		return saved
 	var i := int(action.right(1)) if action.begins_with("slot_") else 0
 	if saved[0] in ([KEY_0 + i, KEY_KP_0 + i] if i > 0 else OLD.get(action, [])):
 		return []
@@ -137,7 +146,7 @@ static func name_of(action: String) -> String:
 	if code >= KEY_KP_0 and code <= KEY_KP_9:
 		return "Pavé %d" % (code - KEY_KP_0)
 	if code >= KEY_0 and code <= KEY_9:
-		return "'" if code == KEY_4 and azerty() else str(code - KEY_0)
+		return {KEY_4: "'", KEY_7: "è"}.get(code, str(code - KEY_0)) if azerty() else str(code - KEY_0)
 	if FRENCH.has(code):
 		return FRENCH[code]
 	if code < 0:

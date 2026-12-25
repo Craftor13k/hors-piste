@@ -42,7 +42,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "clouds"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -653,6 +653,14 @@ func _menu_shots(folder: String) -> void:
 	await get_tree().create_timer(1.2).timeout
 	await _shot(folder, "0_vestiaire")
 	main.hud.show_home()
+	for lit: Array in [[main.hud._friends, Vector2(0.4, 0.5)], [main.hud._together, Vector2(0.6, 0.5)]]:
+		lit[0].set_process(false)
+		lit[0]._seen = 1.0
+		lit[0]._hot = 1.0
+		lit[0].queue_redraw()
+	await _shot(folder, "0_boutons_survol")
+	for button: GlowButton in [main.hud._friends, main.hud._together]:
+		button.set_process(true)
 	main.set_process(false)
 	main._camera.transform = main.MENU_VIEW
 	main.hero.outline(true)
@@ -704,10 +712,31 @@ func _vehicle_shots(folder: String) -> void:
 	Game.clear_items()
 	for item: String in ["Fusible"] + Game.ARMOR + ["Tank"]:
 		Game.add_item(item)
-	for i in range(1, 5):
+	for i in [1, 2, 4]:
 		Game.equip(i)
 	Game.swap_slots(5, Game.OFFHAND)
+	Input.action_press("players")
 	await _shot(folder, "v_equipe")
+	Input.action_release("players")
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0, 0, -270)) + Vector3.UP * 0.1))
+	for i in 5:
+		var one: Dictionary = level._crowd[i]
+		one.node.position = level.ground(Vector3(-2.4 + i * 1.2, 0, -275))
+		one.goal = one.node.position
+		one.home = one.goal
+	level._strike(0, 0, 0.0, level._crowd[0].node.position, Vector3(0, 4, -2))
+	level._strike(0, 2, 0.0, level._crowd[2].node.position, Vector3(1, 4, 2))
+	await get_tree().create_timer(3.0).timeout
+	level._strike(0, 1, 90.0, level._crowd[1].node.position, Vector3(0, 0, 0.1))
+	await get_tree().create_timer(0.1).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(folder.path_join("v_passants.png"))
+	get_tree().paused = true
+	main.hud.show_menu("PAUSE", "La partie continue pour les autres joueurs.", "Reprendre", false)
+	await _shot(folder, "v_pause")
+	get_tree().paused = false
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	bar.open()
 	await _shot(folder, "v_sac")
 	bar.close()
@@ -1286,6 +1315,12 @@ func _test_new_keys() -> void:
 	last.set_value("controls", "crouch", [KEY_K])
 	Controls.load_from(last)
 	check(Controls.keys.crouch == [KEY_K], "ni changer un choix du joueur")
+	last.set_value("controls", "version", 4)
+	last.set_value("controls", "crouch", [KEY_SHIFT | Controls.RIGHT_SIDE])
+	Controls.load_from(last)
+	check(Controls.keys.crouch == [KEY_SHIFT | Controls.RIGHT_SIDE], "Maj droite choisie depuis la 0.9 est gardée")
+	var azerty := Controls._defaults(true)
+	check(azerty.players == [KEY_7] and KEY_7 not in azerty.slot_7 and azerty.slot_7[0] == KEY_G, "clavier français : « è » montre les joueurs")
 	Controls.reset()
 	Controls.assign("crouch", KEY_SHIFT | Controls.RIGHT_SIDE)
 	Controls.assign("run", KEY_SHIFT)
@@ -1731,6 +1766,12 @@ func _test_hotbar() -> void:
 	_take_all()
 	await _frames(2)
 	check(Game.slots[0] == "Pied-de-biche" and Game.slots[2] == "Clé du garage", "les objets remplissent la barre")
+	Input.action_press("players")
+	await _frames(3)
+	check(main.hud.who.visible and main.hud.who.rows().size() == 1 and main.hud.who.rows()[0][1].contains("toi"), "une touche montre les joueurs")
+	Input.action_release("players")
+	await _frames(3)
+	check(not main.hud.who.visible, "tant qu'on la garde")
 	await _press(KEY_7)
 	check(Game.selected == 6, "la touche 7 choisit la case 7")
 	Controls.assign("slot_7", KEY_J)
@@ -1798,6 +1839,19 @@ func _test_hotbar() -> void:
 	_click(bar.cell(Game.OFFHAND).get_center(), false)
 	check(Game.slots[Game.OFFHAND] == "Clé du grenier" and bar.cell(Game.OFFHAND).end.x < bar.cell(0).position.x and bar.cell(Game.GEAR).position.x > 0.0, "mais dans la seconde main, à gauche de la barre")
 	Game.swap_slots(Game.OFFHAND, 3)
+	# Fermé, l'armure portée se serre vers la seconde main ; deux écarts égaux.
+	var kept := Game.slots.duplicate()
+	bar.opened = false
+	Game.slots[Game.GEAR] = "Casque"
+	Game.slots[Game.GEAR + 2] = "Pantalon"
+	var hand := bar.cell(Game.OFFHAND)
+	var last := bar.cell(Game.GEAR + 2)
+	check(is_equal_approx(hand.position.x - last.end.x, bar.cell(0).position.x - hand.end.x) and hand.position.x - last.end.x > 12.0, "même écart de chaque côté de la seconde main")
+	check(is_equal_approx(last.position.x - bar.cell(Game.GEAR).end.x, Hotbar.GAP), "les pièces portées se touchent, sans trou")
+	Game.slots[Game.GEAR + 2] = ""
+	check(bar.cell(Game.GEAR) == last, "une seule pièce prend la place la plus à droite")
+	Game.slots.assign(kept)
+	bar.opened = true
 	check(bar.outside(away) and not bar.outside(bar.cell(12).get_center()) and not bar.outside(bar.cell(3).get_center()), "le dehors est bien dehors")
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
 	_click(bar.cell(2).get_center(), true)
@@ -1855,6 +1909,20 @@ func _test_escape() -> void:
 	check(hud._create.visible and hud._with_code.visible and hud._join.visible and not hud._online.visible, "Jouer : créer, rejoindre ou chercher")
 	hud._create.pressed.emit()
 	check(hud._public.visible and hud._online.visible and not hud.wants_public(), "une partie est privée, sauf si on change l'interrupteur")
+	await _frames(2)
+	var spot := hud._menu.get_global_rect()
+	check(spot.get_center().x > hud._root.size.x * 0.6 and absf(spot.get_center().y - hud._root.size.y / 2.0) < 2.0, "le menu est à droite, centré en hauteur")
+	# Sans internet, « Créer la partie » joue hors ligne, sans rien demander.
+	var relay: String = Net.relay_url
+	Net.relay_url = ""
+	hud._online.pressed.emit()
+	check(await _until(func() -> bool: return Net.online or main.phase == "ski", 120) and Net.room.is_empty(), "sans internet, la partie se crée hors ligne")
+	Net.leave()
+	Net.relay_url = relay
+	Account.remove_meta("skip")
+	await _open("ski")
+	main._title()
+	hud.show_create()
 	for screen: Callable in [hud.show_code, hud.show_join, hud.show_create, func() -> void: hud.show_lobby("salon", true)]:
 		screen.call()
 		await _press(KEY_ESCAPE)
@@ -1874,10 +1942,25 @@ func _test_escape() -> void:
 	check(not hud.menu_open() and not get_tree().paused, "Échap reprend la partie")
 	# Dans un navigateur, Échap libère la souris sans prévenir le jeu.
 	Game.on_web = true
+	main._resumed_at = -9999
 	main._held_mouse = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	main._watch_mouse()
 	check(hud.menu_open(), "navigateur : souris libérée, partie en pause")
+	await _press(KEY_ESCAPE)
+	check(hud.menu_open(), "le même Échap ne referme pas la pause")
+	hud._deaf_until = 0
+	await _press(KEY_ESCAPE)
+	check(not hud.menu_open(), "Échap reprend")
+	main._held_mouse = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	main._watch_mouse()
+	check(not hud.menu_open(), "sans remettre en pause aussitôt")
+	main._resumed_at = -9999
+	main._held_mouse = true
+	main._watch_mouse()
+	check(hud.menu_open(), "ensuite, la pause marche de nouveau")
+	hud._deaf_until = 0
 	Game.on_web = false
 	await _press(KEY_ESCAPE)
 	check(not get_tree().paused, "et Échap reprend")
@@ -2172,9 +2255,9 @@ func _test_fight() -> void:
 	_release()
 	check(corpse.torso().global_position.x > body.x + 0.4 and player.dragging == null, "marcher dessus pousse le corps (%.1f m)" % (corpse.torso().global_position.x - body.x))
 	Game.chances = 20
-	for i in 10:
+	for i in Level.MAX_CORPSES + 2:
 		level.death(1, Vector3.UP)
-	check(level.corpses.size() == 8, "le nombre de cadavres est limité")
+	check(level.corpses.size() == Level.MAX_CORPSES, "le nombre de cadavres est limité")
 
 
 func _type(text: String) -> void:
@@ -2193,6 +2276,25 @@ func _test_chat() -> void:
 	Input.action_press("forward")
 	check(Game.move_vector() == Vector2.ZERO, "écrire ne fait pas marcher")
 	_release()
+	# Tab propose les pseudos des joueurs connectés, l'un après l'autre.
+	var mine := Account.title
+	Account.title = "Craftor"
+	chat.entry.text = "/tp cr"
+	chat.entry.caret_column = 6
+	await _press(KEY_TAB)
+	check(chat.entry.text == "/tp Craftor" and chat._hint.text == "[Craftor]", "Tab complète le pseudo (%s)" % chat.entry.text)
+	check(chat.entry.has_focus(), "sans quitter le chat")
+	chat._names.assign(["Craftor", "Lila"])
+	await _press(KEY_TAB)
+	check(chat.entry.text == "/tp Lila", "Tab encore : le joueur suivant")
+	await _press(KEY_TAB)
+	check(chat.entry.text == "/tp Craftor", "puis on revient au premier")
+	chat.entry.text = "xyz"
+	chat._forget_names()
+	chat.entry.caret_column = 3
+	await _press(KEY_TAB)
+	check(chat.entry.text == "xyz", "aucun joueur : le texte ne change pas")
+	Account.title = mine
 	await _type("salut [b]toi[/b]\nligne")
 	check(lines == ["Joueur 1|salut [b]toi[/b]ligne"] and not chat.opened, "message sur une ligne, sans mise en forme %s" % [lines])
 	var slash := InputEventKey.new()
@@ -2689,7 +2791,7 @@ func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
 	player.get_off()
 	player._grace = 0.0
 	garage._explode(player.global_position + Vector3(0.5, 0, 0))
-	check(Game.health == 60.0 and player.mode == Player.Mode.DOWN, "dehors, l'explosion blesse et renverse")
+	check(is_equal_approx(Game.health, 20.0) and player.mode == Player.Mode.DOWN, "dehors, l'explosion blesse et renverse")
 	await _until(func() -> bool: return player.mode == Player.Mode.WALK, 60 * 9)
 	# Détruit avec ses passagers : tout le monde se retrouve à pied.
 	player.place(Transform3D(Basis.IDENTITY, tank.global_position + Vector3(2.6, 0.2, 0)))
@@ -2699,6 +2801,78 @@ func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
 	check(garage.all.is_empty() and player.mode == Player.Mode.WALK and player.vehicle == null, "un véhicule détruit laisse son conducteur à pied")
 	Game.health = 100.0
 	Game.clear_items()
+
+
+## Les passants ont une vie, comme un joueur : coups, mort, sang, réanimation.
+func _test_passers() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	player.set_mode(Player.Mode.WALK)
+	var here: Vector3 = level.ground(Vector3(0, 0, -250))
+	for kind in 3:
+		for who: Dictionary in level._list(kind):
+			who.speed = 0.0
+			who.home = Vector3(-200, 0, 0)
+			who.goal = who.home
+			who.node.position = who.home
+			if kind == level.SKIER:
+				who.lane = -200.0
+	for kind in 3:
+		var who: Dictionary = level._list(kind)[0]
+		var name: String = ["promeneur", "skieur", "vidéaste"][kind]
+		player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+		var at: Vector3 = level.ground(here + Vector3(0, 0, -1.4))
+		who.home = at
+		who.goal = at
+		if kind == level.SKIER:
+			who.sway = 0.0
+		level._bring(kind, who, at)
+		await _frames(2)
+		var from: float = who.node.position.z
+		player._punch_wait = 0.0
+		level._punched.clear()
+		player.punch()
+		check(level._life.get(Vector2i(kind, 0)) == 90.0, "%s : un coup retire 10 %% de sa vie" % name)
+		check((who.node._parts[0] as MeshInstance3D).material_overlay != null, "%s : il devient rouge" % name)
+		await _frames(40)
+		check(who.node.position.z < from - 0.5, "%s : il recule" % name)
+		who.goal = who.node.position
+		for i in 9:
+			level._punched.clear()
+			Net.request("npc_hit", [kind, 0, who.node.position, Vector3(0, 2.8, -4.5)])
+		var id := "npc:%d:0" % kind
+		check(level.corpses.has(id) and who.node == null, "%s : au dixième coup, il tombe pour de bon" % name)
+		var corpse: Corpse = level.corpses[id]
+		check(await _until(func() -> bool: return corpse.stains() > 0, 600), "%s : il saigne" % name)
+		check(corpse.waiting() and level.downed.is_empty(), "%s : on peut le réanimer" % name)
+		if kind == level.WALKER:
+			var now: Dictionary = level.snapshot()
+			check(now.npcs.size() == 1 and now.bodies.is_empty(), "un joueur qui arrive saura qu'il est à terre")
+			level.restore(1, "", [now])
+			check(level.corpses[id] == corpse, "sans le tuer deux fois")
+		player.place(Transform3D(Basis.IDENTITY, corpse.torso().global_position + Vector3(0, 0.1, 1.0)))
+		corpse.ask_revive()
+		check(who.node != null and not level.corpses.has(id) and level._life[Vector2i(kind, 0)] == 50.0, "%s : réanimé, avec la moitié de sa vie" % name)
+		who.home = Vector3(-200, 0, 0)
+		who.goal = who.home
+		level._bring(kind, who, who.home)
+	# Trop loin, ou triché : refusé.
+	level._punched.clear()
+	Net.request("npc_hit", [0, 1, Vector3(-200, 0, 0), Vector3.ZERO])
+	Net.request("npc_hit", [7, 1, player.global_position, Vector3.ZERO])
+	Net.request("npc_blast", [[[0, 1, player.global_position]]])
+	check(not level._life.has(Vector2i(0, 1)), "ni de loin, ni sans obus")
+	# Un obus de tank tue tous ceux qui sont dans l'explosion.
+	var spot: Vector3 = level.ground(here + Vector3(0, 0, -15))
+	for i in 3:
+		level._crowd[i + 1].goal = spot + Vector3(i - 1, 0, 0)
+		level._crowd[i + 1].home = level._crowd[i + 1].goal
+		level._crowd[i + 1].node.position = level.ground(level._crowd[i + 1].goal)
+	level.vehicles.bursts[1] = [spot, Time.get_ticks_msec()]
+	level.vehicles.event("burst", [spot, 1])
+	check(range(1, 4).all(func(i: int) -> bool: return level.corpses.has("npc:0:%d" % i)), "un obus tue les passants touchés")
+	check(not level.corpses.has("npc:0:5"), "pas les autres")
 
 
 ## Recul après un coup, et saut contre les murs.
