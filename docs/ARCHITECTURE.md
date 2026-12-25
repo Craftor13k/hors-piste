@@ -44,7 +44,7 @@ Une box ou un réseau mobile bloque les connexions entrantes, et un navigateur n
 
 L'adresse du relais est dans `project.godot` (`hors_piste/relais`). Pour essayer en local : `godot --headless --path . --script res://tests/relay.gd`, puis lancer le jeu avec `-- --relay=ws://127.0.0.1:8787`.
 
-Installer le relais (compte Cloudflare gratuit) : [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Craftor13k/hors-piste/tree/main/relay)
+Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié à ce dépôt, avec `relay` comme dossier racine (« Root directory ») et `npx wrangler deploy` comme commande. Chaque push sur `main` le met à jour.
 
 Limites : la foule de la station est simulée par chaque joueur ; si l'hôte part, la partie s'arrête.
 
