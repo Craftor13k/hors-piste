@@ -5,8 +5,8 @@
 godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
-suites=(maze story chalet descent touch crash aim catch screen controls doors)
-nets=(host join online_host online_join)
+suites=(maze story chalet descent touch crash aim catch screen controls doors view hotbar fight chat look)
+nets=(accounts host join online_host online_join)
 declare -A pids
 
 if [ -z "$RELAY" ]; then

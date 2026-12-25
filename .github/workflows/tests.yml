@@ -39,7 +39,7 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           npm install --no-audit --no-fund
-          nohup npx wrangler dev --port 8787 > "$RUNNER_TEMP/relay.log" 2>&1 &
+          nohup npx wrangler dev --port 8787 --var ADMIN_CODE:code-de-test > "$RUNNER_TEMP/relay.log" 2>&1 &
           curl -fsS --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/
       - name: Tester (dont des parties à deux, en local et par le relais)
         run: |
@@ -111,6 +111,7 @@ jobs:
           test -s build/windows/HorsPiste.exe
           "$RUNNER_TEMP/godot" --headless --path . --export-release "Web" build/web/index.html
           test -s build/web/index.wasm
+          cat web/mise_a_jour.js >> build/web/index.service.worker.js
           (cd build/windows && zip -q ../hors-piste-windows.zip HorsPiste.exe)
       - name: Vérifier les APK
         run: |

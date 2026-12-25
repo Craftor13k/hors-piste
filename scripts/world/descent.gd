@@ -70,7 +70,7 @@ func _ready() -> void:
 	_cliff_face()
 	_place_trees()
 	_place_valley()
-	_rig = _make_rig(Figure.PLAYER_COATS[Net.slot(Net.me())])
+	_rig = _make_rig(Game.look)
 	_spray = Fx.spray(_rig, 70, 1.7)
 	_spray.position = Vector3(0, 0.15, 1.1)
 	Fx.snowfall(_rig, 160)
@@ -83,7 +83,7 @@ func _ready() -> void:
 	add_child(_engine)
 	for id in Net.peers():
 		if id != Net.me():
-			var other := _make_rig(Figure.PLAYER_COATS[Net.slot(id)])
+			var other := _make_rig(Net.look(id))
 			other.visible = false
 			others[id] = other
 	Net.state_received.connect(_on_state)
@@ -179,10 +179,11 @@ func _place_valley() -> void:
 
 # --- Engins ---------------------------------------------------------------------
 
-func _make_rig(coat: Color) -> Node3D:
+func _make_rig(look: Array[int]) -> Node3D:
+	var coat := Look.coat(look)
 	var rig := Node3D.new()
 	add_child(rig)
-	var rider := Figure.climber(coat)
+	var rider := Figure.dressed(look)
 	rider.scale = Vector3.ONE * 0.9
 	rider.position = Vector3(0, 0.05, 0.35)
 	rider.pose(1.2, 1.1)

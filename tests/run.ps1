@@ -5,14 +5,14 @@ param([string]$Godot = "godot", [string]$Only = "", [int]$Seconds = 85)
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path ([IO.Path]::GetTempPath()) "hors-piste-tests"
 New-Item -ItemType Directory -Force $out | Out-Null
-$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "host", "join", "online_host", "online_join"
+$names = "maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "fight", "chat", "look", "accounts", "host", "join", "online_host", "online_join"
 if ($Only) { $names = $Only -split "," }
 # Relais local pour les deux processus « online ».
 $relay = Start-Process $Godot -ArgumentList "--headless --path `"$root`" --script res://tests/relay.gd -- --port=8787" -PassThru -NoNewWindow -RedirectStandardOutput "$out\relay.log" -RedirectStandardError "$out\relay.err"
 $null = $relay.Handle
 $runs = foreach ($name in $names) {
     $arguments = "--headless --fixed-fps 60 --path `"$root`" res://tests/tests.tscn -- --suite=$name"
-    if ($name -match "host|join") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name --relay=ws://127.0.0.1:8787" }
+    if ($name -match "host|join|accounts") { $arguments = "--headless --path `"$root`" res://tests/tests.tscn -- --net=$name --relay=ws://127.0.0.1:8787" }
     $process = Start-Process $Godot -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$out\$name.log" -RedirectStandardError "$out\$name.err"
     $null = $process.Handle
     @{ Name = $name; Process = $process }

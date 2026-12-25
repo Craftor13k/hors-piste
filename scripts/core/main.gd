@@ -19,6 +19,11 @@ var player: Player
 var phase := ""
 var busy := false
 var _pending: Array = []
+var _commands := Commands.new(self)
+var hero: Figure ## Le personnage du menu : cliquer dessus ouvre le vestiaire.
+var _hero_home := Transform3D.IDENTITY
+var _camera: Camera3D
+var _hovered := false
 
 
 func _ready() -> void:
@@ -31,6 +36,10 @@ func _ready() -> void:
 	hud.leave_pressed.connect(_on_leave_lobby)
 	hud.online_pressed.connect(_on_online)
 	hud.code_entered.connect(_on_code)
+	hud.wardrobe.look_changed.connect(_dress_hero)
+	Net.commands = _commands.run
+	Net.shared.connect(_on_shared)
+	Net.effected.connect(_on_effect)
 	Net.travelling.connect(go)
 	Net.lost.connect(_on_lost)
 	Net.roster_changed.connect(_update_lobby)
@@ -68,12 +77,79 @@ func _smoke() -> void:
 	get_tree().quit(0)
 
 
+## Il faut un pseudo pour jouer, sauf si le serveur est injoignable.
+func _nameless() -> bool:
+	if not Account.title.is_empty() or Game.fast or Account.has_meta("skip"):
+		return false
+	hud.show_account()
+	hud.note("Choisis d'abord un pseudo.")
+	return true
+
+
+## Coups et corps déplacés par un joueur (sender), dans toutes les phases.
+func _on_shared(sender: int, what: String, args: Array) -> void:
+	if player == null or level == null:
+		return
+	var from := level.body_of(sender)
+	match what:
+		"punch":
+			if from is Avatar:
+				from.punch()
+		"hit":
+			if args.size() != 2 or not args[0] is int or not args[1] is Vector3 or not args[1].is_finite():
+				return
+			var victim := level.body_of(args[0])
+			# On ne peut frapper que de près : 6 m tolèrent le retard du réseau.
+			if from == null or victim == null or from.global_position.distance_to(victim.global_position) > 6.0:
+				return
+			_knock(victim, (args[1] as Vector3).limit_length(20.0))
+		"drag":
+			if args.size() == 2 and args[0] is int and args[1] is Vector3 and level.corpses.has(args[0]):
+				var corpse := level.corpses[args[0]]
+				if corpse.torso() and corpse.torso().global_position.distance_to(args[1]) < 8.0:
+					corpse.pull(args[1])
+
+
+func _knock(victim: Node3D, impulse: Vector3) -> void:
+	if victim is Player:
+		if victim.knock(impulse):
+			victim.shake(1.0)
+	else:
+		(victim as Avatar).knock(impulse)
+	if level.skiing:
+		Fx.burst(level, victim.global_position)
+	Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
+
+
+## Effets des commandes d'admin, décidés par l'hôte.
+func _on_effect(what: String, args: Array) -> void:
+	match what:
+		"say":
+			Game.say(args[0])
+			hud.chat.add_line("", args[0], Net.SYSTEM)
+		"chances":
+			Game.chances = args[0]
+		"tp":
+			if args[0] == Net.me() and player:
+				player.set_mode(Player.Mode.WALK if player.mode == Player.Mode.HIDDEN else player.mode)
+				player.global_position = args[1]
+		"speed":
+			if args[0] == Net.me() and player:
+				player.speed_factor = args[1]
+		"knock":
+			if player and level.body_of(args[0]):
+				_knock(level.body_of(args[0]), Vector3(randf_range(-2, 2), 4.5, randf_range(-2, 2)))
+		"kill":
+			if player:
+				level.death(args[0], Vector3.UP * 2.0)
+
+
 func _on_play() -> void:
 	if phase != "menu":
 		get_tree().paused = false
 		hud.hide_menu(phase != "descent")
 		return
-	if busy:
+	if busy or _nameless():
 		return
 	if Net.online and not Net.is_host():
 		hud.note("L'hôte doit lancer la partie.")
@@ -89,6 +165,8 @@ func _on_quit() -> void:
 
 
 func _on_host() -> void:
+	if _nameless():
+		return
 	if Net.host():
 		_update_lobby()
 	else:
@@ -96,6 +174,8 @@ func _on_host() -> void:
 
 
 func _on_online() -> void:
+	if _nameless():
+		return
 	if Net.host_online():
 		hud.show_lobby("Création de la partie…", false)
 	else:
@@ -103,6 +183,8 @@ func _on_online() -> void:
 
 
 func _on_code(code: String) -> void:
+	if _nameless():
+		return
 	if Net.join_online(code):
 		hud.show_lobby("Connexion à la partie %s…" % Hud.spaced(code), false)
 	else:
@@ -114,6 +196,8 @@ func _no_relay() -> void:
 
 
 func _on_join(address: String) -> void:
+	if _nameless():
+		return
 	if address.is_empty():
 		Net.leave()
 		Net.search()
@@ -155,6 +239,7 @@ func _menu(title: String, subtitle: String, button: String) -> void:
 	_clear()
 	phase = "menu"
 	hud.show_menu(title, subtitle, button, title == "HORS-PISTE")
+	hud.player_changed(null)
 	Sfx.music("chill" if title == "HORS-PISTE" else "")
 	level = Level.new()
 	add_child(level)
@@ -190,20 +275,50 @@ func _menu_scene() -> void:
 	level.bulb(Vector3(4.6, 1.3, -4.3), Color("ff9a3c"), 3.2, 11)
 	Fx.embers(level, Vector3(4.6, 0.7, -4.5))
 	Fx.snowfall(level, 160)
-	var hero := Figure.climber()
-	hero.position = Vector3(2.9, hill.call(2.9, -3.0), -3.0)
-	hero.rotation.y = PI + 0.35
-	level.add_child(hero)
+	_hero_home = Transform3D(Basis(Vector3.UP, PI + 0.35), Vector3(2.9, hill.call(2.9, -3.0), -3.0))
+	_dress_hero()
 	var shadow := Figure.santa()
 	shadow.position = Vector3(1.2, hill.call(1.2, -13.0), -13)
 	shadow.rotation.y = PI - 0.2
 	level.add_child(shadow)
-	var camera := Camera3D.new()
-	camera.position = Vector3(0.6, 1.6, 3.4)
-	camera.rotation.x = 0.06
-	camera.far = 1500
-	level.add_child(camera)
-	camera.make_current()
+	_camera = Camera3D.new()
+	_camera.position = Vector3(0.6, 1.6, 3.4)
+	_camera.rotation.x = 0.06
+	_camera.far = 1500
+	level.add_child(_camera)
+	_camera.make_current()
+
+
+func _dress_hero() -> void:
+	if phase != "menu":
+		return
+	if is_instance_valid(hero):
+		hero.queue_free()
+	hero = Figure.dressed(Game.look)
+	hero.transform = _hero_home
+	level.add_child(hero)
+
+
+## Survolé, le personnage salue et s'entoure de lumière.
+func _menu_hero(dt: float) -> void:
+	var dressing := hud.wardrobe.is_visible_in_tree()
+	var view := Transform3D(Basis.from_euler(Vector3(0.06, 0, 0)), Vector3(0.6, 1.6, 3.4))
+	if dressing:
+		var front := _hero_home.origin - _hero_home.basis.z * 3.1 + Vector3.UP * 1.25
+		view = Transform3D(Basis.IDENTITY, front).looking_at(_hero_home.origin + Vector3.UP * 1.0)
+		view.origin -= view.basis.x * 0.95
+	_camera.transform = _camera.transform.interpolate_with(view, minf(1.0, 5.0 * dt))
+	_hovered = hud.at_home() and not Game.touch and _hero_at(get_viewport().get_mouse_position())
+	hero.outline(_hovered)
+	hero.greet(_hovered, dt)
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if _hovered else Input.CURSOR_ARROW)
+
+
+func _hero_at(point: Vector2) -> bool:
+	var top := _camera.unproject_position(_hero_home.origin + Vector3.UP * 2.05)
+	var feet := _camera.unproject_position(_hero_home.origin)
+	var half := (feet.y - top.y) * 0.24
+	return Rect2(top.x - half, top.y, half * 2.0, feet.y - top.y).has_point(point)
 
 
 func _clear() -> void:
@@ -259,6 +374,7 @@ func _load(next: String) -> void:
 		player.process_mode = Node.PROCESS_MODE_PAUSABLE
 		level.player = player
 		add_child(player)
+	hud.player_changed(player)
 	add_child(level)
 	if player:
 		var start := level.spawn()
@@ -274,15 +390,21 @@ func _load(next: String) -> void:
 	Net.attach(level)
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if phase == "menu" and level:
+		_menu_hero(dt)
 	if level and level.has_method("status"):
 		hud.set_status(level.call("status"))
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
+	if phase == "menu":
+		var click := event as InputEventMouseButton
+		if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and hud.at_home() and _hero_at(click.position):
+			hud.show_wardrobe()
+	elif event.is_action_pressed("pause"):
 		_pause()
-	elif Game.on_web and not Game.touch and event is InputEventMouseButton and event.pressed and not hud.menu_open():
+	elif Game.on_web and not Game.touch and event is InputEventMouseButton and event.pressed and not hud.menu_open() and not Game.ui_open:
 		# Échap libère la souris dans un navigateur : un clic la reprend.
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 

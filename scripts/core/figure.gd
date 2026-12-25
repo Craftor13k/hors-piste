@@ -5,12 +5,18 @@ extends Node3D
 
 signal recovered
 
-const SKIN := Color("e3b08c")
-const PLAYER_COATS: Array[Color] = [Color("ff7a1a"), Color("3aa0e8"), Color("7bc043"), Color("d65bd0")]
+const HAIR := Color("4a2f1f")
 
 enum { TORSO, HEAD, LEG_L, LEG_R, ARM_L, ARM_R }
 
 var down := false
+var dead := false ## Un cadavre ne se relève pas.
+## Pour un joueur : anchor.call(position) le déplace, et la figure se relève sur lui.
+var anchor: Callable
+var skin := Color("e3b08c")
+var headwear := 0 ## Voir Look.HEADS.
+var _shell: Array[MeshInstance3D] = []
+var _swing_at := -9999
 ## ground.call(position) -> position posée au sol, pour se relever.
 var ground: Callable
 var _build: Array[LowPoly] = []
@@ -40,12 +46,23 @@ static func skier(coat: Color, pants: Color, hat: Color, with_skis := true) -> F
 
 
 ## Vidéaste-alpiniste original : sac à dos, corde et caméra sur perche.
-static func climber(coat := PLAYER_COATS[0], skis := false) -> Figure:
+static func dressed(look: Array[int], skis := false) -> Figure:
 	var f := Figure.new()
-	f._body(coat, Color("26344d"), Color("1fc7b6"), 1.0)
+	f.skin = Look.SKINS[look[Look.SKIN]]
+	f.headwear = look[Look.HEAD]
+	return f._climber(Look.coat(look), Look.CLOTH[look[Look.PANTS]], Look.CLOTH[look[Look.HAT]], Look.CLOTH[look[Look.BAG]], skis)
+
+
+static func climber(coat: Color) -> Figure:
+	return Figure.new()._climber(coat, Color("26344d"), Color("1fc7b6"), Color("d8f04a"), false)
+
+
+func _climber(coat: Color, pants: Color, hat: Color, bag: Color, skis: bool) -> Figure:
+	var f := self
+	f._body(coat, pants, hat, 1.0)
 	var gear := f._build[TORSO]
-	gear.box(Vector3(0.42, 0.55, 0.22), Vector3(0, 0.36, 0.33), Color("d8f04a"))
-	gear.box(Vector3(0.34, 0.2, 0.08), Vector3(0, 0.26, 0.47), Color("b4cc2e"))
+	gear.box(Vector3(0.42, 0.55, 0.22), Vector3(0, 0.36, 0.33), bag)
+	gear.box(Vector3(0.34, 0.2, 0.08), Vector3(0, 0.26, 0.47), bag.darkened(0.2))
 	gear.cyl(0.09, 0.09, 0.5, Vector3(0, 0.7, 0.33), Color("5b3fa8"), 6, Vector3(0, 0, PI / 2))
 	for side: float in [-0.15, 0.15]:
 		gear.box(Vector3(0.06, 0.5, 0.03), Vector3(side, 0.36, -0.27), Color("2f3b18"))
@@ -53,7 +70,7 @@ static func climber(coat := PLAYER_COATS[0], skis := false) -> Figure:
 	gear.box(Vector3(0.14, 0.1, 0.1), Vector3(0.42, 0.67, -0.74), Color("18181c"))
 	gear.cyl(0.035, 0.035, 0.05, Vector3(0.42, 0.67, -0.81), Color("5fd6e8"), 6, Vector3(PI / 2, 0, 0))
 	if skis:
-		f._add_skis(Color("1fc7b6"))
+		f._add_skis(hat)
 	f._finish()
 	return f
 
@@ -116,14 +133,27 @@ func _body(coat: Color, pants: Color, hat: Color, s: float) -> void:
 		torso.box(Vector3(0.12, 0.03, 0.03) * s, Vector3(side, 0.16, -0.27) * s, coat.darkened(0.45))
 	torso.cyl(0.15 * s, 0.17 * s, 0.1 * s, Vector3(0, 0.68, 0) * s, hat.lightened(0.25), 7)
 	var head := _build[HEAD]
-	head.ball(0.19 * s, Vector3(0, 0.02, 0) * s, SKIN, Vector3(0.95, 1.1, 1.0))
-	head.box(Vector3(0.05, 0.06, 0.07) * s, Vector3(0, 0, -0.19) * s, SKIN.darkened(0.1))
+	head.ball(0.19 * s, Vector3(0, 0.02, 0) * s, skin, Vector3(0.95, 1.1, 1.0))
+	head.box(Vector3(0.05, 0.06, 0.07) * s, Vector3(0, 0, -0.19) * s, skin.darkened(0.1))
 	for side: float in [-0.07, 0.07]:
 		head.box(Vector3(0.035, 0.04, 0.02) * s, Vector3(side, 0.05, -0.18) * s, Color("1d1a1a"))
 	head.box(Vector3(0.1, 0.018, 0.02) * s, Vector3(0, -0.08, -0.175) * s, Color("8a4a3c"))
-	head.cyl(0.21 * s, 0.215 * s, 0.09 * s, Vector3(0, 0.13, 0) * s, hat.lightened(0.3), 9)
-	head.cyl(0.07 * s, 0.2 * s, 0.16 * s, Vector3(0, 0.24, 0) * s, hat, 9)
-	head.ball(0.06 * s, Vector3(0, 0.35, 0) * s, hat.lightened(0.45))
+	match headwear:
+		1:
+			head.ball(0.235, Vector3(0, 0.1, 0.03), hat, Vector3(1.0, 0.92, 1.08))
+			head.box(Vector3(0.36, 0.1, 0.08), Vector3(0, 0.09, -0.19), Color("18202e"))
+			head.box(Vector3(0.3, 0.07, 0.04), Vector3(0, 0.09, -0.23), Color("f2a53a"))
+		2:
+			head.cyl(0.13, 0.205, 0.17, Vector3(0, 0.18, 0), hat, 9)
+			head.box(Vector3(0.28, 0.03, 0.2), Vector3(0, 0.11, -0.25), hat.darkened(0.25))
+		3:
+			head.ball(0.205, Vector3(0, 0.1, 0.04), HAIR, Vector3(1.0, 0.85, 1.0))
+			for i in 5:
+				head.rock(0.09, Vector3(-0.14 + i * 0.07, 0.21, -0.08 + 0.03 * (i % 2)), HAIR, i, Vector3.ONE, HAIR)
+		_:
+			head.cyl(0.21 * s, 0.215 * s, 0.09 * s, Vector3(0, 0.13, 0) * s, hat.lightened(0.3), 9)
+			head.cyl(0.07 * s, 0.2 * s, 0.16 * s, Vector3(0, 0.24, 0) * s, hat, 9)
+			head.ball(0.06 * s, Vector3(0, 0.35, 0) * s, hat.lightened(0.45))
 	for i in [LEG_L, LEG_R]:
 		_build[i].cyl(0.115 * s, 0.09 * s, 0.68 * s, Vector3(0, -0.34, 0) * s, pants, 7)
 		_build[i].box(Vector3(0.19, 0.24, 0.2) * s, Vector3(0, -0.7, 0) * s, pants.darkened(0.45))
@@ -158,6 +188,52 @@ func head() -> Node3D:
 	return _parts[HEAD]
 
 
+func body() -> RigidBody3D:
+	return null if _bodies.is_empty() else _bodies[TORSO]
+
+
+## Coup de poing : le bras part vers l'avant pendant un tiers de seconde.
+func punch() -> void:
+	_swing_at = Time.get_ticks_msec()
+
+
+func _punching() -> void:
+	var f := (Time.get_ticks_msec() - _swing_at) / 330.0
+	if f < 1.0:
+		_parts[ARM_R].rotation.x = 1.7 * sin(PI * f)
+
+
+## Salut de la main, dans le menu.
+func greet(on: bool, dt: float) -> void:
+	var goal := 2.55 + 0.4 * sin(Time.get_ticks_msec() * 0.011) if on else 0.0
+	_parts[ARM_R].rotation.z = lerpf(_parts[ARM_R].rotation.z, goal, minf(1.0, 10.0 * dt))
+
+
+## Contour blanc et brillant : une coque un peu plus grande, vue de l'intérieur.
+func outline(on: bool) -> void:
+	if on and _shell.is_empty():
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.cull_mode = BaseMaterial3D.CULL_FRONT
+		glow.disable_fog = true
+		for part in _parts:
+			var mesh := (part as MeshInstance3D).mesh
+			var box := mesh.get_aabb()
+			var shell := MeshInstance3D.new()
+			shell.mesh = mesh
+			shell.material_override = glow
+			shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			shell.scale = (box.size + Vector3.ONE * 0.09) / box.size
+			shell.position = box.get_center() * (Vector3.ONE - shell.scale)
+			part.add_child(shell)
+			_shell.append(shell)
+	for shell in _shell:
+		shell.visible = on
+	if on:
+		var shine := 1.5 + 0.7 * sin(Time.get_ticks_msec() * 0.006)
+		(_shell[0].material_override as StandardMaterial3D).albedo_color = Color(shine, shine, shine)
+
+
 func walk(dt: float, speed: float) -> void:
 	if down:
 		return
@@ -168,6 +244,7 @@ func walk(dt: float, speed: float) -> void:
 	_parts[ARM_L].rotation.x = -swing
 	_parts[ARM_R].rotation.x = swing
 	_parts[TORSO].rotation.z = sin(_phase) * minf(speed, 3.0) * 0.012
+	_punching()
 
 
 ## Position fixe : angles (jambes, bras) en radians.
@@ -176,6 +253,7 @@ func pose(legs: float, arms: float) -> void:
 		return
 	for i in range(LEG_L, ARM_R + 1):
 		_parts[i].rotation.x = legs if i <= LEG_R else arms
+	_punching()
 
 
 # --- Ragdoll --------------------------------------------------------------
@@ -237,9 +315,35 @@ func _physics_process(dt: float) -> void:
 		return
 	for i in _parts.size():
 		_parts[i].global_transform = _bodies[i].global_transform
+	if dead:
+		return
 	var calm := _bodies[TORSO].linear_velocity.length() < 1.2
 	if (_time > _lie and calm) or _time > 6.0:
 		_stand_up()
+
+
+## Se relève tout de suite (l'autre joueur est déjà debout chez lui).
+func get_up() -> void:
+	if down and not _rising and not dead:
+		_stand_up()
+
+
+## Annule la chute sans transition.
+func reset() -> void:
+	_free_bodies()
+	for i in _parts.size():
+		_parts[i].transform = _rest[i]
+	down = false
+	_rising = false
+
+
+func _free_bodies() -> void:
+	for joint in _joints:
+		joint.queue_free()
+	for body in _bodies:
+		body.queue_free()
+	_joints.clear()
+	_bodies.clear()
 
 
 func _stand_up() -> void:
@@ -249,17 +353,15 @@ func _stand_up() -> void:
 	var where := poses[TORSO].origin
 	if ground.is_valid():
 		where = ground.call(where)
-	var forward := -poses[TORSO].basis.z
-	global_position = where
-	rotation = Vector3(0, atan2(-forward.x, -forward.z), 0)
+	if anchor.is_valid():
+		anchor.call(where)
+	else:
+		var forward := -poses[TORSO].basis.z
+		global_position = where
+		rotation = Vector3(0, atan2(-forward.x, -forward.z), 0)
 	_from.clear()
 	for i in poses.size():
 		_from.append(global_transform.affine_inverse() * poses[i])
-	for joint in _joints:
-		joint.queue_free()
-	for body in _bodies:
-		body.queue_free()
-	_joints.clear()
-	_bodies.clear()
+	_free_bodies()
 	_rising = true
 	_time = 0.0

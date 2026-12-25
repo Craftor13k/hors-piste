@@ -13,6 +13,12 @@ var needs_player := true
 var skiing := false ## Les autres joueurs portent des skis.
 
 
+const MAX_CORPSES := 8
+
+var corpses: Dictionary[int, Corpse] = {}
+var _deaths := 0
+
+
 func spawn() -> Transform3D:
 	return Transform3D.IDENTITY
 
@@ -24,6 +30,49 @@ func begin() -> void:
 ## Décale les joueurs pour qu'ils n'apparaissent pas les uns dans les autres.
 func spawn_offset(slot: int) -> Vector3:
 	return Vector3([0.0, 1.3, -1.3, 2.6][slot], 0, 0)
+
+
+func peer_of(node: Node3D) -> int:
+	return (node as Avatar).peer if node is Avatar else Net.me()
+
+
+func body_of(peer: int) -> Node3D:
+	for node in get_tree().get_nodes_in_group("players"):
+		if peer_of(node) == peer and not node.is_queued_for_deletion():
+			return node
+	return null
+
+
+## Quelqu'un meurt : son cadavre reste au sol, et il réapparaît au départ.
+## Appelé chez tous les joueurs, dans le même ordre : les numéros concordent.
+func death(peer: int, push: Vector3, delay := 0.0) -> void:
+	_deaths += 1
+	var number := _deaths
+	if delay > 0.0 and not Game.fast:
+		await get_tree().create_timer(delay, false).timeout
+		if not is_inside_tree():
+			return
+	var body := body_of(peer)
+	if body == null:
+		return
+	var at := Transform3D(Basis(Vector3.UP, body.rotation.y), body.feet())
+	corpses[number] = Corpse.drop(self, number, Net.look(peer), skiing, at, push)
+	if corpses.size() > MAX_CORPSES:
+		var oldest: int = corpses.keys().min()
+		corpses[oldest].queue_free()
+		corpses.erase(oldest)
+	Sfx.play("thump", -2.0, 0.7)
+	if peer != Net.me():
+		return
+	player.die(corpses[number])
+	if not Game.fast:
+		await get_tree().create_timer(1.8, false).timeout
+		if not is_inside_tree():
+			return
+	var back := spawn()
+	back.origin += back.basis * spawn_offset(Net.slot(peer))
+	player.set_mode(Player.Mode.SKI if skiing else Player.Mode.WALK)
+	player.place(back)
 
 
 func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: float) -> Environment:

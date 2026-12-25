@@ -1,8 +1,9 @@
 extends Node
-## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze|story|chalet|descent|touch|crash|aim|catch|screen|controls|doors|view|hotbar|fight|chat|look
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
 ## Par internet : --net=online_host et --net=online_join, avec --relay=ws://…
+## Comptes : --net=accounts, avec le même relais.
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
 const MainScene := preload("res://scenes/main.tscn")
@@ -31,10 +32,13 @@ func _ready() -> void:
 	if not shots.is_empty():
 		await _screenshots(shots)
 	elif not net.is_empty():
-		await _test_net(net.ends_with("host"), net.begins_with("online"))
+		if net == "accounts":
+			await _test_accounts()
+		else:
+			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors"]:
+		for name: String in ["maze", "story", "chalet", "descent", "touch", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "fight", "chat", "look"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -254,9 +258,25 @@ func _shot(folder: String, name: String) -> void:
 
 
 func _screenshots(folder: String) -> void:
+	# La fenêtre ignore le clavier et la souris de la personne devant l'écran.
+	get_window().unfocusable = true
+	get_window().mouse_passthrough = true
 	await _shot(folder, "0_menu")
 	main.hud._controls.pressed.emit()
 	await _shot(folder, "0_controles")
+	main.hud.show_account()
+	await _shot(folder, "0_profil")
+	main.hud.show_wardrobe()
+	await get_tree().create_timer(1.2).timeout
+	await _shot(folder, "0_vestiaire")
+	main.hud.show_home()
+	main.set_process(false)
+	main._camera.transform = Transform3D(Basis.from_euler(Vector3(0.06, 0, 0)), Vector3(0.6, 1.6, 3.4))
+	main.hero.outline(true)
+	for i in 30:
+		main.hero.greet(true, 0.05)
+	await _shot(folder, "0_survol")
+	main.set_process(true)
 	main.hud.show_together()
 	await _shot(folder, "0_plusieurs")
 	main.hud.show_code()
@@ -302,6 +322,40 @@ func _screenshots(folder: String) -> void:
 			await _shot(folder, "2_couloir")
 			main.player.place(Transform3D(Basis(Vector3.UP, PI / 2), Maze.world(Vector2i(16, 9)) + Vector3.UP * 0.05))
 			await _shot(folder, "3_couloir")
+			Game.fast = false
+			main.level.santa.active = false
+			main.level.santa.visible = false
+			main.level.santa.process_mode = Node.PROCESS_MODE_DISABLED
+			var here := Maze.world(Vector2i(9, 13)) + Vector3.UP * 0.05
+			main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2), here))
+			_fake_player(here + Vector3(2.4, 0, 0.3))
+			for it: Interactable in main.level.pickups:
+				it.use()
+			Net.chat_received.emit("Scorpion", "attention derrière toi !", Color("ffb060"))
+			Net.chat_received.emit("", "Les commandes sont réservées aux admins.", Net.SYSTEM)
+			for v in 3:
+				Game.view = v
+				await _shot(folder, "4_vue_%d" % v)
+			Game.view = 0
+			main.hud.hotbar.open()
+			await _shot(folder, "5_inventaire")
+			main.hud.hotbar.close()
+			Game.fast = true
+			main.level.death(1, Vector3.UP * 2.0)
+			var corpse: Corpse = main.level.corpses[1]
+			corpse.figure.reset()
+			corpse.figure.global_position = here + Vector3(2.0, 0, -0.4)
+			corpse.figure.knock(Vector3(0.5, 1, 0))
+			await get_tree().create_timer(5.0).timeout
+			for i in 60:
+				corpse.pull(here + Vector3(3.8, 0.3, 0.4))
+				await get_tree().physics_frame
+			await get_tree().create_timer(4.0).timeout
+			main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2), here))
+			main.player._pitch = -0.35
+			await _shot(folder, "6_cadavre")
+			main.level.santa.visible = true
+			main.level.santa.process_mode = Node.PROCESS_MODE_INHERIT
 		if phase == "descent":
 			main.level._start_glide()
 			await get_tree().create_timer(2.0).timeout
@@ -351,6 +405,17 @@ func _test_touch() -> void:
 	await _finger(1, right, true)
 	await _slide(1, right, Vector2(80, 0))
 	check(absf(player.rotation.y - yaw) > 0.2, "le pouce droit tourne la caméra en marchant")
+	# Un navigateur mélange les doigts : « relative » y contient n'importe quoi.
+	yaw = player.rotation.y
+	from = player.global_position
+	var mixed := InputEventScreenDrag.new()
+	mixed.index = 1
+	mixed.position = get_viewport().get_final_transform() * (right + Vector2(100, 0))
+	mixed.relative = Vector2(-900, 400)
+	Input.parse_input_event(mixed)
+	await _frames(20)
+	check(absf(angle_difference(player.rotation.y, yaw)) < 0.2 and player.rotation.y < yaw, "navigateur : la caméra suit le bon doigt")
+	check(player.global_position.distance_to(from) > 0.2, "navigateur : on avance en même temps")
 	for child in main.hud._touch.get_children():
 		if child is TouchScreenButton and child.action in ["run", "crouch"]:
 			await _finger(2, child.position + Vector2(55, 55), true)
@@ -579,7 +644,8 @@ func _test_controls() -> void:
 	saved.set_value("controls", "lamp", "n'importe quoi")
 	Controls.reset()
 	Controls.load_from(saved)
-	check(Controls.keys.lamp[0] == KEY_F, "un réglage illisible est ignoré")
+	check(Controls.keys.lamp.is_empty() and Controls.keys.interact == [KEY_F], "un réglage illisible est ignoré, sans voler une touche prise")
+	check(Controls.name_of("lamp") == "aucune", "l'absence de touche est affichée")
 	var stick := InputEventJoypadButton.new()
 	stick.button_index = JOY_BUTTON_A
 	check(stick.is_action("interact"), "la manette marche toujours")
@@ -678,7 +744,12 @@ func _in_phase(name: String) -> bool:
 func _test_net(hosting: bool, online: bool) -> void:
 	print("== net ", "hôte" if hosting else "invité")
 	const TEST_PORT := 24599
+	Game.look[Look.COAT] = 2 if hosting else 4
+	var lines: Array[String] = []
+	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
 	if online:
+		var error := await Account.register("Craftor", "motdepasse", "code-de-test") if hosting else await Account.guest("Testeur")
+		check(error.is_empty(), "identité obtenue " + error)
 		await _test_room(hosting)
 	elif hosting:
 		check(Net.host(TEST_PORT), "la partie est hébergée")
@@ -686,6 +757,11 @@ func _test_net(hosting: bool, online: bool) -> void:
 		await get_tree().create_timer(1.0).timeout
 		check(Net.join("127.0.0.1", TEST_PORT), "connexion à l'hôte")
 	check(await _until(func() -> bool: return Net.peers().size() == 2, 60 * 20), "les deux joueurs sont connectés")
+	var foe: int = Net.peers().filter(func(id: int) -> bool: return id != Net.me())[0]
+	if online:
+		check(await _until(func() -> bool: return Net.title(foe) == ("Testeur" if hosting else "Craftor"), 600), "chacun voit le pseudo de l'autre")
+		check(Net.is_admin(1) and Net.is_admin(foe) != hosting, "seul Craftor est admin")
+	check(await _until(func() -> bool: return Net.look(foe)[Look.COAT] == (4 if hosting else 2), 600), "chacun voit la tenue de l'autre")
 	await get_tree().create_timer(0.5).timeout
 	if hosting:
 		main._on_play()
@@ -720,6 +796,33 @@ func _test_net(hosting: bool, online: bool) -> void:
 		level.santa.reset_to(Maze.world(Vector2i(3, 5)))
 	var there := Maze.world(Vector2i(3, 5))
 	check(await _until(func() -> bool: return level.santa.global_position.distance_to(there) < 0.5, 600), "même position du Père Noël")
+	# Coup de poing de l'hôte : l'invité tombe chez les deux, puis se relève.
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		var to := _other().global_position
+		main.player.look_at(Vector3(to.x, main.player.global_position.y, to.z))
+		main.player.punch()
+		check(await _until(func() -> bool: return _other().fallen(), 300), "le coup fait tomber l'autre")
+		check(await _until(func() -> bool: return not _other().fallen(), 60 * 10), "il se relève")
+	else:
+		check(await _until(func() -> bool: return main.player.mode == Player.Mode.DOWN, 900), "je suis renversé")
+		check(await _until(func() -> bool: return main.player.mode == Player.Mode.WALK, 60 * 10), "je me relève")
+	# Chat, puis commandes : refusées à qui n'est pas admin.
+	Net.chat("bonjour de l'hôte" if hosting else "bonjour de l'invité")
+	check(await _until(func() -> bool: return lines.has("%s|bonjour de l'%s" % [Net.title(foe), "invité" if hosting else "hôte"]), 600), "le chat passe")
+	if not hosting or not online:
+		Net.chat("/chances 9")
+		check(await _until(func() -> bool: return lines.has("|Les commandes sont réservées aux admins."), 600), "commande refusée")
+		check(Game.chances != 9, "elle n'a aucun effet")
+	if online:
+		await get_tree().create_timer(1.0).timeout
+		if hosting:
+			Net.chat("/chances 5")
+		check(await _until(func() -> bool: return Game.chances == 5, 900), "la commande de l'admin agit chez tous")
+		await get_tree().create_timer(0.7).timeout
+		if hosting:
+			Net.chat("/chances 4")
+		check(await _until(func() -> bool: return Game.chances == 4, 900), "chances rétablies")
 	# L'invité prend tout ; l'hôte le voit et ne peut pas reprendre.
 	if not hosting:
 		for it: Interactable in level.pickups:
@@ -732,6 +835,15 @@ func _test_net(hosting: bool, online: bool) -> void:
 		level._on_caught(_other())
 		level.santa.active = false
 	check(await _until(func() -> bool: return Game.chances == 3, 600), "la capture est partagée")
+	check(await _until(func() -> bool: return level.corpses.size() == 1, 300), "le cadavre est chez les deux")
+	await get_tree().create_timer(1.5).timeout
+	var corpse: Corpse = level.corpses[1]
+	var lying := corpse.torso().global_position
+	if not hosting:
+		for i in 25:
+			Net.share("drag", [1, lying + Vector3(1.2, 0.2, 0)], true)
+			await get_tree().create_timer(0.05).timeout
+	check(await _until(func() -> bool: return corpse.torso().global_position.distance_to(lying) > 0.6, 600), "le corps traîné bouge chez les deux")
 	await get_tree().create_timer(0.5).timeout
 	if hosting:
 		level.santa.active = false
@@ -756,8 +868,318 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main.level.stage = main.level.Stage.DONE
 		Net.ready_for("win")
 	check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
+	var reasons: Array[String] = []
+	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
+	if online and hosting:
+		await get_tree().create_timer(0.5).timeout
+		Net.kick(foe)
+	elif online:
+		check(await _until(func() -> bool: return reasons.size() == 1, 900) and reasons[0].contains("admin"), "expulsé avec une explication")
 	if hosting:
 		check(await _until(func() -> bool: return Net.peers().size() == 1, 60 * 10), "le départ de l'invité est détecté")
 	else:
 		await get_tree().create_timer(0.5).timeout
 	Net.leave()
+
+
+## Trois vues : intérieure, de dos, de face.
+func _test_view() -> void:
+	Game.view = 0
+	await _open("chalet")
+	main.level.santa.active = false
+	var player: Player = main.player
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(11, 13)) + Vector3.UP * 0.05))
+	await _frames(3)
+	check(player.camera.current and not player.figure.visible, "première personne par défaut")
+	await _press(KEY_APOSTROPHE)
+	await _frames(3)
+	var side := func() -> float: return (player.outer.global_position - player.global_position).dot(-player.global_basis.z)
+	check(player.outer.current and player.figure.visible and side.call() < -1.0, "une pression : de dos")
+	await _press(KEY_APOSTROPHE)
+	await _frames(3)
+	check(player.outer.current and side.call() > 1.0, "deux : de face")
+	player.set_mode(Player.Mode.HIDDEN)
+	await _frames(2)
+	check(player.camera.current, "caché : on regarde par la fente")
+	player.set_mode(Player.Mode.WALK)
+	await _press(KEY_APOSTROPHE)
+	await _frames(3)
+	check(player.camera.current and Game.view == 0, "trois : retour à la première personne")
+	# Dos au mur : la caméra ne traverse pas.
+	Game.view = 1
+	player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(11, 13)) + Vector3(0, 0.05, 0.9)))
+	await _frames(5)
+	check(not main.level._is_wall(Maze.cell_of(player.outer.global_position)), "la caméra reste dans le couloir")
+	# De dos, on ramasse ce qui est au centre de l'écran.
+	var it: Interactable = main.level.pickups[0]
+	var at := Vector3(it.global_position.x, 0.05, it.global_position.z)
+	for dir: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		if not main.level._is_wall(Maze.cell_of(at + dir * Maze.CELL)):
+			player.place(Transform3D(Basis.IDENTITY, at + dir * 1.4))
+	_aim_at(player, it.global_position)
+	var found := false
+	for i in 30:
+		await _frames(1)
+		found = found or player.target == it
+		player.rotation.y += 0.03
+	check(found, "de dos, on peut viser un objet")
+	Game.view = 0
+
+
+func _click(at: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.position = at
+	main.hud.hotbar._gui_input(event)
+
+
+func _test_hotbar() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	var bar: Hotbar = main.hud.hotbar
+	check(bar.visible and bar.cell(0).position.x > 0 and absf(bar.cell(0).position.x + bar.cell(8).end.x - bar.size.x) < 1.0, "neuf cases centrées en bas")
+	for it: Interactable in main.level.pickups:
+		it.use()
+	await _frames(2)
+	check(Game.slots[0] == "Pied-de-biche" and Game.slots[2] == "Clé du garage", "les objets remplissent la barre")
+	await _press(KEY_7)
+	check(Game.selected == 6, "la touche 7 choisit la case 7")
+	Controls.assign("slot_7", KEY_J)
+	await _press(KEY_1)
+	await _press(KEY_J)
+	check(Game.selected == 6, "la touche d'une case est personnalisable")
+	Controls.reset()
+	await _press(KEY_B)
+	check(bar.opened, "B ouvre l'inventaire")
+	Input.action_press("forward")
+	check(Game.move_vector() == Vector2.ZERO, "on ne marche pas en rangeant")
+	_release()
+	_click(bar.cell(0).get_center(), true)
+	_click(bar.cell(4).get_center(), false)
+	check(Game.slots[4] == "Pied-de-biche" and Game.slots[0].is_empty(), "glisser un objet")
+	for down: bool in [true, false]:
+		_click(bar.cell(4).get_center(), down)
+	for down: bool in [true, false]:
+		_click(bar.cell(12).get_center(), down)
+	check(Game.slots[12] == "Pied-de-biche", "cliquer puis cliquer, jusque dans le sac")
+	_click(bar.cell(1).get_center(), true)
+	_click(bar.cell(2).get_center(), false)
+	check(Game.slots[1] == "Clé du garage" and Game.slots[2] == "Fusible", "deux objets échangent leur place")
+	await _press(KEY_ESCAPE)
+	check(not bar.opened and main.phase == "chalet" and not main.hud.menu_open(), "Échap ferme l'inventaire, sans mettre en pause")
+	check(Game.items.size() == 3 and Game.use_item("Pied-de-biche") and Game.items.size() == 2, "un objet rangé dans le sac reste utilisable")
+	var player: Player = main.player
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(9, 13)) + Vector3.UP * 0.05))
+	Input.action_press("forward")
+	Input.action_press("run")
+	await _frames(60)
+	_release()
+	check(player.stamina < 0.95 and bar.player == player, "la barre de sprint se vide en courant")
+
+
+func _fake_player(at: Vector3) -> Avatar:
+	var other := Avatar.create(99, main.level.skiing)
+	other.add_to_group("avatars")
+	main.add_child(other)
+	other._apply(99, [at, 0.0, 0.0, Player.Mode.SKI if main.level.skiing else Player.Mode.WALK, false, false, 0.0])
+	return other
+
+
+## Coups, chocs à ski, cadavres et sang.
+func _test_fight() -> void:
+	await _open("ski")
+	var player: Player = main.player
+	var other := _fake_player(main.level.ground(Vector3(0, 0, -262)))
+	player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -258.5)) + Vector3.UP * 0.1))
+	player.ski_speed = 11.0
+	player.velocity = Vector3(0, 0, -11)
+	check(await _until(func() -> bool: return other.fallen(), 90), "percuter un joueur à ski le renverse")
+	await _until(func() -> bool: return not other.fallen(), 600)
+	check(other._figure.transform.is_equal_approx(Transform3D.IDENTITY), "il se relève à sa place")
+	main._on_shared(99, "hit", [99, Vector3(NAN, 0, 0)])
+	main._on_shared(99, "hit", ["x", 3])
+	check(not other.fallen(), "un message truqué est ignoré")
+	other._goal = player.global_position + Vector3(0, 0, -1)
+	other.global_position = other._goal
+	main._on_shared(99, "hit", [1, Vector3(0, 4, 5)])
+	check(player.mode == Player.Mode.DOWN and player.figure.body() != null, "je deviens un ragdoll")
+	await _frames(3)
+	check(player.outer.current, "je me vois tomber")
+	var frames := [0]
+	check(await _until(func() -> bool:
+		frames[0] += 1
+		return player.mode == Player.Mode.SKI, 60 * 9), "je me relève à ski")
+	check(frames[0] > 60 * 2, "même durée que les passants (%.1f s)" % (frames[0] / 60.0))
+	check(not player.knock(Vector3.UP), "court répit après s'être relevé")
+	await _open("chalet")
+	var level: Node = main.level
+	level.santa.active = false
+	player = main.player
+	var hall := Maze.world(Vector2i(9, 13)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), hall))
+	other = _fake_player(hall + Vector3(1.2, 0, 0))
+	await _frames(3)
+	player.punch()
+	check(other.fallen(), "un coup de poing renverse")
+	await _until(func() -> bool: return not other.fallen(), 600)
+	player.rotation.y = PI / 2
+	await _frames(40)
+	player.punch()
+	check(not other.fallen(), "frapper dans le vide ne touche personne")
+	other.free()
+	# Mort : le corps reste, la flaque grandit, la traîner l'étale.
+	level.death(1, Vector3.UP)
+	check(player.mode == Player.Mode.WALK and player.global_position.distance_to(level.spawn().origin) < 1.5, "le mort réapparaît au départ")
+	var corpse: Corpse = level.corpses[1]
+	check(await _until(func() -> bool: return corpse.pool_radius() > 0.05, 600), "du sang apparaît")
+	var small := corpse.pool_radius()
+	await _frames(240)
+	check(corpse.pool_radius() > small * 1.8, "la flaque s'étend (%.2f m puis %.2f m)" % [small, corpse.pool_radius()])
+	check(corpse.figure.down and corpse.torso() != null, "le cadavre reste au sol")
+	var before := corpse.stains()
+	var body := corpse.torso().global_position
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(body.x + 1.0, 0.05, body.z)))
+	_aim_at(player, body)
+	await _frames(3)
+	check(player.target == corpse.handle, "on peut viser le corps")
+	player.interact()
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), player.global_position))
+	Input.action_press("forward")
+	await _frames(100)
+	_release()
+	check(corpse.torso().global_position.distance_to(body) > 1.0, "on le traîne (%.1f m)" % corpse.torso().global_position.distance_to(body))
+	check(corpse.stains() > before + 4, "le sang s'étale (%d taches)" % corpse.stains())
+	player.interact()
+	check(player.dragging == null, "on peut le lâcher")
+	for i in 10:
+		level.death(1, Vector3.UP)
+	check(level.corpses.size() == 8, "le nombre de cadavres est limité")
+
+
+func _type(text: String) -> void:
+	main.hud.chat.entry.text_submitted.emit(text)
+	await _frames(2)
+
+
+func _test_chat() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	var lines: Array[String] = []
+	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
+	var chat: ChatBox = main.hud.chat
+	await _press(KEY_T)
+	check(chat.opened and chat.entry.text.is_empty(), "T ouvre le chat, sans écrire « t »")
+	Input.action_press("forward")
+	check(Game.move_vector() == Vector2.ZERO, "écrire ne fait pas marcher")
+	_release()
+	await _type("salut [b]toi[/b]\nligne")
+	check(lines == ["Joueur 1|salut [b]toi[/b]ligne"] and not chat.opened, "message sur une ligne, sans mise en forme %s" % [lines])
+	var slash := InputEventKey.new()
+	slash.keycode = KEY_SLASH
+	slash.unicode = 47
+	slash.pressed = true
+	Input.parse_input_event(slash)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(chat.opened and chat.entry.text == "/", "« / » ouvre le chat avec /")
+	await _press(KEY_ESCAPE)
+	check(not chat.opened and not main.hud.menu_open(), "Échap ferme le chat")
+	var refusal := "|Les commandes sont réservées aux admins."
+	var commands := Commands.new(main)
+	for name in commands.list:
+		lines.clear()
+		await _type("/%s moi" % name)
+		check(lines == [refusal], "/%s refusée sans être admin" % name)
+	Account.admin = true
+	lines.clear()
+	await _type("/aide")
+	check(lines.size() == 1 and lines[0].contains("/expulser"), "/aide pour un admin")
+	await _type("/chances 6")
+	check(Game.chances == 6, "/chances")
+	await _type("/vitesse 2 moi")
+	check(main.player.speed_factor == 2.0, "/vitesse")
+	await _type("/donner tout")
+	check(Game.items.size() == 3, "/donner")
+	await _type("/assommer moi")
+	check(main.player.mode == Player.Mode.DOWN, "/assommer")
+	await _type("/tuer moi")
+	check(main.level.corpses.size() == 1 and main.player.mode == Player.Mode.WALK, "/tuer")
+	await _type("/noel go")
+	check(main.level.santa.active, "/noel")
+	lines.clear()
+	await _type("/inconnue")
+	await _type("/tp personne")
+	check(lines.size() == 2 and lines[0].contains("inconnue") and lines[1].contains("introuvable"), "erreurs expliquées")
+	await _type("/phase nuit")
+	await _frames(3)
+	check(main.phase == "night", "/phase")
+	Account.admin = false
+
+
+func _test_look() -> void:
+	check(Look.clean([1, 2, 99, "x", -1, 3]) == [1, 2, 6, 5, 1, 3], "une tenue reçue est vérifiée")
+	check(Look.clean("n'importe quoi") == Look.DEFAULT, "une tenue illisible est ignorée")
+	main._title()
+	await _frames(3)
+	var spot: Vector2 = main._camera.unproject_position(main._hero_home.origin + Vector3.UP)
+	check(main.hud.at_home() and main._hero_at(spot) and not main._hero_at(Vector2(200, 300)), "le personnage est repérable à la souris")
+	main.hero.outline(true)
+	for i in 30:
+		main.hero.greet(true, 0.05)
+	check(main.hero._shell.size() == 6 and main.hero._shell[0].visible and main.hero._parts[Figure.ARM_R].rotation.z > 1.5, "il salue, avec un contour")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = spot
+	main._unhandled_input(click)
+	check(main.hud.wardrobe.is_visible_in_tree(), "cliquer dessus ouvre le vestiaire")
+	var old: Figure = main.hero
+	main.hud.wardrobe.choose(Look.COAT, 3)
+	main.hud.wardrobe.choose(Look.HEAD, 3)
+	check(Game.look[Look.COAT] == 3 and main.hero != old, "la tenue change tout de suite")
+	main._on_leave_lobby()
+	check(main.hud.at_home(), "retour au menu")
+	await _open("chalet")
+	check(Net.look(1)[Look.COAT] == 3, "la tenue est portée en jeu")
+	Game.look = Look.DEFAULT.duplicate()
+
+
+## Pseudos uniques, comptes et admins, sur un vrai serveur.
+func _test_accounts() -> void:
+	print("== accounts")
+	var name := "Test%d" % (randi() % 1000000)
+	check(await Account.guest("ab") == "name", "pseudo trop court refusé")
+	check(await Account.guest("a b c") == "name", "espace refusé")
+	check(await Account.guest(name) == "" and Account.title == name and Account.kind == "guest", "un invité choisit son pseudo")
+	var guest := Account.token
+	Account.token = ""
+	check(await Account.guest(name.to_upper()) == "taken", "personne d'autre ne peut l'avoir, même en majuscules")
+	check(await Account.register(name, "motdepasse", "") == "taken", "ni en créant un compte")
+	Account.token = guest
+	check(await Account.guest(name + "b") == "", "un invité change de pseudo")
+	Account.token = ""
+	check(await Account.guest(name) == "", "l'ancien pseudo est libéré")
+	check(await Account.register(name, "court", "") == "password", "mot de passe trop court refusé")
+	check(await Account.register(name, "motdepasse", "") == "" and Account.kind == "account" and not Account.admin, "l'invité garde son pseudo en créant un compte")
+	var token := Account.token
+	Account.token = ""
+	check(await Account.login(name, "mauvais-mdp") == "login", "mauvais mot de passe refusé")
+	check(await Account.login("Inconnu%d" % randi_range(0, 99999), "motdepasse") == "login", "même réponse pour un compte inconnu")
+	check(await Account.login(name.to_lower(), "motdepasse") == "" and Account.title == name and Account.token != token, "connexion depuis un autre appareil")
+	var proof := await Account.ticket()
+	check((await Account.ask({"op": "redeem", "ticket": proof})).get("name") == name, "un billet prouve l'identité")
+	check((await Account.ask({"op": "redeem", "ticket": proof})).has("error"), "il ne sert qu'une fois")
+	Account.token = ""
+	check(await Account.guest("Scorpion") == "reserved", "un invité ne peut pas s'appeler Scorpion")
+	check(await Account.register("scorpion", "motdepasse", "") == "code", "un pseudo d'admin demande le code secret")
+	check(await Account.register("Scorpion", "motdepasse", "devine") == "code", "un mauvais code est refusé")
+	check(await Account.register("Scorpion", "motdepasse", "code-de-test") == "" and Account.admin, "avec le code, Scorpion est admin")
+	Account.admin = false
+	await Account.refresh()
+	check(Account.admin, "les droits sont revérifiés au lancement")
+	var session := Account.token
+	await Account.ask({"op": "logout", "token": session})
+	await Account.refresh()
+	check(Account.title.is_empty() and Account.token.is_empty() and not Account.admin, "une session fermée est oubliée")

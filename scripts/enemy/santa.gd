@@ -57,7 +57,7 @@ func hear(where: Vector3, radius: float) -> void:
 
 
 func _hittable(target: Node3D) -> bool:
-	return target.mode != Player.Mode.HIDDEN and target.mode != Player.Mode.FROZEN
+	return target.mode not in [Player.Mode.HIDDEN, Player.Mode.FROZEN, Player.Mode.DEAD]
 
 
 func _flat_distance(to: Vector3) -> float:

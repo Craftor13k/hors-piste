@@ -1,7 +1,16 @@
 {
-	"name": "hors-piste-relais",
+	"name": "hors-piste",
 	"main": "worker.js",
 	"compatibility_date": "2026-01-01",
-	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+	"durable_objects": {
+		"bindings": [
+			{ "name": "ROOMS", "class_name": "Room" },
+			{ "name": "ACCOUNTS", "class_name": "Accounts" }
+		]
+	},
+	// Ne jamais modifier une étape déjà déployée : les comptes seraient perdus.
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["Room"] },
+		{ "tag": "v2", "new_sqlite_classes": ["Accounts"] }
+	]
 }

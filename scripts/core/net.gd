@@ -9,17 +9,24 @@ signal travelling(next: String, level_seed: int)
 signal lost(reason: String)
 signal state_received(peer: int, state: Array)
 signal peer_left(peer: int)
+signal chat_received(author: String, text: String, color: Color)
+signal shared(sender: int, what: String, args: Array) ## Coups, corps traînés.
+signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 
 const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
-const VERSION := "hors-piste-0.3"
-const JOIN_TIMEOUT := 8.0
+const VERSION := "hors-piste-0.4"
+const JOIN_TIMEOUT := 10.0
+const CHAT_LENGTH := 160
+const SYSTEM := Color("ffc25c")
 const REFUSALS := {
 	"none": "Aucune partie avec ce code.",
 	"version": "Les joueurs n'ont pas la même version du jeu.",
 	"playing": "Cette partie a déjà commencé.",
 	"full": "Cette partie est complète.",
+	"identity": "Ton pseudo n'est plus reconnu. Reconnecte-toi dans Profil.",
+	"twin": "Ce pseudo est déjà dans la partie.",
 }
 
 var online := false
@@ -40,6 +47,11 @@ var _joining := 0.0
 var _room_tries := 0
 var _relay: RelayPeer ## Gardé ici : Godot oublie le pair avant de signaler l'échec.
 var _skip: Dictionary[String, bool] = {}
+var commands: Callable ## commands.call(joueur, texte) -> réponse ; défini par main.
+var _looks: Dictionary[int, Array] = {}
+var _names: Dictionary[int, String] = {} ## Wi-Fi : pseudos annoncés par les joueurs.
+var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du serveur.
+var _chat_times: Dictionary[int, int] = {}
 
 
 func _ready() -> void:
@@ -47,7 +59,9 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--relay="):
 			relay_url = arg.trim_prefix("--relay=")
-	multiplayer.peer_connected.connect(func(_id: int) -> void: roster_changed.emit())
+	multiplayer.peer_connected.connect(func(id: int) -> void:
+		_profile.rpc_id(id, Game.look, Account.title)
+		roster_changed.emit())
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_refused)
@@ -77,7 +91,46 @@ func slot(peer: int) -> int:
 
 
 func title(peer: int) -> String:
-	return "Joueur %d" % (slot(peer) + 1)
+	var name := ""
+	if _relay:
+		name = _relay.names.get(peer, "")
+	elif peer == me():
+		name = Account.title
+	else:
+		name = _names.get(peer, "")
+	return "Joueur %d" % (slot(peer) + 1) if name.is_empty() else name
+
+
+func look(peer: int) -> Array[int]:
+	return Game.look if peer == me() else Look.clean(_looks.get(peer))
+
+
+## Seul le serveur décide : jamais sur la parole d'un joueur.
+func is_admin(peer: int) -> bool:
+	if peer == me():
+		return Account.admin
+	return _relay.admins.get(peer, false) if _relay else _admins.get(peer, false)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _profile(new_look: Array, name: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	_looks[sender] = Look.clean(new_look)
+	_names[sender] = clean_text(name).left(16)
+	roster_changed.emit()
+
+
+## Wi-Fi : un joueur prouve son identité à l'hôte, qui la vérifie sur le serveur.
+@rpc("any_peer", "call_remote", "reliable")
+func _prove(ticket: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if not is_host() or _relay or ticket.length() > 128:
+		return
+	var who := await Account.ask({"op": "redeem", "ticket": ticket})
+	if online and sender in peers() and who.has("ok"):
+		_names[sender] = str(who.name)
+		_admins[sender] = who.get("admin") == true
+		roster_changed.emit()
 
 
 # --- Connexion --------------------------------------------------------------
@@ -124,7 +177,7 @@ func is_relay_host() -> bool:
 func _open_room(code: String, hosting: bool) -> bool:
 	leave()
 	var peer := RelayPeer.new()
-	if relay_url.is_empty() or peer.open(relay_url, code, hosting, VERSION) != OK:
+	if relay_url.is_empty() or peer.open(relay_url, code, hosting, VERSION, Account.token) != OK:
 		return false
 	multiplayer.multiplayer_peer = peer
 	_relay = peer
@@ -155,6 +208,9 @@ func leave() -> void:
 	_relay = null
 	_joining = 0.0
 	_ready_peers.clear()
+	_looks.clear()
+	_names.clear()
+	_admins.clear()
 
 
 func _fail(reason: String) -> void:
@@ -167,6 +223,10 @@ func _on_connected() -> void:
 	_joining = 0.0
 	_hello.rpc_id(1, VERSION)
 	roster_changed.emit()
+	if room.is_empty():
+		var proof := await Account.ticket()
+		if online and not proof.is_empty():
+			_prove.rpc_id(1, proof)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -334,6 +394,105 @@ func request(what: String, args := []) -> void:
 func tell(what: String, args := []) -> void:
 	if online:
 		_tell.rpc(epoch, what, args)
+
+
+## Vers les autres joueurs, dans toutes les phases : coups, corps traînés.
+func share(what: String, args := [], here := false) -> void:
+	if online:
+		_share.rpc(epoch, what, args)
+	if here:
+		shared.emit(me(), what, args)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _share(id: int, what: String, args: Array) -> void:
+	if id == epoch:
+		shared.emit(multiplayer.get_remote_sender_id(), what, args)
+
+
+# --- Chat et commandes --------------------------------------------------------
+
+## Sur une ligne, sans caractères invisibles ni retour à la ligne.
+static func clean_text(text: String) -> String:
+	var out := ""
+	for letter in text.left(CHAT_LENGTH):
+		var code := letter.unicode_at(0)
+		if code >= 32 and code != 127 and not (code >= 0x200B and code <= 0x200F) and not (code >= 0x202A and code <= 0x202E):
+			out += letter
+	return out.strip_edges()
+
+
+func chat(text: String) -> void:
+	text = clean_text(text)
+	if text.is_empty():
+		return
+	if text.begins_with("/"):
+		_command.rpc_id(1, text)
+	else:
+		_chat.rpc(text)
+
+
+func _too_fast(sender: int) -> bool:
+	var now := Time.get_ticks_msec()
+	if now - _chat_times.get(sender, -9999) < 300:
+		return true
+	_chat_times[sender] = now
+	return false
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _chat(text: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	text = clean_text(text)
+	if not text.is_empty() and not _too_fast(sender):
+		chat_received.emit(title(sender), text, Look.coat(look(sender)).lightened(0.35))
+
+
+## Reçu par l'hôte. Toutes les commandes, présentes et futures, passent ici.
+@rpc("any_peer", "call_local", "reliable")
+func _command(text: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if not is_host():
+		return
+	if not is_admin(sender):
+		_notice.rpc_id(sender, "Les commandes sont réservées aux admins.")
+		return
+	var reply: String = commands.call(sender, clean_text(text))
+	if not reply.is_empty():
+		_notice.rpc_id(sender, reply)
+
+
+@rpc("authority", "call_local", "reliable")
+func _notice(text: String) -> void:
+	chat_received.emit("", text, SYSTEM)
+
+
+## Hôte : applique chez tous l'effet d'une commande.
+func effect(what: String, args := []) -> void:
+	if is_host():
+		_effect.rpc(epoch, what, args)
+
+
+@rpc("authority", "call_local", "reliable")
+func _effect(id: int, what: String, args: Array) -> void:
+	if id == epoch:
+		effected.emit(what, args)
+
+
+func kick(peer: int) -> void:
+	if not is_host() or peer == me():
+		return
+	_kicked.rpc_id(peer)
+	# S'il ne part pas de lui-même, on coupe sa connexion.
+	await get_tree().create_timer(1.0).timeout
+	if online and peer in peers():
+		multiplayer.multiplayer_peer.disconnect_peer(peer)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _kicked() -> void:
+	# Pas pendant la lecture du message : la connexion serait détruite en pleine lecture.
+	_fail.call_deferred("Un admin t'a retiré de la partie.")
 
 
 ## Par internet, une position sur deux suffit : moins de données mobiles.

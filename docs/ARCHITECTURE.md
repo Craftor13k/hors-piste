@@ -8,17 +8,22 @@
 | `scripts/core/net.gd` | Réseau : salon, découverte, événements, voyage entre phases |
 | `scripts/core/relay_peer.gd` | Transport par internet (WebSocket vers le relais) |
 | `scripts/core/controls.gd` | Touches personnalisables |
-| `relay/` | Serveur relais (Cloudflare Workers) |
+| `scripts/core/account.gd` | Pseudo, compte et session du joueur |
+| `scripts/core/commands.gd` | Commandes d'admin du chat |
+| `scripts/core/web_text.gd` | Saisie de texte sur téléphone dans un navigateur |
+| `relay/` | Serveur (Cloudflare Workers) : relais `worker.js`, comptes `accounts.js` |
+| `web/mise_a_jour.js` | Ajouté au site à la publication : le navigateur passe seul à la nouvelle version |
 | `scripts/core/game.gd` | État du joueur local (objets, chances), signaux, touches |
 | `scripts/core/sfx.gd` | Musiques et bruitages synthétisés |
 | `scripts/core/low_poly.gd` | Maillages facettés, sapins, forêts, terrain |
 | `scripts/core/figure.gd` | Personnages, animations et ragdolls |
 | `scripts/core/fx.gd`, `snow_tracks.gd` | Particules et traces dans la neige |
 | `scripts/core/interactable.gd` | Objet utilisable, à viser |
-| `scripts/player/` | Joueur local (`player.gd`) et joueurs distants (`avatar.gd`) |
+| `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
+| `scripts/ui/` | Barre et inventaire, chat, profil, vestiaire, contrôles |
 
 Le plan du chalet est un simple texte dans `maze.gd` : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible.
 
@@ -30,6 +35,8 @@ Un joueur héberge, les autres se connectent (4 joueurs), en réseau local (ENet
 - `Net.request("take", …)` : un joueur demande ; l'hôte valide dans `on_request`.
 - `Net.event("taken", …)` : l'hôte annonce ; tout le monde l'applique dans `on_event`.
 - `Net.tell("knock", …)` : effet sans enjeu, envoyé directement aux autres.
+- `Net.share("hit", …)` : entre joueurs, dans toutes les phases (coups, corps traînés) ; reçu dans `main._on_shared`, qui vérifie la distance.
+- `Net.effect("tp", …)` : effet d'une commande d'admin, décidé par l'hôte ; reçu dans `main._on_effect`.
 - `Net.ready_for("chalet")` : la phase change quand tous les joueurs sont prêts.
 - Chaque joueur envoie sa position 20 fois par seconde ; `Avatar` l'affiche.
 
@@ -45,6 +52,23 @@ Une box ou un réseau mobile bloque les connexions entrantes, et un navigateur n
 L'adresse du relais est dans `project.godot` (`hors_piste/relais`). Pour essayer en local : `godot --headless --path . --script res://tests/relay.gd`, puis lancer le jeu avec `-- --relay=ws://127.0.0.1:8787`.
 
 Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié à ce dépôt, avec `relay` comme dossier racine (« Root directory ») et `npx wrangler deploy` comme commande. Chaque push sur `main` le met à jour.
+
+### Comptes et pseudos
+
+`relay/accounts.js` : un seul Durable Object pour tout le jeu, donc un pseudo n'a qu'un propriétaire, en solo comme à plusieurs et quelle que soit la version. Majuscules et accents ne comptent pas.
+
+- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`.
+- Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
+- Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
+- Sans serveur, on joue sans pseudo.
+
+### Admins
+
+`ADMINS`, dans `accounts.js`, liste les pseudos d'admin. Créer un de ces comptes demande un code secret, sinon le premier venu pourrait les prendre. Dans Cloudflare, ouvrir le Worker puis Settings → Variables and Secrets, et ajouter `ADMIN_CODE` avec le type **Secret** (un simple « Text » serait effacé au déploiement suivant). Tant qu'il manque, ces comptes ne peuvent pas être créés.
+
+Toute commande passe par `Net._command`, qui refuse les non-admins : une nouvelle commande ajoutée à la liste de `commands.gd` est protégée d'office.
+
+L'hôte fait autorité sur sa partie : un hôte qui modifie son jeu peut tricher dans son propre salon, mais ni prendre un pseudo, ni devenir admin chez les autres.
 
 Limites : la foule de la station est simulée par chaque joueur ; si l'hôte part, la partie s'arrête.
 
@@ -68,8 +92,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.3.0
-       git push origin v0.3.0
+       git tag v0.4.0
+       git push origin v0.4.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

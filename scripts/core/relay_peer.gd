@@ -10,7 +10,12 @@ const SILENCE := 16.0
 const MAX_PACKET := 32000
 const CROWDED := 24000 ## Octets en attente au-delà desquels on saute des positions.
 
-var refusal := "" ## Motif donné par le relais : taken, none, version, playing, full.
+var refusal := "" ## Motif donné par le relais : taken, none, version, playing, full, identity, twin.
+var names: Dictionary[int, String] = {} ## Pseudos garantis par le serveur.
+var admins: Dictionary[int, bool] = {}
+var _room_url := ""
+var _token := ""
+var _asking := false ## On demande d'abord un billet, preuve d'identité à usage unique.
 var _ws := WebSocketPeer.new()
 var _hosting := false
 var _id := 0
@@ -26,12 +31,15 @@ var _ping_in := PING_EVERY
 var _silent := 0.0
 
 
-func open(relay: String, room: String, hosting: bool, version: String) -> Error:
+func open(relay: String, room: String, hosting: bool, version: String, token := "") -> Error:
 	_hosting = hosting
 	_id = 1 if hosting else 0
 	_ws.inbound_buffer_size = 1 << 18
 	_ws.outbound_buffer_size = 1 << 18
-	var error := _ws.connect_to_url("%s/room/%s?host=%d&v=%s" % [relay, room, int(hosting), version.uri_encode()])
+	_room_url = "%s/room/%s?host=%d&v=%s" % [relay, room, int(hosting), version.uri_encode()]
+	_token = token
+	_asking = not token.is_empty()
+	var error := _ws.connect_to_url(relay + "/account" if _asking else _room_url)
 	_status = CONNECTION_CONNECTING if error == OK else CONNECTION_DISCONNECTED
 	_last_poll = Time.get_ticks_msec()
 	return error
@@ -44,6 +52,9 @@ func _poll() -> void:
 	var dt := minf((Time.get_ticks_msec() - _last_poll) / 1000.0, 0.5)
 	_last_poll = Time.get_ticks_msec()
 	_ws.poll()
+	if _asking:
+		_ask_ticket()
+		return
 	while _ws.get_ready_state() != WebSocketPeer.STATE_CONNECTING and _ws.get_available_packet_count() > 0:
 		_silent = 0.0
 		var packet := _ws.get_packet()
@@ -67,6 +78,33 @@ func _poll() -> void:
 			_shut()
 
 
+func _ask_ticket() -> void:
+	var state := _ws.get_ready_state()
+	if state == WebSocketPeer.STATE_OPEN and not _token.is_empty():
+		_ws.send_text(JSON.stringify({"op": "ticket", "token": _token}))
+		_token = ""
+	if state != WebSocketPeer.STATE_CONNECTING and _ws.get_available_packet_count() > 0:
+		var answer: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+		_ws.close()
+		if not answer is Dictionary or not answer.has("ticket"):
+			refusal = "identity"
+			_shut()
+			return
+		_asking = false
+		_ws = WebSocketPeer.new()
+		_ws.inbound_buffer_size = 1 << 18
+		_ws.outbound_buffer_size = 1 << 18
+		if _ws.connect_to_url(_room_url + "&ticket=" + str(answer.ticket)) != OK:
+			_shut()
+	elif state == WebSocketPeer.STATE_CLOSED:
+		_shut()
+
+
+func _identify(id: int, who: Dictionary) -> void:
+	names[id] = str(who.get("name", ""))
+	admins[id] = who.get("admin") == true
+
+
 func _control(text: String) -> void:
 	if text == "pong":
 		return
@@ -77,9 +115,13 @@ func _control(text: String) -> void:
 		"hi":
 			_id = int(data.id)
 			_status = CONNECTION_CONNECTED
+			_identify(_id, data)
+			for who: Dictionary in data.get("who", []):
+				_identify(int(who.id), who)
 			for id: float in data.peers:
 				_add(int(id))
 		"join":
+			_identify(int(data.id), data)
 			_add(int(data.id))
 		"leave":
 			_peers.erase(int(data.id))
@@ -188,5 +230,6 @@ func _is_refusing_new_connections() -> bool:
 	return _refusing
 
 
-func _disconnect_peer(_peer: int, _force: bool) -> void:
-	pass
+func _disconnect_peer(peer: int, _force: bool) -> void:
+	if _hosting and _status == CONNECTION_CONNECTED:
+		_ws.send_text("kick:%d" % peer)
