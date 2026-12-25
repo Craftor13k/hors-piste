@@ -13,6 +13,8 @@ const PHASES := {
 	"descent": preload("res://scripts/world/descent.gd"),
 }
 
+const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(0.7, 1.5, 11.5))
+
 var hud := Hud.new()
 var level: Level
 var player: Player
@@ -72,7 +74,7 @@ func _ready() -> void:
 
 
 func _title() -> void:
-	_menu("HORS-PISTE", "La dernière descente de la journée n'est pas celle que tu crois.", "Jouer seul")
+	_menu("HORS-PISTE", "", "Lancer la partie")
 
 
 ## Vérifie que l'application exportée charge toutes ses phases (CI).
@@ -121,6 +123,8 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 			Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
 			if victim is Player:
 				victim.hurt((args[1] as Vector3).limit_length(8.0))
+			elif not Net.is_creative(args[0]):
+				(victim as Avatar).redden()
 		"fell":
 			if args.size() == 1 and args[0] is Vector3 and args[0].is_finite():
 				level.death(sender, (args[0] as Vector3).limit_length(12.0))
@@ -153,7 +157,7 @@ func _knock(victim: Node3D, impulse: Vector3) -> void:
 func _on_item_wanted(item: String) -> void:
 	if player == null or not Net.is_creative(Net.me()):
 		return
-	if not Game.slots.has(""):
+	if not Game.has_room():
 		Game.say("Ton sac est plein.")
 		return
 	level.conjure(item)
@@ -219,8 +223,13 @@ func _on_quit() -> void:
 	_title()
 
 
+## Sans internet : en Wi-Fi, ou seul dans un navigateur, qui ne peut pas héberger.
 func _on_host() -> void:
 	if _nameless():
+		return
+	if Game.on_web:
+		Net.leave()
+		_on_play()
 		return
 	if Net.host():
 		_update_lobby()
@@ -231,7 +240,7 @@ func _on_host() -> void:
 func _on_online() -> void:
 	if _nameless():
 		return
-	if Net.host_online():
+	if Net.host_online(hud.wants_public()):
 		hud.show_lobby("Création de la partie…", false)
 	else:
 		_no_relay()
@@ -255,7 +264,8 @@ func _on_join(address: String) -> void:
 		return
 	if address.is_empty():
 		Net.leave()
-		Net.search()
+		if not Game.on_web:
+			Net.search()
 		hud.show_join()
 	elif Net.join(address):
 		hud.show_lobby("Connexion à %s…" % address, false)
@@ -283,6 +293,7 @@ func _update_lobby() -> void:
 	for id in Net.peers():
 		text += "•  %s%s\n" % [Net.title(id), "  (toi)" if id == Net.me() else ""]
 	if Net.is_host() and not Net.room.is_empty():
+		text += "\nPartie publique : elle est dans la liste des parties." if Net.listed else "\nPartie privée."
 		text += "\nDonne ce code aux autres joueurs, ou invite tes amis."
 	elif Net.is_host():
 		text += "\nTon adresse : " + ("  ou  ".join(Net.addresses()) if not Net.addresses().is_empty() else "aucun réseau")
@@ -304,12 +315,14 @@ func _menu(title: String, subtitle: String, button: String) -> void:
 
 func _menu_scene() -> void:
 	level.sky(Color("16244f"), Color("5a6ea8"), 0.55, Color("4a5c92"), 0.0016)
-	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-30, 205, 0))
+	# Champ de vision étroit, comme au cinéma : la lune et les sommets paraissent
+	# énormes. La caméra recule d'autant pour garder la même scène.
+	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-13, 187, 0))
 	Scenery.night_sky(level, moon.basis.z)
 	Scenery.mountains(level, Vector3(0, 0, -40), 300.0, 14, Color("46557c"))
 	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3dc"), Color("3a4a80"))
 	var hill := func(x: float, z: float) -> float: return sin(x * 0.35) * 0.35 + sin(z * 0.3) * 0.3 - absf(z + 4.0) * 0.05 + maxf(0.0, absf(x) - 14.0) * 0.12
-	LowPoly.terrain(level, hill, Vector2(-60, -80), Vector2(60, 12), 3.0, func(_x: float, _z: float) -> Color: return Color("e6eef8"), false)
+	LowPoly.terrain(level, hill, Vector2(-60, -80), Vector2(60, 25), 3.0, func(_x: float, _z: float) -> Color: return Color("e6eef8"), false)
 	var spots: Array[Transform3D] = []
 	for i in 70:
 		var p := Vector3((LowPoly.rand(i, 1) - 0.5) * 80, 0, -9.0 - 55.0 * LowPoly.rand(i, 2))
@@ -338,8 +351,8 @@ func _menu_scene() -> void:
 	shadow.rotation.y = PI - 0.2
 	level.add_child(shadow)
 	_camera = Camera3D.new()
-	_camera.position = Vector3(0.6, 1.6, 3.4)
-	_camera.rotation.x = 0.06
+	_camera.transform = MENU_VIEW
+	_camera.fov = 30.0
 	_camera.far = 1500
 	level.add_child(_camera)
 	_camera.make_current()
@@ -358,9 +371,9 @@ func _dress_hero() -> void:
 ## Survolé, le personnage salue et s'entoure de lumière.
 func _menu_hero(dt: float) -> void:
 	var dressing := hud.wardrobe.is_visible_in_tree()
-	var view := Transform3D(Basis.from_euler(Vector3(0.06, 0, 0)), Vector3(0.6, 1.6, 3.4))
+	var view := MENU_VIEW
 	if dressing:
-		var front := _hero_home.origin - _hero_home.basis.z * 3.1 + Vector3.UP * 1.25
+		var front := _hero_home.origin - _hero_home.basis.z * 8.4 + Vector3.UP * 1.25
 		view = Transform3D(Basis.IDENTITY, front).looking_at(_hero_home.origin + Vector3.UP * 1.0)
 		view.origin -= view.basis.x * 0.95
 	_camera.transform = _camera.transform.interpolate_with(view, minf(1.0, 5.0 * dt))
@@ -478,10 +491,10 @@ func _process(dt: float) -> void:
 ## donc en pause dès qu'elle s'échappe, au lieu d'attendre un second appui.
 func _watch_mouse() -> void:
 	var held := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if Game.on_web and not Game.touch and _held_mouse and not held and not Game.ui_open and not hud.menu_open():
+	if Game.on_web and not Game.touch and _held_mouse and not held and not Game.ui_open and not hud.menu_open() and not hud.closed_now():
 		_pause()
 	elif Game.on_web and _held_mouse and not held and hud.chat.opened:
-		hud.chat.close()
+		hud.close_panels()
 	_held_mouse = held
 
 
@@ -515,7 +528,7 @@ func _notification(what: int) -> void:
 		if hud.menu_open():
 			if not hud.go_back():
 				get_tree().quit()
-		else:
+		elif not hud.close_panels():
 			_pause()
 	elif what == NOTIFICATION_APPLICATION_PAUSED and is_inside_tree():
 		_pause()

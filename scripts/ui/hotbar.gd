@@ -22,6 +22,9 @@ func _ready() -> void:
 
 
 func cell(index: int) -> Rect2:
+	if index >= Game.GEAR:
+		# À gauche de la barre : casque, plastron, pantalon, bottes, seconde main.
+		return Rect2(cell(0).position - Vector2(8 + CELL + (Game.OFFHAND - index) * (CELL + GAP), 0), Vector2.ONE * CELL)
 	var width := 9 * CELL + 8 * GAP
 	var at := Vector2((size.x - width) / 2 + (index % 9) * (CELL + GAP), size.y - CELL - 12)
 	if index >= 9:
@@ -38,15 +41,16 @@ func catalog_open() -> bool:
 	return opened and catalog and Net.is_creative(Net.me())
 
 
-## Quatre objets par rangée, avec leur nom.
+## Cinq objets par rangée, avec leur nom.
 func catalog_box(index: int) -> Rect2:
-	var width := (9 * CELL + 8 * GAP - 3 * GAP) / 4.0
-	return Rect2(cell(9).position + Vector2((index % 4) * (width + GAP), (index / 4) * (CELL + GAP)), Vector2(width, CELL))
+	var width := 148.0
+	var left := (size.x - 5 * width - 4 * GAP) / 2
+	return Rect2(Vector2(left + (index % 5) * (width + GAP), cell(9).position.y + (index / 5) * (CELL + GAP)), Vector2(width, CELL))
 
 
 func cell_at(point: Vector2) -> int:
-	for i in Game.slots.size() if opened and not catalog_open() else 9:
-		if cell(i).grow(GAP / 2).has_point(point):
+	for i in Game.slots.size() if opened else 9:
+		if (i < 9 or i >= Game.GEAR or not catalog_open()) and cell(i).grow(GAP / 2).has_point(point):
 			return i
 	return -1
 
@@ -55,12 +59,12 @@ func cell_at(point: Vector2) -> int:
 func panel() -> Rect2:
 	var inside := cell(9).merge(cell(26))
 	if catalog_open():
-		inside = inside.merge(catalog_box(Game.ITEMS.size() - 1))
+		inside = inside.merge(catalog_box(Game.ITEMS.size() - 1)).merge(catalog_box(0)).merge(catalog_box(4))
 	return inside.grow(16).merge(Rect2(cell(9).position + Vector2(-16, -86), Vector2.ONE))
 
 
 func outside(point: Vector2) -> bool:
-	return not panel().has_point(point) and not cell(0).merge(cell(8)).grow(10).has_point(point)
+	return not panel().has_point(point) and not cell(Game.GEAR).merge(cell(8)).grow(10).has_point(point)
 
 
 func select(index: int) -> void:
@@ -77,20 +81,27 @@ func open() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-func close() -> void:
+## Sans reprendre la souris si c'est Échap, dans un navigateur : il la relâcherait aussitôt.
+func close(grab := true) -> void:
 	if not opened:
 		return
 	opened = false
 	_held = -1
 	Game.ui_open = false
 	mouse_filter = MOUSE_FILTER_IGNORE
-	if not Game.touch:
+	if not Game.touch and grab:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## Glisser-déposer, ou un clic pour prendre puis un clic pour poser.
 func _gui_input(event: InputEvent) -> void:
 	var click := event as InputEventMouseButton
+	if opened and click and click.pressed and click.button_index == MOUSE_BUTTON_RIGHT and _held < 0:
+		accept_event()
+		var piece := cell_at(click.position)
+		if piece >= 0:
+			Game.equip(piece)
+		return
 	if not opened or click == null or click.button_index != MOUSE_BUTTON_LEFT:
 		return
 	accept_event()
@@ -154,20 +165,33 @@ func _draw() -> void:
 			_draw_catalog(font)
 		elif Game.items.is_empty():
 			draw_string(font, top + Vector2(0, 2 * (CELL + GAP) + 24), "Ton sac est vide pour l'instant.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("ffc25c"))
-	for i in Game.slots.size() if opened and not catalog_open() else 9:
+		var side := cell(Game.GEAR)
+		draw_string_outline(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0.03, 0.05, 0.1, 0.9))
+		draw_string(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c9d8f4"))
+		var second := cell(Game.OFFHAND)
+		draw_string_outline(font, second.position + Vector2(-20, -10), "2e main", HORIZONTAL_ALIGNMENT_CENTER, CELL + 40, 16, 6, Color(0.03, 0.05, 0.1, 0.9))
+		draw_string(font, second.position + Vector2(-20, -10), "2e main", HORIZONTAL_ALIGNMENT_CENTER, CELL + 40, 16, Color("c9d8f4"))
+	for i in Game.slots.size():
+		# Fermé, l'armure et la seconde main ne se montrent qu'occupées.
+		if i >= 9 and (not opened or (i < Game.GEAR and catalog_open())) and not (i >= Game.GEAR and not Game.slots[i].is_empty()):
+			continue
 		var box := cell(i)
 		var chosen := i == Game.selected
 		draw_rect(box, Color(0.07, 0.11, 0.23, 0.72))
 		draw_rect(box, Color.WHITE if chosen else Color("8fb4f0", 0.55), false, 3.0 if chosen else 1.5)
 		if i != _held:
 			_icon(Game.slots[i], box)
+		if i >= Game.GEAR and i < Game.OFFHAND and (Game.slots[i].is_empty() or i == _held):
+			_icon(Game.ARMOR[i - Game.GEAR], box)
+			draw_rect(box.grow(-2), Color(0.07, 0.11, 0.23, 0.78))
 
 	if _held >= 0:
 		_icon(Game.slots[_held], Rect2(get_local_mouse_position() - Vector2.ONE * CELL / 2, Vector2.ONE * CELL))
 	var bar := Rect2(cell(0).position + Vector2(0, -20), Vector2(9 * CELL + 8 * GAP, 10))
 	if player and is_instance_valid(player):
-		draw_rect(bar.grow(2), Color(0.03, 0.05, 0.1, 0.75))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * player.stamina, bar.size.y)), YELLOW)
+		if not Net.is_creative(Net.me()):
+			draw_rect(bar.grow(2), Color(0.03, 0.05, 0.1, 0.75))
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * player.stamina, bar.size.y)), YELLOW)
 		if player.invisible and not opened:
 			var spot := bar.position + Vector2(0, -36)
 			draw_string_outline(font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, 6, Color(0.03, 0.05, 0.1, 0.9))
@@ -224,6 +248,23 @@ func _icon(item: String, box: Rect2) -> void:
 			draw_arc(c + Vector2(10, -5), 8, 0, TAU, 20, Portals.COLORS[1], 3.0, true)
 			draw_line(c + Vector2(-12, 13), c + Vector2(12, 9), Color("eef2f6"), 7.0, true)
 			draw_line(c + Vector2(6, 11), c + Vector2(9, 18), Color("9aa6b5"), 4.0, true)
+		"Casque":
+			var steel := Color("8fa3bd")
+			draw_circle(c + Vector2(0, -2), 15, steel)
+			draw_rect(Rect2(c + Vector2(-15, -2), Vector2(30, 13)), steel)
+			draw_rect(Rect2(c + Vector2(-9, 1), Vector2(18, 10)), Color("22304f"))
+			draw_line(c + Vector2(0, -18), c + Vector2(0, 0), Color("e0ad45"), 4.0)
+		"Plastron":
+			draw_colored_polygon([c + Vector2(-18, -13), c + Vector2(-7, -15), c + Vector2(0, -9), c + Vector2(7, -15), c + Vector2(18, -13), c + Vector2(17, -2), c + Vector2(12, -2), c + Vector2(11, 14), c + Vector2(-11, 14), c + Vector2(-12, -2), c + Vector2(-17, -2)], Color("8fa3bd"))
+			draw_line(c + Vector2(0, -8), c + Vector2(0, 13), Color("e0ad45"), 3.0)
+		"Pantalon":
+			draw_colored_polygon([c + Vector2(-12, -15), c + Vector2(12, -15), c + Vector2(14, 14), c + Vector2(4, 14), c + Vector2(0, -3), c + Vector2(-4, 14), c + Vector2(-14, 14)], Color("8fa3bd"))
+			draw_line(c + Vector2(-12, -14), c + Vector2(12, -14), Color("e0ad45"), 4.0)
+		"Bottes":
+			for x: float in [-10.0, 10.0]:
+				draw_rect(Rect2(c + Vector2(x - 5, -11), Vector2(10, 18)), Color("8fa3bd"))
+				draw_rect(Rect2(c + Vector2(x - 8, 5), Vector2(14, 8)), Color("76899f"))
+				draw_line(c + Vector2(x - 5, -11), c + Vector2(x + 5, -11), Color("e0ad45"), 3.0)
 		_ when Game.VEHICLES.has(item):
 			_vehicle_icon(item, c)
 		_:
@@ -243,6 +284,15 @@ func _vehicle_icon(item: String, c: Vector2) -> void:
 			draw_polyline([c + Vector2(14, 10), c + Vector2(8, -8), c + Vector2(13, -12)], Color("9aa2ad"), 3.0, true)
 			draw_line(c + Vector2(-13, -6), c + Vector2(-3, -6), Color("e7d8bd"), 4.0, true)
 			rims.call([-14.0, 14.0], 7.5)
+		"Tank":
+			draw_line(c + Vector2(-2, -8), c + Vector2(22, -10), Color("39424e"), 4.0, true)
+			draw_rect(Rect2(c + Vector2(-10, -13), Vector2(17, 10)), Color("6f7f4a"))
+			draw_rect(Rect2(c + Vector2(-19, -4), Vector2(37, 8)), Color("7d8f55"))
+			draw_line(c + Vector2(-14, 9), c + Vector2(14, 9), Color("1a1d24"), 14.0)
+			for x: float in [-14.0, 14.0]:
+				draw_circle(c + Vector2(x, 9), 7, Color("1a1d24"))
+			for x: float in [-13.0, -4.5, 4.5, 13.0]:
+				draw_circle(c + Vector2(x, 9), 3, Color("b8c0ca"))
 		"Voiture":
 			draw_colored_polygon([c + Vector2(-20, 8), c + Vector2(-19, -2), c + Vector2(-9, -4), c + Vector2(-4, -13), c + Vector2(8, -13), c + Vector2(13, -3), c + Vector2(20, 0), c + Vector2(20, 8)], Color("d8342c"))
 			draw_colored_polygon([c + Vector2(-5, -4), c + Vector2(-2, -10), c + Vector2(6, -10), c + Vector2(9, -4)], Color("a9d9e8"))

@@ -29,6 +29,7 @@ var title := "" ## Pseudo, vide si le joueur n'en a pas encore.
 var kind := "" ## "guest" ou "account".
 var admin := false ## Confirmé par le serveur depuis le lancement, jamais enregistré.
 var token := ""
+var confirmed := false ## Le serveur a répondu depuis le lancement : admin est sûr.
 var renew := false ## Un admin a enlevé le mot de passe : il faut en choisir un autre.
 
 
@@ -40,7 +41,25 @@ func _ready() -> void:
 	title = str(saved.get_value("compte", "pseudo", ""))
 	kind = str(saved.get_value("compte", "type", ""))
 	token = str(saved.get_value("compte", "jeton", ""))
-	refresh()
+	confirm()
+
+
+## Une coupure au lancement ne doit pas enlever ses droits à un admin jusqu'à la
+## prochaine partie : on redemande jusqu'à obtenir une réponse.
+func confirm(pause := 5.0) -> void:
+	await refresh()
+	while not confirmed and not token.is_empty():
+		changed.emit()
+		await get_tree().create_timer(pause).timeout
+		await refresh()
+
+
+## Droits à jour, reçus avec la liste d'amis.
+func set_admin(on: bool) -> void:
+	confirmed = true
+	if admin != on:
+		admin = on
+		changed.emit()
 
 
 ## Vérifie la session. Sans internet, on garde le pseudo déjà obtenu.
@@ -110,6 +129,7 @@ func _accept(answer: Dictionary) -> void:
 	title = str(answer.name)
 	kind = str(answer.kind)
 	admin = answer.admin == true
+	confirmed = true
 	renew = answer.get("renew") == true
 	_save()
 	changed.emit()

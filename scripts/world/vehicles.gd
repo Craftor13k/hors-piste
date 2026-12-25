@@ -5,11 +5,17 @@ extends Node3D
 
 const MAX := 24
 const REACH := 9.0
+const BLOW := 10.0 ## Vie retirée par un coup de poing, sur 100.
+const SHELL_SPEED := 90.0
+const RELOAD := 1100 ## Millisecondes entre deux obus.
+const BLAST := 4.0 ## Rayon de l'explosion.
 
 var level: Level
 var all: Dictionary[int, Vehicle] = {}
 var _next := 1
 var _tick := 0
+var _struck: Dictionary[int, int] = {} ## Dernier coup de chaque joueur.
+var _fired: Dictionary[int, int] = {} ## Dernier obus de chaque tank.
 var _absent: Dictionary[int, int] = {} ## Passagers debout chez eux : on finit par les faire descendre.
 
 
@@ -22,7 +28,7 @@ func _ready() -> void:
 
 ## Hôte. Renvoie vrai si la demande concernait les véhicules.
 func request(sender: int, what: String, args: Array) -> bool:
-	if what not in ["park", "ride", "leave", "scrap"]:
+	if what not in ["park", "ride", "leave", "strike", "fire"]:
 		return false
 	var body := level.body_of(sender)
 	if what == "leave":
@@ -45,6 +51,10 @@ func request(sender: int, what: String, args: Array) -> bool:
 			Net.event("scrapped", [free[0].id])
 		Net.event("parked", [_next, args[0], args[1], args[2]])
 		return true
+	if what == "fire":
+		if args.size() == 2 and _fine(args[0]) and _fine(args[1]):
+			_shoot(sender, args[0], args[1])
+		return true
 	var v: Vehicle = all.get(args[0]) if args.size() == 1 and args[0] is int else null
 	if v == null or body.global_position.distance_to(v.global_position) > REACH:
 		return true
@@ -52,9 +62,53 @@ func request(sender: int, what: String, args: Array) -> bool:
 		var free := v.riders.find(0)
 		if free >= 0 and seat_of(sender).is_empty():
 			Net.event("ridden", [v.id, sender, free])
-	elif Net.is_creative(sender) and v.empty():
-		Net.event("scrapped", [v.id])
+	elif Time.get_ticks_msec() - _struck.get(sender, -9999) > 300:
+		_struck[sender] = Time.get_ticks_msec()
+		harm(v, BLOW)
 	return true
+
+
+## Hôte : abîme un véhicule. À zéro, il disparaît et laisse son objet au sol.
+func harm(v: Vehicle, amount: float) -> void:
+	var left := maxf(0.0, v.health - amount)
+	Net.event("struck", [v.id, left])
+	if left > 0.0:
+		return
+	var at := level._floor_below(v.global_position + Vector3.UP * 0.3) + Vector3.UP * 0.16
+	var item := Game.ITEMS.find(v.kind)
+	Net.event("scrapped", [v.id])
+	if level.loot.things.size() < Loot.MAX_THINGS:
+		Net.event("spilled", [item, at])
+
+
+## Hôte : un obus part du canon vers le point visé, et s'arrête au premier obstacle.
+func _shoot(sender: int, from: Vector3, goal: Vector3) -> void:
+	var seat := seat_of(sender)
+	if seat.is_empty() or seat[1] != 0 or not all[seat[0]].armed():
+		return
+	var tank := all[seat[0]]
+	if Time.get_ticks_msec() - _fired.get(tank.id, -9999) < RELOAD - 200 or from.distance_to(tank.global_position) > 9.0:
+		return
+	_fired[tank.id] = Time.get_ticks_msec()
+	var way := (goal - from).limit_length(300.0)
+	var query := PhysicsRayQueryParameters3D.create(from, from + way + way.normalized() * 1.5, 1, [tank.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var end: Vector3 = from + way if hit.is_empty() else hit.position
+	Net.event("fired", [from, end])
+	await get_tree().create_timer(from.distance_to(end) / SHELL_SPEED, false).timeout
+	if not is_inside_tree() or not Net.is_host():
+		return
+	Net.event("burst", [end])
+	if level.has_method("run_over"):
+		level.call("run_over", end, Vector3.UP * 7.0, BLAST)
+	for v: Vehicle in all.values():
+		if v == tank:
+			continue
+		# Touché de plein fouet, il est détruit ; à côté, il est abîmé.
+		if not hit.is_empty() and hit.collider == v:
+			harm(v, 100.0)
+		elif v.global_position.distance_to(end) < BLAST + v.spec.size.z / 3.0:
+			harm(v, 40.0)
 
 
 static func _fine(value: Variant) -> bool:
@@ -78,14 +132,59 @@ func event(what: String, args: Array) -> bool:
 					v.global_position = args[2]
 					v.rotation = args[3]
 				_drop(args[1])
+		"struck":
+			if all.has(args[0]):
+				all[args[0]].health = args[1]
+				Sfx.play("thump", -6.0, 0.6)
+		"fired":
+			_fly_shell(args[0], args[1])
+		"burst":
+			_explode(args[0])
 		"scrapped":
 			if all.has(args[0]):
+				for peer: int in all[args[0]].riders.duplicate():
+					if peer != 0:
+						_drop(peer)
 				Fx.burst(level, all[args[0]].global_position)
 				all[args[0]].queue_free()
 				all.erase(args[0])
 		_:
 			return false
 	return true
+
+
+func _fly_shell(from: Vector3, to: Vector3) -> void:
+	var lp := LowPoly.new()
+	lp.ball(0.16, Vector3.ZERO, Color("ffd27a"))
+	var shell := lp.node(self, from, "glow")
+	Fx.burst(level, from)
+	Sfx.play("boom", _loud(from) - 6.0, 1.7)
+	var tween := shell.create_tween()
+	tween.tween_property(shell, "position", to, maxf(0.02, from.distance_to(to) / SHELL_SPEED))
+	tween.tween_callback(shell.queue_free)
+
+
+## Plus faible au loin.
+func _loud(at: Vector3) -> float:
+	var far := at.distance_to(level.player.global_position) if level.player else 0.0
+	return -clampf(far * 0.25, 0.0, 30.0)
+
+
+## Chacun règle son propre sort ; les autres joueurs sont projetés à l'écran.
+func _explode(at: Vector3) -> void:
+	Fx.explosion(level, at)
+	Sfx.play("boom", _loud(at))
+	for node in get_tree().get_nodes_in_group("players"):
+		var body := node as Node3D
+		var away := body.global_position + Vector3.UP * 0.5 - at
+		if away.length() > BLAST:
+			continue
+		var push := Vector3(away.x, 0, away.z).limit_length(1.0) * 6.0 + Vector3.UP * 5.0
+		if body is Player:
+			(body as Player).blow(push)
+		elif (body as Avatar).can_fall():
+			(body as Avatar).redden()
+			(body as Avatar).knock(push)
 
 
 func _add(id: int, kind: String, at: Vector3, turn: Vector3) -> Vehicle:
@@ -115,7 +214,7 @@ func _drop(peer: int) -> void:
 
 
 func snapshot() -> Array:
-	return all.values().map(func(v: Vehicle) -> Array: return [v.id, Game.VEHICLES.find(v.kind), v.global_position, v.rotation, v.riders.duplicate()])
+	return all.values().map(func(v: Vehicle) -> Array: return [v.id, Game.VEHICLES.find(v.kind), v.global_position, v.rotation, v.riders.duplicate(), v.health])
 
 
 func restore(list: Array) -> void:
@@ -126,6 +225,7 @@ func restore(list: Array) -> void:
 			all.erase(id)
 	for one: Array in list:
 		var v: Vehicle = all[one[0]] if all.has(one[0]) else _add(one[0], Game.VEHICLES[one[1]], one[2], one[3])
+		v.health = one[5]
 		for seat in v.riders.size():
 			if v.riders[seat] != one[4][seat]:
 				v.set_rider(seat, one[4][seat])
@@ -133,11 +233,13 @@ func restore(list: Array) -> void:
 
 ## Le conducteur joint la position du véhicule à la sienne.
 func _on_state(peer: int, state: Array) -> void:
-	if state.size() != 9 or not state[8] is Array or state[8].size() != 4:
+	if state.size() != 9 or not state[8] is Array or state[8].size() not in [4, 5]:
 		return
 	var s: Array = state[8]
 	if s[0] is int and all.has(s[0]) and all[s[0]].driver() == peer and _fine(s[1]) and _fine(s[2]) and s[3] is float:
 		all[s[0]].follow(s[1], s[2], s[3])
+		if s.size() == 5 and s[4] is Vector2 and s[4].is_finite():
+			all[s[0]].aim = s[4]
 
 
 ## Les passagers des autres sont assis sur leur véhicule, sans décalage.

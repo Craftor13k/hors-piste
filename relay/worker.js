@@ -42,7 +42,7 @@ export class Room extends DurableObject {
 	summary() {
 		const all = this.players().map((ws) => ws.deserializeAttachment()).sort((a, b) => a.since - b.since);
 		const host = all.find((o) => o.host);
-		return host ? { players: all.map((o) => o.name), phase: host.phase ?? "", host: host.uid ?? "" } : null;
+		return host ? { players: all.map((o) => o.name), phase: host.phase ?? "", host: host.uid ?? "", open: !!host.open && !host.white } : null;
 	}
 
 	/** Exclus et liste blanche. Gardés avec le salon : ils survivent au départ de l'hôte. */
@@ -128,7 +128,7 @@ export class Room extends DurableObject {
 		const id = hosting ? 1 : 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2_000_000_000);
 		this.ctx.acceptWebSocket(server);
 		// heir : ce jeu sait devenir l'hôte si celui-ci part (depuis la version 0.7).
-		server.serializeAttachment({ id, uid, base, name: base, admin, account, version, room, host: hosting, heir: params.get("heir") === "1", locked: false, since: Date.now() });
+		server.serializeAttachment({ id, uid, base, name: base, admin, account, version, room, host: hosting, heir: params.get("heir") === "1", open: hosting && params.get("open") === "1", locked: false, since: Date.now() });
 		// Une nouvelle partie n'hérite pas des règles de la précédente au même code.
 		if (hosting) this.saveDoor({ banned: {}, white: false, since: Date.now() - 5000 });
 		const renamed = this.sortNames([...players, server]);
@@ -169,6 +169,9 @@ export class Room extends DurableObject {
 			}
 			if (me.host && (message === "white:1" || message === "white:0")) {
 				await this.saveDoor({ ...(await this.door()), white: message === "white:1" });
+				// Réservée aux invités, une partie publique quitte la liste.
+				ws.serializeAttachment({ ...ws.deserializeAttachment(), white: message === "white:1" });
+				this.report(me.room);
 				return;
 			}
 			// Versions 0.6 et avant : personne n'entre quand la partie est commencée.
@@ -272,7 +275,7 @@ export class Room extends DurableObject {
 		const others = this.players().sort((a, b) => a.deserializeAttachment().since - b.deserializeAttachment().since);
 		// L'hôte part : le plus ancien joueur prend sa place, annoncé avant le départ.
 		const heir = me.host && others[0]?.deserializeAttachment().heir ? others[0] : null;
-		if (heir) heir.serializeAttachment({ ...heir.deserializeAttachment(), host: true, phase: me.phase });
+		if (heir) heir.serializeAttachment({ ...heir.deserializeAttachment(), host: true, phase: me.phase, open: me.open, white: me.white });
 		for (const other of others) {
 			if (me.host && !heir) {
 				// Une ancienne version ne sait pas continuer sans son hôte.

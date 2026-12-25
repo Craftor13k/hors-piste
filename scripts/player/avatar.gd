@@ -48,6 +48,10 @@ func punch() -> void:
 	_figure.punch()
 
 
+func redden() -> void:
+	_figure.redden()
+
+
 func fallen() -> bool:
 	return _figure.down
 
@@ -91,7 +95,9 @@ func _apply(id: int, state: Array) -> void:
 	crouching = state[4]
 	_lit = state[5]
 	_speed = state[6]
-	invisible = state[7]
+	# Un nombre : 1 pour invisible, puis un bit par pièce d'armure.
+	invisible = int(state[7]) & 1 == 1
+	_figure.wear(int(state[7]) >> 1)
 	if mode != Player.Mode.RIDE:
 		rotation = Vector3(0, rotation.y, 0)
 	if not _known or global_position.distance_to(_goal) > 6.0:

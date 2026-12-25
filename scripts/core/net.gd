@@ -23,7 +23,7 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.8"
+const VERSION := "hors-piste-0.9"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
@@ -45,6 +45,7 @@ var playing := false
 var epoch := 0 ## Numéro de phase : les messages d'une phase passée sont ignorés.
 var level_seed := 0
 var room := "" ## Code de la partie par internet, vide en réseau local.
+var listed := false ## La partie en ligne que je crée est publique.
 var relay_url: String = ProjectSettings.get_setting("hors_piste/relais", "")
 var hosts: Dictionary[String, Dictionary] = {} ## Adresse -> {seen, name, count, playing}
 var host_id := 1
@@ -317,8 +318,10 @@ func join(address: String, port := PORT) -> bool:
 
 
 ## Par internet : crée un salon et renvoie vrai si la connexion démarre.
-func host_online() -> bool:
+## open : la partie est montrée à tous dans « Chercher une partie ».
+func host_online(open := false) -> bool:
 	_room_tries = 0
+	listed = open
 	return _open_room("%06d" % randi_range(0, 999999), true)
 
 
@@ -333,7 +336,7 @@ func is_relay_host() -> bool:
 func _open_room(code: String, hosting: bool) -> bool:
 	leave()
 	var peer := RelayPeer.new()
-	if relay_url.is_empty() or peer.open(relay_url, code, hosting, VERSION, Account.token) != OK:
+	if relay_url.is_empty() or peer.open(relay_url, code, hosting, VERSION, Account.token, listed) != OK:
 		return false
 	multiplayer.multiplayer_peer = peer
 	_relay = peer

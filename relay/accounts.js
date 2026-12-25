@@ -65,6 +65,12 @@ export class Accounts extends DurableObject {
 
 	/** Depuis la 0.8 : un numéro qui suit le joueur quand il change de pseudo, et des invités sans pseudo réservé. */
 	upgrade() {
+		// Depuis la 0.9 : les parties publiques.
+		try {
+			this.one("SELECT open FROM parties LIMIT 1");
+		} catch {
+			this.sql.exec("ALTER TABLE parties ADD COLUMN open INTEGER DEFAULT 0");
+		}
 		try {
 			this.one("SELECT uid FROM players LIMIT 1");
 			return;
@@ -78,9 +84,10 @@ export class Accounts extends DurableObject {
 		});
 	}
 
-	/** Change la clé d'un joueur partout. */
+	/** Change la clé d'un joueur partout. Des restes d'un ancien joueur ne doivent pas l'arrêter en chemin. */
 	move(old, key) {
 		for (const table of ["players", "sessions", "tickets", "presence", "doing", "ops", "invites", "frozen", "resets", "founders"]) {
+			if (!["players", "founders"].includes(table)) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
 			this.sql.exec(`UPDATE ${table} SET key = ? WHERE key = ?`, key, old);
 		}
 		this.sql.exec("UPDATE friends SET a = ? WHERE a = ?", key, old);
@@ -148,6 +155,10 @@ export class Accounts extends DurableObject {
 				return this.listAdmins(token);
 			case "rooms":
 				return this.listGames(this.owner(token));
+			case "public":
+				return this.listPublic(this.owner(token));
+			case "players":
+				return this.listPlayers(this.owner(token));
 			case "friends":
 				return this.friends(this.owner(token), text("room", 6), text("doing", 20));
 			case "friend":
@@ -237,9 +248,12 @@ export class Accounts extends DurableObject {
 		if (this.reserved(key, player.key)) return { error: "reserved" };
 		if (this.taken(key, player.key)) return { error: "taken" };
 		if (player.kind === "account" && key !== player.key) {
-			// Le fondateur garde ses droits, attachés à son premier pseudo.
-			if (ADMINS.has(player.key) && this.isFounder(player.key)) this.sql.exec("INSERT OR IGNORE INTO founders VALUES (?, ?)", player.key, player.key);
-			this.move(player.key, key);
+			// Tout ou rien : un changement à moitié fait enlèverait ses droits à un fondateur.
+			this.ctx.storage.transactionSync(() => {
+				// Il les garde, attachés à son premier pseudo.
+				if (ADMINS.has(player.key) && this.isFounder(player.key)) this.sql.exec("INSERT OR IGNORE INTO founders VALUES (?, ?)", player.key, player.key);
+				this.move(player.key, key);
+			});
 		}
 		const now = player.kind === "account" ? key : player.key;
 		this.sql.exec("UPDATE players SET name = ? WHERE key = ?", name, now);
@@ -386,10 +400,34 @@ export class Accounts extends DurableObject {
 	room(room, now) {
 		if (now) {
 			this.sql.exec(
-				"INSERT INTO parties VALUES (?, ?, ?, ?, ?) ON CONFLICT (room) DO UPDATE SET players = excluded.players, phase = excluded.phase, seen = excluded.seen, host = excluded.host",
-				room, JSON.stringify(now.players), now.phase, Date.now(), now.host,
+				"INSERT INTO parties (room, players, phase, seen, host, open) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (room) DO UPDATE SET players = excluded.players, phase = excluded.phase, seen = excluded.seen, host = excluded.host, open = excluded.open",
+				room, JSON.stringify(now.players), now.phase, Date.now(), now.host, now.open ? 1 : 0,
 			);
 		} else this.sql.exec("DELETE FROM parties WHERE room = ?", room);
+	}
+
+	/** Les parties que leur hôte a rendues publiques, pour tous les joueurs. */
+	listPublic(mine) {
+		if (!mine) return { error: "session" };
+		const rooms = [...this.sql.exec("SELECT * FROM parties WHERE open = 1 AND seen > ? ORDER BY seen DESC LIMIT 50", Date.now() - ROOM_LIFE)];
+		return { ok: true, list: rooms.map((r) => ({ kind: "net", room: r.room, players: JSON.parse(r.players), phase: r.phase })) };
+	}
+
+	/** Tous les joueurs du jeu, ceux en ligne d'abord. Réservé aux admins. */
+	listPlayers(mine) {
+		if (!mine) return { error: "session" };
+		if (!this.isAdmin(mine)) return { error: "admin" };
+		const since = Date.now() - HERE;
+		const rows = [...this.sql.exec(
+			`SELECT p.key, p.name, p.kind, COALESCE(s.seen, 0) > ? AS online FROM players p LEFT JOIN presence s ON s.key = p.key
+			ORDER BY online DESC, p.kind, p.seen DESC LIMIT 400`,
+			since,
+		)];
+		return {
+			ok: true,
+			total: this.one("SELECT COUNT(*) AS n FROM players").n,
+			list: rows.map((p) => ({ name: p.name, kind: p.kind, admin: this.isAdmin(p), online: p.online === 1 })),
+		};
 	}
 
 	/** Toutes les parties : salons par internet, puis parties en solo ou en Wi-Fi. */
@@ -436,6 +474,7 @@ export class Accounts extends DurableObject {
 		return {
 			ok: true,
 			me: mine.name,
+			admin: this.isAdmin(mine),
 			invites: this.invitesFor(mine),
 			list: rows.map((r) => {
 				const state = r.accepted ? "friend" : r.sent ? "sent" : "received";

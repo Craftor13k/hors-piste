@@ -1,14 +1,22 @@
 class_name GamesPanel
 extends VBoxContainer
-## Écran « Parties en cours », réservé aux admins : le serveur refuse la liste
-## aux autres, même si leur jeu est truqué.
+## Une liste demandée au serveur. Trois écrans s'en servent :
+##   rooms    « Parties en cours », toutes, réservé aux admins
+##   players  « Joueurs », tous les joueurs du jeu, réservé aux admins
+##   public   « Chercher une partie », les parties publiques et celles du Wi-Fi
+## Le serveur refuse les deux premières aux autres, même si leur jeu est truqué.
 
 signal join_wanted(code: String)
+signal wifi_wanted(address: String)
 signal note(text: String)
 
 const PHASES := {"": "au salon", "ski": "sur les pistes", "locker": "au vestiaire", "night": "à la nuit tombée", "chalet": "dans le chalet", "descent": "en motoneige"}
 const EVERY := 8.0
 
+const EMPTY := {"rooms": "Aucune partie en cours.", "players": "Aucun joueur.", "public": "Aucune partie publique pour l'instant. Crée la tienne !"}
+
+var op := "rooms"
+var hosts := {} ## Parties trouvées sur le Wi-Fi.
 var list: Array = []
 var _make: Callable
 var _rows := VBoxContainer.new()
@@ -30,6 +38,7 @@ func setup(make_button: Callable) -> void:
 
 func open() -> void:
 	list = []
+	hosts = {}
 	_fill("Un instant…")
 	refresh()
 
@@ -45,37 +54,66 @@ func refresh() -> void:
 		return
 	_busy = true
 	_left = EVERY
-	var answer := await Account.ask({"op": "rooms", "token": Account.token})
+	var answer := await Account.ask({"op": op, "token": Account.token})
 	_busy = false
 	if not answer.has("ok"):
-		note.emit(Account.ERRORS.get(answer.get("error"), Account.ERRORS.server))
+		if is_visible_in_tree():
+			note.emit(Account.ERRORS.get(answer.get("error"), Account.ERRORS.server))
+		if op == "public":
+			list = []
+			_fill("Impossible de voir les parties par internet.")
 		return
 	list = answer.get("list", []).filter(func(game: Variant) -> bool: return game is Dictionary)
-	_fill("Aucune partie en cours.")
+	_fill(EMPTY[op])
+	if op == "players":
+		var here := list.filter(func(who: Dictionary) -> bool: return who.get("online") == true).size()
+		note.emit("%d en ligne, %d inscrits et invités en tout." % [here, int(answer.get("total", list.size()))])
 
 
 func _fill(empty: String) -> void:
 	for child in _rows.get_children():
 		_rows.remove_child(child)
 		child.queue_free()
-	if list.is_empty():
+	if list.is_empty() and hosts.is_empty():
 		_rows.add_child(_text(empty))
+	for address: String in hosts:
+		var near: Dictionary = hosts[address]
+		_row("%s\nsur ton Wi-Fi  ·  %d/%d joueurs  ·  %s" % [near.name, near.count, Net.MAX_PLAYERS, "en cours" if near.playing else "au salon"],
+			func() -> void: wifi_wanted.emit(address))
+	if op == "players":
+		for who: Dictionary in list:
+			_player(who)
+		return
 	for game: Dictionary in list:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		_rows.add_child(row)
 		var players: Array = game.get("players", [])
 		var names := ", ".join(players.map(func(name: Variant) -> String: return str(name) if not str(name).is_empty() else "sans pseudo"))
 		var code := str(game.get("room", ""))
 		var kind := {"solo": "seul", "wifi": "en Wi-Fi"}.get(game.get("kind"), "%d/%d joueurs" % [players.size(), Net.MAX_PLAYERS]) as String
-		var label := _text("%s\n%s  ·  %s%s" % [names, kind, PHASES.get(game.get("phase", ""), "en jeu"), "" if code.is_empty() else "  ·  code " + Hud.spaced(code)])
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(label)
-		if not code.is_empty() and players.size() < Net.MAX_PLAYERS:
-			var button: Button = _make.call("Rejoindre", 18)
-			button.custom_minimum_size = Vector2(130, 48)
-			button.pressed.connect(func() -> void: join_wanted.emit(code))
-			row.add_child(button)
+		var shown := "" if code.is_empty() or op == "public" else "  ·  code " + Hud.spaced(code)
+		var open := not code.is_empty() and players.size() < Net.MAX_PLAYERS
+		_row("%s\n%s  ·  %s%s" % [names, kind, PHASES.get(game.get("phase", ""), "en jeu"), shown], (func() -> void: join_wanted.emit(code)) if open else Callable())
+
+
+func _row(text: String, join: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_rows.add_child(row)
+	var label := _text(text)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	if join.is_valid():
+		var button: Button = _make.call("Rejoindre", 18)
+		button.custom_minimum_size = Vector2(130, 48)
+		button.pressed.connect(join)
+		row.add_child(button)
+
+
+func _player(who: Dictionary) -> void:
+	var online: bool = who.get("online") == true
+	var kind := "  (admin)" if who.get("admin") == true else ("  (invité)" if who.get("kind") == "guest" else "")
+	var label := _text("●  %s%s  ·  %s" % [who.get("name", ""), kind, "en ligne" if online else "hors ligne"])
+	label.add_theme_color_override("font_color", Color("7be08c") if online else Color("a9b4c8"))
+	_rows.add_child(label)
 
 
 func _text(text: String) -> Label:

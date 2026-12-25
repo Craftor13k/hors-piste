@@ -1,6 +1,6 @@
 class_name HealthBar
 extends Control
-## Jauge de vie, en haut à droite : sa couleur va du vert au rouge.
+## Jauge de vie, en haut à gauche : sa couleur va du vert au rouge.
 
 const WIDTH := 250.0
 const HEIGHT := 22.0
@@ -17,7 +17,7 @@ func _ready() -> void:
 
 
 func box() -> Rect2:
-	return Rect2(Vector2(size.x - 28 - WIDTH, 24), Vector2(WIDTH, HEIGHT))
+	return Rect2(Vector2(28, 24), Vector2(WIDTH, HEIGHT))
 
 
 ## Vert, puis jaune, orange et rouge.

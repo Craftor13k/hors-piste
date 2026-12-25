@@ -27,7 +27,7 @@ var _note := Label.new()
 var _calls := VBoxContainer.new() ## Invitations reçues, en haut de l'écran.
 var _invite: Button
 var _leave: Button
-var _found := VBoxContainer.new()
+
 var _address := LineEdit.new()
 var _play: Button
 var _host: Button
@@ -47,13 +47,14 @@ var account := AccountPanel.new()
 var wardrobe := Wardrobe.new()
 var hotbar := Hotbar.new()
 var chat := ChatBox.new()
-var _hint := Label.new()
+
 var _home := false
 var _last_point := Vector2.ZERO ## Dernière position du doigt qui regarde.
 var _keypad := GridContainer.new()
 var _health := HealthBar.new()
 var _danger := Danger.new()
 var _down := Label.new()
+var _closed_at := -9999
 var _rocket := ProgressBar.new() ## Fusée du deltaplane.
 var _quake := 0.0 ## Tremblement de l'interface après un coup.
 var _friends: Button
@@ -61,6 +62,11 @@ var _pads: Button
 var friends := FriendsPanel.new()
 var _games: Button ## Visible seulement par les admins.
 var games := GamesPanel.new()
+var _people: Button ## Visible seulement par les admins, lui aussi.
+var people := GamesPanel.new()
+var publics := GamesPanel.new()
+var _create: Button
+var _public := CheckButton.new() ## Partie publique ou privée.
 var editor := TouchEditor.new()
 var _code := ""
 var _paused := false
@@ -79,8 +85,8 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_danger)
 	add_child(_root)
-	_label(_objective, Control.PRESET_TOP_LEFT, Vector2(28, 22), 22, HORIZONTAL_ALIGNMENT_LEFT)
-	_label(_status, Control.PRESET_TOP_RIGHT, Vector2(-428, 60), 22, HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(_objective, Control.PRESET_TOP_LEFT, Vector2(28, 60), 22, HORIZONTAL_ALIGNMENT_LEFT)
+	_label(_status, Control.PRESET_TOP_RIGHT, Vector2(-428, 22), 22, HORIZONTAL_ALIGNMENT_RIGHT)
 	_label(_prompt, Control.PRESET_CENTER, Vector2(-350, 70), 24, HORIZONTAL_ALIGNMENT_CENTER, 700)
 	_label(_message, Control.PRESET_CENTER_BOTTOM, Vector2(-450, -205), 26, HORIZONTAL_ALIGNMENT_CENTER, 900)
 	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -111,8 +117,7 @@ func _ready() -> void:
 			_quake = 1.0)
 	_root.add_child(hotbar)
 	_root.add_child(chat)
-	_label(_hint, Control.PRESET_TOP_RIGHT, Vector2(-628, 22), 20, HORIZONTAL_ALIGNMENT_RIGHT, 600)
-	_hint.text = ("Touche" if Game.touch else "Clique sur") + " ton personnage pour ouvrir le vestiaire"
+
 	_build_touch()
 	_black.color = Color(0, 0, 0, 0)
 	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -191,12 +196,24 @@ func _build_menu() -> void:
 	_address.custom_minimum_size = Vector2(420, 54)
 	_address.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_address.add_theme_font_size_override("font_size", 22)
-	_play = _button("Jouer seul", 26)
-	_together = _button("Jouer à plusieurs")
-	_online = _button("Créer une partie en ligne")
-	_with_code = _button("Rejoindre avec un code")
-	_join = _button("Chercher sur mon Wi-Fi")
-	_host = _button("Créer une partie sur mon Wi-Fi", 20)
+	_play = _button("Lancer la partie", 26)
+	_together = _button("Jouer", 26)
+	_create = _button("Créer une partie")
+	_create.pressed.connect(show_create)
+	_online = _button("Créer la partie")
+	_with_code = _button("Rejoindre une partie")
+	_join = _button("Chercher une partie")
+	_host = _button("Sans internet : jouer seul" if Game.on_web else "Sans internet : seul ou en Wi-Fi", 20)
+	_public.add_theme_font_size_override("font_size", 24)
+	_public.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
+	_public.add_theme_constant_override("outline_size", 8)
+	_public.custom_minimum_size = Vector2(420, 54)
+	_public.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	for on: bool in [true, false]:
+		for state: String in (["checked", "checked_mirrored"] if on else ["unchecked", "unchecked_mirrored"]):
+			_public.add_theme_icon_override(state, _switch(on))
+	_public.toggled.connect(_name_public)
+	_name_public(false)
 	_controls = _button("Contrôles", 20)
 	_together.pressed.connect(show_together)
 	_online.pressed.connect(func() -> void: online_pressed.emit())
@@ -220,6 +237,17 @@ func _build_menu() -> void:
 	games.setup(_button)
 	games.note.connect(note)
 	games.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
+	_people = _button("Joueurs", 20)
+	_people.pressed.connect(func() -> void:
+		_show_only([people, _back])
+		people.open())
+	people.op = "players"
+	publics.op = "public"
+	for panel: GamesPanel in [people, publics]:
+		panel.setup(_button)
+		panel.note.connect(note)
+	publics.join_wanted.connect(func(code: String) -> void: code_entered.emit(code))
+	publics.wifi_wanted.connect(func(address: String) -> void: join_pressed.emit(address))
 	_pads = _button("Boutons tactiles", 20)
 	_pads.pressed.connect(_enter_editor)
 	Account.changed.connect(_name_profile)
@@ -237,7 +265,7 @@ func _build_menu() -> void:
 
 	_exit.pressed.connect(func() -> void: get_tree().quit())
 
-	for node: Control in [_title, _subtitle, _roster, _keypad, _found, _address, _connect, _play, _invite, _leave, _together, _online, _with_code, _join, _host, _panel, account, friends, games, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads]), _games, _back, _quit, _exit, _note]:
+	for node: Control in [_title, _subtitle, _roster, _keypad, publics, _pair([_address, _connect]), _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _host, _panel, account, friends, games, people, wardrobe, _pair([_profile, _friends]), _pair([_controls, _pads]), _pair([_games, _people]), _back, _quit, _exit, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 	_host.pressed.connect(func() -> void: host_pressed.emit())
@@ -254,8 +282,9 @@ func _build_menu() -> void:
 func _pair(buttons: Array) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	for button: Button in buttons:
-		button.custom_minimum_size.x = 260
+	for button: Control in buttons:
+		if button is Button:
+			button.custom_minimum_size.x = 260
 		row.add_child(button)
 	return row
 
@@ -274,11 +303,11 @@ func go_back() -> bool:
 		lobby_wanted.emit()
 	elif not _home:
 		quit_pressed.emit()
-	elif _play.visible and _profile.visible:
+	elif _profile.visible:
 		return false
 	else:
-		# Un salon, un code ou une recherche viennent de « Jouer à plusieurs ».
-		var inside := _roster.visible
+		# Un salon, un code ou une recherche viennent de « Jouer ».
+		var inside := _roster.visible or publics.visible or _public.visible
 		leave_pressed.emit()
 		if inside:
 			show_together()
@@ -288,9 +317,10 @@ func go_back() -> bool:
 
 func _name_profile() -> void:
 	# Les droits arrivent du serveur, et peuvent changer pendant qu'on est au menu.
-	if _games and at_home():
-		_games.visible = Account.admin
-	elif games.is_visible_in_tree() and not Account.admin:
+	if _people and at_home():
+		for button: Control in [_games, _people, _games.get_parent()]:
+			button.visible = Account.admin
+	elif (games.is_visible_in_tree() or people.is_visible_in_tree()) and not Account.admin:
 		show_home()
 	_profile.text = "Profil : " + (Account.title if not Account.title.is_empty() else "choisir un pseudo")
 
@@ -381,7 +411,7 @@ func show_wardrobe() -> void:
 
 ## L'accueil est affiché : on peut cliquer sur le personnage.
 func at_home() -> bool:
-	return _menu.visible and _home and _play.visible and _profile.visible
+	return _menu.visible and _home and _profile.visible
 
 
 func player_changed(player: Player) -> void:
@@ -394,7 +424,7 @@ func player_changed(player: Player) -> void:
 
 
 func _home_buttons() -> Array:
-	return [_subtitle, _play, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_games] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit])
+	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_games, _people] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit])
 
 
 func _pause_buttons() -> Array:
@@ -439,16 +469,43 @@ func show_code() -> void:
 
 
 func show_together() -> void:
-	_show_only([_online, _with_code, _back] if Game.on_web else [_online, _with_code, _join, _host, _back])
+	_show_only([_create, _with_code, _join, _back])
+
+
+func show_create() -> void:
+	_show_only([_public, _online, _host, _back])
+
+
+func wants_public() -> bool:
+	return _public.button_pressed
+
+
+## Un interrupteur assez grand pour un doigt : vert à droite, gris à gauche.
+func _switch(on: bool) -> Texture2D:
+	var picture := Image.create(72, 38, false, Image.FORMAT_RGBA8)
+	var knob := Vector2(53 if on else 19, 19)
+	for x in 72:
+		for y in 38:
+			var at := Vector2(x + 0.5, y + 0.5)
+			var edge := at.distance_to(Vector2(clampf(at.x, 19, 53), 19))
+			var color := Color("3fae5c") if on else Color("4a5674")
+			if at.distance_to(knob) < 14.5:
+				color = Color.WHITE
+			color.a = clampf(19.0 - edge, 0.0, 1.0)
+			picture.set_pixel(x, y, color)
+	return ImageTexture.create_from_image(picture)
+
+
+func _name_public(on: bool) -> void:
+	_public.text = "Partie publique : tout le monde la voit" if on else "Partie privée : il faut ton code"
 
 
 func _show_only(nodes: Array) -> void:
-	for node: Control in [_subtitle, _roster, _keypad, _found, _address, _connect, _play, _invite, _leave, _together, _online, _with_code, _host, _join, _panel, account, friends, games, wardrobe, _profile, _friends, _games, _controls, _pads, _back, _quit, _exit]:
+	for node: Control in [_subtitle, _roster, _keypad, publics, _address, _connect, _play, _invite, _leave, _together, _create, _public, _online, _with_code, _host, _join, _panel, account, friends, games, people, wardrobe, _profile, _friends, _games, _people, _controls, _pads, _back, _quit, _exit]:
 		node.visible = node in nodes
-	for row: Array in [[_profile, _friends], [_controls, _pads]]:
-		(row[0].get_parent() as Control).visible = row.any(func(button: Button) -> bool: return button.visible)
+	for row: Array in [[_profile, _friends], [_controls, _pads], [_games, _people], [_address, _connect]]:
+		(row[0].get_parent() as Control).visible = row.any(func(button: Control) -> bool: return button.visible)
 	_note.text = ""
-	_hint.visible = at_home()
 	_subtitle.visible = _subtitle in nodes and not _subtitle.text.is_empty()
 	# Les longs écrans se passent du titre.
 	_title.visible = wardrobe not in nodes and _panel not in nodes
@@ -479,11 +536,10 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 	_status.text = ""
 	_prompt.text = ""
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_play.grab_focus()
+	(_together if home else _play).grab_focus()
 
 
 func show_home() -> void:
-	_play.text = "Jouer seul"
 	_show_only(_home_buttons())
 
 
@@ -497,25 +553,35 @@ func show_lobby(text: String, can_start: bool) -> void:
 
 
 func show_join() -> void:
-	_roster.text = "Recherche de parties sur le Wi-Fi…"
-	_show_only([_roster, _found, _address, _connect, _back])
-	show_hosts({})
+	# Un navigateur ne voit pas le Wi-Fi : seulement les parties par internet.
+	_show_only([publics, _back] + ([] if Game.on_web else [_address, _connect]))
+	publics.open()
 
 
 func show_hosts(hosts: Dictionary) -> void:
-	for child in _found.get_children():
-		child.queue_free()
-	_roster.text = "Recherche de parties sur le Wi-Fi…" if hosts.is_empty() else "Parties sur ton Wi-Fi :"
-	for address: String in hosts:
-		var game: Dictionary = hosts[address]
-		var button := _button("%s   %d/%d   %s" % [game.name, game.count, Net.MAX_PLAYERS, "en cours" if game.playing else "au salon"], 21)
-		button.custom_minimum_size.x = 420
-		button.pressed.connect(func() -> void: join_pressed.emit(address))
-		_found.add_child(button)
+	publics.hosts = hosts.duplicate(true)
+	publics._fill(GamesPanel.EMPTY.public)
 
 
 func note(text: String) -> void:
 	_note.text = text
+
+
+## Ferme l'inventaire ou le chat, à la place d'une pause. Faux si rien n'est ouvert.
+func close_panels() -> bool:
+	if not chat.opened and not hotbar.opened:
+		return false
+	_closed_at = Time.get_ticks_msec()
+	chat.close()
+	hotbar.close(not Game.on_web)
+	if Game.on_web and not Game.touch:
+		Game.say("Clique dans le jeu pour reprendre la souris.")
+	return true
+
+
+## Un panneau vient de se fermer : la souris relâchée ne demande pas une pause.
+func closed_now() -> bool:
+	return Time.get_ticks_msec() - _closed_at < 1000
 
 
 func menu_open() -> bool:
@@ -524,7 +590,6 @@ func menu_open() -> bool:
 
 func hide_menu(aiming := true) -> void:
 	_menu.visible = false
-	_hint.visible = false
 	chat.visible = true
 	hotbar.visible = hotbar.player != null
 	_health.visible = hotbar.visible
@@ -572,6 +637,7 @@ func _show_message(text: String) -> void:
 
 func _process(dt: float) -> void:
 	_name_touch(hotbar.player if is_instance_valid(hotbar.player) else null)
+	_health.visible = hotbar.visible and not menu_open() and not Net.is_creative(Net.me())
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
 	var player := hotbar.player if is_instance_valid(hotbar.player) else null
@@ -682,6 +748,8 @@ func _name_touch(player: Player) -> void:
 	var names := {"run": "Fusée"} if Game.rocket >= 0.0 else {}
 	if player and player.vehicle:
 		names["crouch"] = "Quitter"
+		if player.vehicle.armed() and player.seat == 0:
+			names["hit"] = "Tirer"
 		if player.vehicle.flies():
 			names.merge({"jump": "Monter", "run": "Baisser"})
 	for child in _touch.get_children():
@@ -785,10 +853,12 @@ func _on_button(point: Vector2) -> bool:
 
 func _input(event: InputEvent) -> void:
 	var pressed := event as InputEventKey
-	if pressed and pressed.pressed and pressed.keycode == KEY_ESCAPE and (chat.opened or hotbar.opened):
+	var escape := pressed != null and pressed.pressed and pressed.keycode == KEY_ESCAPE
+	if escape and pressed.echo and closed_now():
+		get_viewport().set_input_as_handled() # Toujours le même appui.
+		return
+	if (escape or (hotbar.opened and event.is_action_pressed("pause"))) and close_panels():
 		get_viewport().set_input_as_handled()
-		chat.close()
-		hotbar.close()
 		return
 	if _wants_back(event) and go_back():
 		get_viewport().set_input_as_handled()

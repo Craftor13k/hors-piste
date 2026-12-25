@@ -31,7 +31,8 @@
 | `scripts/world/sun_shafts.gd` | Rayons de soleil entre les nuages |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
 | `scripts/ui/danger.gd`, `health_bar.gd` | Barre de vie ; effets sous 30 % |
-| `scripts/ui/games_panel.gd` | Parties en cours, pour les admins |
+| `scripts/ui/games_panel.gd` | Parties en cours et joueurs, pour les admins ; parties publiques, pour tous |
+| `web/chargement.html`, `assets/chargement.png` | Écran de chargement. L'image se refait avec `--shots=<dossier> --only=chargement` |
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
@@ -79,8 +80,9 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 
 `relay/accounts.js` : un seul Durable Object pour tout le jeu, donc un pseudo de compte n'a qu'un propriétaire, en solo comme à plusieurs et quelle que soit la version. Celui d'un invité n'est pas réservé. Majuscules et accents ne comptent pas.
 
-- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`, `friends`, `friend`, `unfriend`, `invite`, `rooms`, `rename`, `password`, et pour les admins `pseudo`, `freeze`, `reset`.
-- `rooms` : parties en cours, refusé à qui n'est pas admin. Le bouton caché du menu n'est qu'un confort : c'est le serveur qui vérifie.
+- Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`, `friends`, `friend`, `unfriend`, `invite`, `rooms`, `public`, `players`, `rename`, `password`, et pour les admins `pseudo`, `freeze`, `reset`.
+- `public` : parties que leur hôte a ouvertes à tous (`open=1` à la création du salon), sauf si la liste blanche est active.
+- `rooms` et `players` : parties en cours et joueurs, refusé à qui n'est pas admin. Le bouton caché du menu n'est qu'un confort : c'est le serveur qui vérifie.
 - Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 30 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
 - Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
@@ -108,7 +110,7 @@ Liste blanche, exclusions et invitations sont gardées par le salon, dans `worke
 
 ## Véhicules
 
-L'hôte décide qui pose, monte et descend (`park`, `ride`, `leave`, `scrap`). Le conducteur calcule le mouvement et joint la position du véhicule à la sienne, dans le même message ; les autres le suivent et asseyent les passagers dessus. Un véhicule sans conducteur retombe chez chacun de la même façon. Pour en ajouter un : une entrée dans `Vehicle.KINDS`, son modèle dans `build`, son nom dans `Game.ITEMS` et `Game.VEHICLES`, son dessin dans `hotbar.gd`.
+L'hôte décide qui pose, monte et descend (`park`, `ride`, `leave`). Il compte aussi les coups (`strike`) et les obus (`fire`) : à zéro, `Vehicles.harm` retire le véhicule et pose son objet. Le conducteur calcule le mouvement et joint la position du véhicule à la sienne, dans le même message ; les autres le suivent et asseyent les passagers dessus. Un véhicule sans conducteur retombe chez chacun de la même façon. Pour en ajouter un : une entrée dans `Vehicle.KINDS`, son modèle dans `build`, son nom dans `Game.ITEMS` et `Game.VEHICLES`, son dessin dans `hotbar.gd`.
 
 Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `devicemotion` dans un navigateur) ; sans capteur, le joystick tourne. L'iPhone demande une permission, au premier appui après être monté.
 
@@ -144,8 +146,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.8.0
-       git push origin v0.8.0
+       git tag v0.9.0
+       git push origin v0.9.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

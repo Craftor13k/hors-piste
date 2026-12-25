@@ -23,6 +23,7 @@ var strength := 0.0
 var _pulse := 0.0
 var _next := 0.0
 var _veil := ColorRect.new()
+var _blow := ColorRect.new() ## Teinte rouge d'une demi-seconde après un coup.
 var _material := ShaderMaterial.new()
 
 
@@ -35,10 +36,17 @@ func _ready() -> void:
 	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veil.visible = false
 	add_child(_veil)
+	_blow.color = Color(0.9, 0.03, 0.02, 0.0)
+	_blow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_blow)
+	Game.hurt_taken.connect(func(_amount: float) -> void: _blow.color.a = 0.5)
 
 
 ## alive : faux à terre, où le cœur se tait et le rouge s'atténue.
 func update(dt: float, active: bool, alive: bool) -> void:
+	_blow.color.a = move_toward(_blow.color.a, 0.0, dt) if active else 0.0
+	_blow.visible = _blow.color.a > 0.0
 	var want := 0.0
 	if active and Game.health <= Game.DANGER:
 		want = lerpf(1.0, 0.65, Game.health / Game.DANGER) if alive else 0.45

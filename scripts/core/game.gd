@@ -17,9 +17,10 @@ const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
 const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS,
-	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère"]
+	"Casque", "Plastron", "Pantalon", "Bottes",
+	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 ## À poser par terre, eux aussi réservés à l'inventaire créatif.
-const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère"]
+const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
 const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
 ## N'existe que dans l'inventaire créatif : aucune phase ne la pose sur la carte.
@@ -29,6 +30,10 @@ const MAX_HEALTH := 100.0
 const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
 const REST := 10000 ## Millisecondes sans coup avant de récupérer.
 const BAG_SIZE := 27 ## 9 cases de barre + 18 de sac.
+const GEAR := 27 ## Puis quatre cases d'armure, de la tête aux pieds…
+const OFFHAND := 31 ## … et la seconde main.
+const ARMOR: Array[String] = ["Casque", "Plastron", "Pantalon", "Bottes"]
+const GUARD := 0.1 ## Part des dégâts arrêtée par chaque pièce d'armure.
 
 ## Une case vide contient "".
 var slots: Array[String] = []
@@ -86,7 +91,7 @@ func _ready() -> void:
 	_gamepad("hit", -1, 0.0, JOY_BUTTON_X)
 	_gamepad("view", -1, 0.0, JOY_BUTTON_RIGHT_STICK)
 	_gamepad("inventory", -1, 0.0, JOY_BUTTON_BACK)
-	slots.resize(BAG_SIZE)
+	slots.resize(OFFHAND + 1)
 	if on_web:
 		# Un PC à écran tactile a aussi une souris : on regarde l'usage principal.
 		touch = _page("matchMedia('(pointer: coarse)').matches")
@@ -294,7 +299,42 @@ func clear_items() -> void:
 	inventory_changed.emit()
 
 
+## La place d'une pièce d'armure, 0 à 3, -1 pour un autre objet. La cape se met
+## à la place du plastron.
+func piece_of(item: String) -> int:
+	return 1 if item == CAPE else ARMOR.find(item)
+
+
+func fits(item: String, slot: int) -> bool:
+	return item.is_empty() or slot < GEAR or slot == OFFHAND or piece_of(item) == slot - GEAR
+
+
+## Enfile l'objet de cette case ; ce qui était porté prend sa place.
+func equip(slot: int) -> bool:
+	var piece := piece_of(slots[slot])
+	if piece < 0 or slot == GEAR + piece:
+		return false
+	swap_slots(slot, GEAR + piece)
+	Sfx.play("pickup", -10.0, 0.7)
+	return true
+
+
+## Ce que les autres voient : un bit par pièce d'armure. La cape n'en est pas une.
+func worn() -> int:
+	var mask := 0
+	for i in 4:
+		if slots[GEAR + i] == ARMOR[i]:
+			mask |= 1 << i
+	return mask
+
+
+func has_room() -> bool:
+	return slots.find("") in range(BAG_SIZE)
+
+
 func swap_slots(a: int, b: int) -> void:
+	if not fits(slots[a], b) or not fits(slots[b], a):
+		return
 	var item := slots[a]
 	slots[a] = slots[b]
 	slots[b] = item
@@ -321,9 +361,9 @@ func reset() -> void:
 
 
 func add_item(item: String) -> void:
-	var free := slots.find("")
-	if free < 0:
+	if not has_room():
 		return
+	var free := slots.find("")
 	slots[free] = item
 	inventory_changed.emit()
 

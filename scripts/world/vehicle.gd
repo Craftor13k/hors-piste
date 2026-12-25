@@ -28,13 +28,27 @@ const KINDS := {
 	"Sous-marin": {"move": Move.FLOAT, "top": 10.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.0, 2.2, 4.6), "seats": [Vector3(0, 1.75, -0.3), Vector3(0, 1.75, 0.6)], "wheels": [], "sound": 0.5},
 	"Voiture": {"move": Move.ROAD, "top": 26.0, "pull": 10.0, "turn": 1.7, "size": Vector3(1.8, 1.4, 4.0), "seats": [Vector3(-0.42, 0.72, 0.1), Vector3(0.42, 0.72, 0.1), Vector3(-0.42, 0.78, 1.05), Vector3(0.42, 0.78, 1.05)],
 		"wheels": [[Vector3(-0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(-0.82, 0.36, 1.25), 0.36, 0.24], [Vector3(0.82, 0.36, 1.25), 0.36, 0.24]], "sound": 1.0},
+	"Tank": {"move": Move.ROAD, "tracks": true, "top": 12.0, "pull": 7.0, "turn": 1.2, "size": Vector3(2.5, 2.1, 4.6), "seats": [Vector3(0, 1.75, 0.5), Vector3(0, 1.4, 1.95)],
+		"wheels": [[Vector3(-1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(-1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 1.5), 0.3, 0.46],
+			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "sound": 0.45},
 }
+const TURRET := Vector3(0, 1.2, 0.3) ## Axe de la tourelle du tank.
+const BARREL := Vector3(0, 0.32, -0.75) ## Départ du canon, dans la tourelle.
+const MUZZLE := Vector3(0, 0, -2.35)
 
 var id := 0
 var kind := ""
 var spec: Dictionary
 var riders: Array[int] = [] ## Un numéro de joueur par place, 0 si elle est libre.
 var speed := 0.0
+var health := 100.0:
+	set(value):
+		health = value
+		_show_health()
+var aim := Vector2.ZERO ## Tourelle : rotation et hauteur du canon.
+var _turret: Node3D
+var _barrel: Node3D
+var _bar: Sprite3D
 var handle: Interactable
 var _model := Node3D.new()
 var _turning: Array[Array] = [] ## [nœud, rayon] des roues ; rayon 0 pour une hélice.
@@ -116,10 +130,45 @@ func _ready() -> void:
 		_sound = Sfx.emitter(self, "engine", -8.0)
 		_sound.max_distance = 70.0
 	_label_handle()
+	if health < 100.0:
+		_show_health()
 
 
 func driver() -> int:
 	return riders[0]
+
+
+func armed() -> bool:
+	return _barrel != null
+
+
+## Tourne la tourelle vers ce point.
+func aim_at(point: Vector3) -> void:
+	var to := _model.global_transform.affine_inverse() * point - TURRET - Vector3.UP * BARREL.y
+	aim = Vector2(atan2(-to.x, -to.z), clampf(atan2(to.y, Vector2(to.x, to.z).length()), -0.18, 0.6))
+
+
+func muzzle() -> Vector3:
+	return _barrel.global_transform * MUZZLE
+
+
+## Barre de vie au-dessus du véhicule, seulement s'il est abîmé.
+func _show_health() -> void:
+	if not is_inside_tree():
+		return
+	if _bar == null:
+		_bar = Sprite3D.new()
+		_bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_bar.shaded = false
+		_bar.pixel_size = 0.02
+		_bar.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_bar.position.y = spec.size.y + (1.3 if (spec.seats[0] as Vector3).y > 1.0 else 0.9)
+		add_child(_bar)
+	_bar.visible = health < 100.0
+	var picture := Image.create(84, 12, false, Image.FORMAT_RGBA8)
+	picture.fill(Color(0.03, 0.05, 0.1, 0.85))
+	picture.fill_rect(Rect2i(2, 2, ceili(80.0 * health / 100.0), 8), HealthBar.color_at(health / 100.0))
+	_bar.texture = ImageTexture.create_from_image(picture)
 
 
 func flies() -> bool:
@@ -184,7 +233,8 @@ func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
 				speed = move_toward(speed, throttle * top * (1.0 if throttle > 0.0 else 0.3), pull * (1.0 if throttle != 0.0 else 0.5) * dt)
 			# On ne tourne pas sur place, sauf à cheval.
 			var grip := clampf(speed / 4.0, -1.0, 1.0)
-			turn *= grip if spec.move == Move.ROAD else maxf(0.45, grip)
+			var spins: bool = spec.move == Move.HORSE or spec.has("tracks")
+			turn *= maxf(0.45, grip) if spins and grip >= 0.0 else grip
 			if floored:
 				fall = 7.0 if spec.move == Move.HORSE and lift > 0.0 else -1.0
 	rotation.y += turn * dt
@@ -242,6 +292,9 @@ func _physics_process(dt: float) -> void:
 
 
 func _animate(dt: float) -> void:
+	if _barrel:
+		_turret.rotation.y = lerp_angle(_turret.rotation.y, aim.x, minf(1.0, 9.0 * dt))
+		_barrel.rotation.x = lerpf(_barrel.rotation.x, aim.y, minf(1.0, 9.0 * dt))
 	for part in _turning:
 		if part[1] > 0.0:
 			part[0].rotate_object_local(Vector3.RIGHT, -speed / part[1] * dt)
@@ -270,7 +323,25 @@ static func toy(what: String) -> LowPoly:
 	build(what, lp, lp)
 	for wheel: Array in KINDS[what].wheels:
 		_wheel(lp, wheel[0], wheel[1], wheel[2])
+	if what == "Tank":
+		_build_turret(lp, TURRET)
+		_build_barrel(lp, TURRET + BARREL)
 	return lp
+
+
+static func _build_turret(lp: LowPoly, at: Vector3) -> void:
+	var paint := Color("6f7f4a")
+	lp.cyl(0.78, 0.95, 0.62, at + Vector3(0, 0.3, 0), paint, 8)
+	lp.box(Vector3(0.9, 0.4, 0.5), at + Vector3(0, 0.3, -0.7), paint.darkened(0.1))
+	lp.box(Vector3(1.0, 0.34, 0.5), at + Vector3(0, 0.3, 0.95), paint.darkened(0.12))
+	lp.cyl(0.42, 0.42, 0.07, at + Vector3(0, 0.63, 0.2), Color("22262f"), 9)
+	lp.box(Vector3(0.05, 0.36, 0.6), at + Vector3(-0.8, 0.32, 0.1), Color("d8342c"))
+	lp.rod(at + Vector3(0.5, 0.55, 0.75), at + Vector3(0.5, 1.7, 0.85), 0.03, Color("22262f"))
+
+
+static func _build_barrel(lp: LowPoly, at: Vector3) -> void:
+	lp.cyl(0.11, 0.14, 2.1, at + Vector3(0, 0, -1.05), Color("5d6b3e"), 8, Vector3(-PI / 2, 0, 0))
+	lp.cyl(0.17, 0.17, 0.34, at + Vector3(0, 0, -2.15), Color("39424e"), 8, Vector3(PI / 2, 0, 0))
 
 
 static func _wheel(lp: LowPoly, at: Vector3, radius: float, width: float) -> void:
@@ -438,6 +509,22 @@ static func build(what: String, lp: LowPoly, glow: LowPoly) -> void:
 					glow.cyl(0.17, 0.17, 0.1, Vector3(side * 0.95, 1.32, z), Color("bfeaf5"), 9, Vector3(0, 0, PI / 2))
 			lp.box(Vector3(0.08, 0.9, 0.5), Vector3(0, 1.4, 1.95), Color("d2452f"))
 			glow.ball(0.14, Vector3(0, 0.85, -2.05), Color("fff3c4"))
+		"Tank":
+			var paint := Color("6f7f4a")
+			lp.box(Vector3(1.7, 0.55, 4.1), Vector3(0, 0.78, 0), paint)
+			lp.box(Vector3(2.5, 0.12, 4.5), Vector3(0, 1.0, 0), paint.darkened(0.12))
+			lp.box(Vector3(1.7, 0.7, 0.14), Vector3(0, 0.78, -2.12), paint.lightened(0.08), Vector3(0.55, 0, 0))
+			lp.cyl(0.98, 1.02, 0.16, Vector3(0, 1.12, 0.3), Color("39424e"), 10)
+			for side: float in [-1.0, 1.0]:
+				# Chenilles : dessus, dessous et arrondis, autour des roues.
+				lp.box(Vector3(0.5, 0.1, 3.7), Vector3(side, 0.72, 0), dark)
+				lp.box(Vector3(0.5, 0.1, 3.4), Vector3(side, 0.05, 0), dark)
+				for z: float in [-1.0, 1.0]:
+					lp.cyl(0.385, 0.385, 0.5, Vector3(side, 0.385, z * 1.75), dark, 10, Vector3(0, 0, PI / 2))
+				for i in 9:
+					lp.box(Vector3(0.54, 0.05, 0.12), Vector3(side, 0.79, -1.7 + i * 0.425), Color("39424e"))
+				glow.box(Vector3(0.26, 0.16, 0.06), Vector3(side * 0.66, 0.92, -2.24), Color("fff3c4"))
+			lp.box(Vector3(1.2, 0.3, 0.4), Vector3(0, 1.18, 2.0), Color("5a4630"))
 		"Voiture":
 			var paint := Color("d8342c")
 			lp.box(Vector3(1.76, 0.36, 4.0), Vector3(0, 0.5, 0), paint)
@@ -462,6 +549,13 @@ static func build(what: String, lp: LowPoly, glow: LowPoly) -> void:
 func _moving_parts() -> void:
 	var dark := Color("22262f")
 	match kind:
+		"Tank":
+			var top := LowPoly.new()
+			_build_turret(top, Vector3.ZERO)
+			_turret = top.node(_model, TURRET)
+			var gun := LowPoly.new()
+			_build_barrel(gun, Vector3.ZERO)
+			_barrel = gun.node(_turret, BARREL)
 		"Avion":
 			var blade := LowPoly.new()
 			blade.box(Vector3(0.16, 2.0, 0.05), Vector3.ZERO, Color("6b4a2e"))
