@@ -26,6 +26,7 @@ static func create(level: Node3D, ground: Callable) -> Butterflies:
 		all.multi.set_instance_color(i, COLORS[i % COLORS.size()])
 		all.flies.append({"pos": Vector3.INF, "vel": Vector3.ZERO, "home": Vector3.ZERO, "goal": Vector3.ZERO, "left": 0.0, "beat": randf() * TAU, "size": randf_range(0.85, 1.35)})
 	level.add_child(all)
+	Quality.extra(all)
 	return all
 
 

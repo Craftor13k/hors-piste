@@ -8,6 +8,8 @@ var _help := Label.new()
 var _sliders: Dictionary[String, HSlider] = {}
 var _grid: GridContainer
 var _mic: Button
+var _details: Button
+var _again: Button ## Relancer le jeu, pour changer de moteur de rendu.
 
 
 ## make_button : fabrique de boutons du menu (texte, taille).
@@ -18,6 +20,23 @@ func setup(make_button: Callable) -> void:
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_help.custom_minimum_size.x = 640
 	add_child(_help)
+	_details = make_button.call("", 17)
+	_details.custom_minimum_size = Vector2(420, 40)
+	_details.pressed.connect(func() -> void:
+		Game.quality = ((Game.quality + 1) % 3) as Quality.Mode
+		Quality.choose_renderer(Game.quality)
+		Game.save_settings()
+		_show_details())
+	_again = make_button.call("Relancer pour finir l'Ultra", 17)
+	_again.custom_minimum_size = Vector2(320, 40)
+	_again.pressed.connect(func() -> void:
+		OS.set_restart_on_exit(true, OS.get_cmdline_args())
+		get_tree().quit())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.add_child(_details)
+	row.add_child(_again)
+	add_child(row)
 	_slider("Sensibilité", "sensitivity", 0.1, 3.0, 0.05, func(value: float) -> String: return "%d %%" % roundi(value * 100))
 	_slider("Champ de vision (FOV)", "fov", 50, 100, 1, func(value: float) -> String: return "%d°" % roundi(value))
 	var percent := func(value: float) -> String: return "%d %%" % roundi(value * 100)
@@ -87,6 +106,12 @@ func _slider(title: String, property: String, low: float, high: float, step: flo
 	_sliders[property] = slider
 
 
+func _show_details() -> void:
+	_details.text = "Détails :  " + Quality.NAMES[Game.quality]
+	# Jamais pendant une partie à plusieurs : relancer la quitterait.
+	_again.visible = Quality.needs_restart() and not Net.online
+
+
 ## Comment le micro s'ouvre ; un clic passe au réglage suivant.
 func _show_mic() -> void:
 	_mic.text = "Micro :  " + ["maintenir « Parler »", "ouvert dès que je parle", "coupé"][Game.mic]
@@ -106,6 +131,7 @@ func _wait_for(action: String) -> void:
 	# Sur téléphone, il n'y a pas de touches à choisir.
 	_grid.visible = not Game.touch
 	_show_mic()
+	_show_details()
 	for property in _sliders:
 		_sliders[property].value = Game.get(property)
 	if Game.touch:

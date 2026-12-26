@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -1115,6 +1115,29 @@ func _screenshots(folder: String) -> void:
 		Net.online = true
 		await _shot(folder, "voix_doigt")
 		Net.online = false
+	elif only == "details":
+		var speed := func(name: String) -> void:
+			await get_tree().create_timer(1.0).timeout
+			var from := Engine.get_frames_drawn()
+			await get_tree().create_timer(2.0).timeout
+			print("VITESSE ", name, " ", (Engine.get_frames_drawn() - from) / 2.0)
+			await _shot(folder, name, 0.1)
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		await _open("ski")
+		main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -262)) + Vector3.UP * 0.3))
+		await speed.call("village")
+		await _open("night")
+		await speed.call("nuit")
+		await _open("chalet")
+		main.level.santa.active = false
+		main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(2, 6)) + Vector3.UP * 0.05))
+		await speed.call("couloir")
+		main.player.place(Transform3D(Basis(Vector3.UP, PI / 2), Maze.world(Vector2i(12, 7)) + Vector3.UP * 0.05))
+		await speed.call("salon")
+		await _open("prison")
+		await speed.call("prison")
+		await _open("descent")
+		await speed.call("descente")
 	elif only == "sacs":
 		await _open("ski")
 		for spec: Array in [["Pile", 7], ["Marteau", 1], [Game.JAR, 3], ["Clé du garage", 1], ["Casque", 1]]:
@@ -4485,6 +4508,45 @@ func _double_jump() -> void:
 	await _press(KEY_SPACE)
 	await _press(KEY_SPACE)
 	await _frames(2)
+
+
+## Les trois modes de détails changent l'image, jamais le jeu.
+func _test_details() -> void:
+	check(Game.quality == Quality.Mode.MEDIUM and not Game.low_quality, "Moyen par défaut")
+	await _open("ski")
+	var level: Node = main.level
+	var ink: Node3D = level.find_children("*", "", true, false).filter(func(node: Node) -> bool: return node is Ink)[0]
+	var shafts: SunShafts = level.hours.clouds.shafts
+	var sun: DirectionalLight3D = get_tree().get_nodes_in_group(Quality.SUN)[-1]
+	var people: int = level._crowd.size()
+	check(ink.visible and shafts.visible and sun.shadow_enabled and get_window().scaling_3d_scale == 1.0, "Moyen : encrage, rayons et ombres")
+	Game.quality = Quality.Mode.LOW
+	check(Game.low_quality and not ink.visible and not shafts.visible and not sun.shadow_enabled, "Minimum : ils disparaissent aussitôt")
+	check(shafts._view.render_target_update_mode == SubViewport.UPDATE_DISABLED and get_window().scaling_3d_scale < 1.0, "Minimum : l'image est plus petite")
+	check(not LowPoly._lit.code.contains(LowPoly.PENCIL), "Minimum : sans crayon")
+	check(level._crowd.size() == people and level._crowd.all(func(one: Dictionary) -> bool: return one.node.visible), "les gens sont toujours là")
+	await _open("chalet")
+	level = main.level
+	check(level.santa.visible and level.loot.things.size() > 0, "ennemi et objets aussi")
+	check(level.find_children("*", "", true, false).filter(func(node: Node) -> bool: return node is Ink and node.visible).is_empty(), "l'étape suivante garde le mode")
+	var lamps := get_tree().get_nodes_in_group(Quality.LAMP)
+	check(lamps.size() > 3 and not lamps[0].shadow_enabled, "les lampes n'y font pas d'ombre")
+	Game.quality = Quality.Mode.ULTRA
+	check(not Game.low_quality and lamps.all(func(lamp: OmniLight3D) -> bool: return lamp.shadow_enabled), "Ultra : toutes les lampes font des ombres")
+	check(get_window().msaa_3d == Viewport.MSAA_4X and get_window().scaling_3d_scale > 1.0, "Ultra : des traits lisses")
+	check(LowPoly._lit.code == LowPoly.LIT, "Ultra : le crayon revient")
+	Game.quality = Quality.Mode.MEDIUM
+	check(not lamps[0].shadow_enabled and get_window().scaling_3d_scale == 1.0, "Moyen : comme au départ")
+	main._title()
+	main.hud._controls.pressed.emit()
+	var panel: ControlsPanel = main.hud._panel
+	check(panel._details.text.ends_with("Moyen") and not panel._again.visible, "le réglage est dans les contrôles")
+	panel._details.pressed.emit()
+	check(Game.quality == Quality.Mode.ULTRA and panel._details.text.ends_with("Ultra"), "un clic passe au mode suivant")
+	panel._details.pressed.emit()
+	check(Game.quality == Quality.Mode.LOW, "puis revient au premier")
+	Game.quality = Quality.Mode.MEDIUM
+	main._title()
 
 
 ## Une voix de synthèse : des voyelles qui montent et descendent. part : de 0 à 1.

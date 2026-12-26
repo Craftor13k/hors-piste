@@ -84,6 +84,16 @@ Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**
 
 La voix ne porte qu'à 25 m, et baisse avec la distance. Dans **Contrôles**, le micro peut attendre qu'on maintienne « Parler » (par défaut), s'ouvrir dès qu'on parle, ou rester coupé. Rien n'est enregistré.
 
+### Détails de l'image
+
+Dans **Contrôles**, le bouton « Détails » choisit entre trois modes :
+
+- **Minimum** : pour un appareil lent. Image calculée plus petite, sans ombres ni traits d'encre, peu de particules.
+- **Moyen** (par défaut) : allégé sur téléphone et dans un navigateur.
+- **Ultra** : tout au maximum. Sur PC, relancer le jeu ajoute l'ombre des recoins, la lumière qui rebondit et la brume autour des lampes.
+
+Le changement se voit tout de suite ; quelques détails du décor attendent l'étape suivante. Le jeu, lui, reste le même pour tous.
+
 ### Inventaire
 
 - **Clic gauche** prend ou pose une pile ; **clic droit** en prend la moitié.

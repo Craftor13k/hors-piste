@@ -79,7 +79,13 @@ var fast := false ## Vrai dans les tests : aucun fondu ni attente.
 var on_web := OS.has_feature("web")
 ## Commandes tactiles : téléphones, et navigateurs de téléphone (iPhone).
 var touch := OS.has_feature("mobile")
-var low_quality := OS.has_feature("mobile") or OS.has_feature("web") ## Moins de détails et d'ombres sur téléphone.
+var quality := Quality.Mode.MEDIUM: ## Mode de détails, voir Quality.
+	set(value):
+		quality = value
+		low_quality = value == Quality.Mode.LOW or (value == Quality.Mode.MEDIUM and Quality.weak_device())
+		if is_inside_tree():
+			Quality.apply(get_tree())
+var low_quality := Quality.weak_device() ## Moins de détails et d'ombres : dépend du mode et de l'appareil.
 var can_fullscreen := not OS.has_feature("mobile") and not OS.has_feature("web")
 var fullscreen := false
 var pads := {} ## Boutons tactiles déplacés : nom -> [x, y, taille].
@@ -153,10 +159,15 @@ func _ready() -> void:
 		sfx = _number(settings.get_value("son", "bruitages", 1.0), 0.0, 1.0, 1.0)
 		voices = _number(settings.get_value("son", "voix", 1.0), 0.0, 1.0, 1.0)
 		mic = int(_number(settings.get_value("son", "micro", Voice.Mode.HOLD), 0.0, 2.0, 0.0)) as Voice.Mode
+		quality = int(_number(settings.get_value("affichage", "détails", Quality.Mode.MEDIUM), 0.0, 2.0, 1.0)) as Quality.Mode
 		look = Look.clean(settings.get_value("joueur", "look", []))
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
 		if can_fullscreen and not on_web and settings.get_value("display", "fullscreen", false):
 			set_fullscreen(true)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--details="): # Pour comparer les modes, sans toucher aux réglages.
+			quality = clampi(int(arg.trim_prefix("--details=")), 0, 2) as Quality.Mode
+	Quality.apply(get_tree())
 
 
 ## Règle le volume d'une piste, qu'on crée au besoin.
@@ -237,6 +248,7 @@ func save_settings() -> void:
 		return
 	var settings := ConfigFile.new()
 	settings.set_value("display", "fullscreen", fullscreen and not on_web)
+	settings.set_value("affichage", "détails", quality)
 	settings.set_value("joueur", "look", look)
 	settings.set_value("tactile", "boutons", pads)
 	settings.set_value("commandes", "sensibilité", sensitivity)
