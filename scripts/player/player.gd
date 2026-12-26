@@ -15,6 +15,8 @@ const SKI_JUMP := 5.4
 const EDGE := 0.6 ## Accroupi, on ne tombe pas d'un bord plus haut que cela.
 const UNHURT := 500 ## Millisecondes entre deux reculs.
 const DOUBLE_TAP := 320 ## Millisecondes entre deux sauts pour s'envoler, ou deux accroupissements pour glisser.
+const JOLT := 400.0 ## Au-delà, en un seul mouvement de souris, c'est un à-coup du navigateur.
+const STUCK := 250 ## Un gel plus long, en ms, a accumulé des mouvements.
 const FLY_SPEED := 9.0
 const FLY_FAST := 18.0
 const CLIMB_SPEED := 7.0
@@ -53,6 +55,7 @@ var winded: bool:
 var stamina := 1.0
 var ski_speed := 0.0
 var crouching := false
+var _stepped := 0 ## Dernier pas de jeu, en ms.
 var cramped := false ## Dans un conduit : on y rampe, qu'on le veuille ou non.
 ## Mode créatif seulement. En vol, on passe à travers les murs.
 var flying := false:
@@ -1013,7 +1016,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dart = true
 		_last_forward = now
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_look((event as InputEventMouseMotion).relative * 0.0022 * Game.sensitivity)
+		_glance((event as InputEventMouseMotion).relative)
 	elif mode == Mode.RIDE:
 		if event.is_action_pressed("crouch"):
 			get_off()
@@ -1166,6 +1169,14 @@ func throw_point() -> Vector3:
 	return _floor(global_position + ahead * far) + Vector3.UP * 0.13
 
 
+## Un mouvement de souris. Un navigateur en envoie parfois un énorme d'un coup, ou rend
+## d'un bloc tous ceux d'un gel : la vue sauterait.
+func _glance(move: Vector2) -> void:
+	if Game.on_web and (move.length() > JOLT or Time.get_ticks_msec() - _stepped > STUCK):
+		return
+	_look(move * 0.0022 * Game.sensitivity)
+
+
 func _look(delta: Vector2) -> void:
 	if mode == Mode.FROZEN:
 		return
@@ -1181,6 +1192,7 @@ func _look(delta: Vector2) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	_stepped = Time.get_ticks_msec()
 	if not Game.ui_open:
 		_look(Game.look_delta * 0.005 * Game.sensitivity + Game.stick_look() * dt)
 	_strap()

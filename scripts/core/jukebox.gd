@@ -6,14 +6,65 @@ extends Node
 ## Chaque phase dit ce qu'elle veut entendre dans Level.tune() : "calme" enchaîne six
 ## musiques dans le désordre, "horreur" et "chasse" tournent en boucle, "" est le silence.
 ##
-## Dans un navigateur, les musiques ne sont pas dans le jeu : elles l'alourdiraient de
-## 23 Mo. Elles sont à côté de la page, dans musique/, et chargées à la demande.
+## Dans un navigateur, c'est lui qui joue les musiques, à côté de la page, dans musique/.
+## Godot, lui, y décode un morceau entier d'un seul bloc avant de le jouer : le jeu se
+## figeait plusieurs secondes, et la vue sautait. Et le jeu pèse 23 Mo de moins.
 
 const CALM: Array[String] = ["1", "2", "3", "4", "5", "6"]
 const FADE := 1.2 ## Secondes pour passer d'une musique à l'autre.
 const LINGER := 3000 ## Une poursuite perdue de vue garde sa musique ce temps-là, en ms.
 const CLICK_AT := 0.045 ## Silence au début des deux bruitages, à sauter.
 const KEY_AT := 0.055
+## Lecteur de la page. Le volume passe par un nœud de gain : l'iPhone ignore celui de la
+## balise audio. Un navigateur ne joue rien avant le premier geste, d'où « wake ».
+const PLAYER := """
+window.horsPisteMusique = window.horsPisteMusique || (() => {
+	const context = new (window.AudioContext || window.webkitAudioContext)();
+	const master = context.createGain();
+	master.connect(context.destination);
+	let now = null;
+	const start = () => { if (now && !now.el.ended) now.el.play().catch(() => {}); };
+	const ramp = (gain, to, fade) => {
+		gain.cancelScheduledValues(context.currentTime);
+		gain.setValueAtTime(gain.value, context.currentTime);
+		gain.linearRampToValueAtTime(to, context.currentTime + fade);
+	};
+	const me = {
+		ended: null,
+		volume: (value) => { master.gain.value = value; },
+		play: (name, loop, fade) => {
+			const old = now;
+			now = null;
+			if (old) {
+				old.el.onended = null;
+				ramp(old.gain.gain, 0, fade);
+				setTimeout(() => { old.el.pause(); old.el.removeAttribute('src'); old.gain.disconnect(); }, fade * 1000);
+			}
+			if (!name) return;
+			const el = new Audio(new URL('musique/' + name + '.mp3', location.href).href);
+			const gain = context.createGain();
+			el.loop = loop;
+			el.onended = () => { if (me.ended) me.ended(); };
+			gain.gain.value = old ? 0 : 1;
+			context.createMediaElementSource(el).connect(gain);
+			gain.connect(master);
+			now = { el, gain };
+			if (old) ramp(gain.gain, 1, fade);
+			if (!document.hidden) start();
+		},
+	};
+	const wake = () => {
+		if (context.state !== 'running') context.resume();
+		if (now && now.el.paused) start();
+	};
+	for (const type of ['pointerup', 'touchend', 'mousedown', 'keydown']) window.addEventListener(type, wake, true);
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) wake();
+		else if (now) now.el.pause();
+	});
+	return me;
+})();
+"""
 
 var main: Node
 var mood := "" ## Ce qu'on entend.
@@ -28,7 +79,10 @@ var _before := AudioStreamPlayer.new() ## Celle qui s'éteint.
 var _click := AudioStreamPlayer.new()
 var _tap := AudioStreamPlayer.new()
 var _streams: Dictionary[String, AudioStreamMP3] = {}
-var _asking: Dictionary[String, bool] = {}
+var _page: JavaScriptObject ## Le lecteur de la page, dans un navigateur.
+var _on_end: JavaScriptObject ## À garder : la page l'appelle à la fin d'un morceau.
+var _volume := -1.0 ## Ce que la page a reçu.
+var _asked := [] ## Dernière musique demandée à la page.
 
 
 func _ready() -> void:
@@ -43,6 +97,12 @@ func _ready() -> void:
 		voice.max_polyphony = 4
 		add_child(voice)
 	_now.finished.connect(_next)
+	if Game.on_web:
+		JavaScriptBridge.eval(PLAYER, true)
+		_page = JavaScriptBridge.get_interface("horsPisteMusique")
+		_on_end = JavaScriptBridge.create_callback(func(_args: Array) -> void: _next())
+		if _page:
+			_page.ended = _on_end
 
 
 ## Ce que veut la phase en cours.
@@ -61,6 +121,11 @@ func _process(dt: float) -> void:
 	if wanted != mood:
 		mood = wanted
 		_next()
+	if _page:
+		if _volume != Game.music:
+			_volume = Game.music
+			_page.volume(_volume * Game.LOUDEST)
+		return
 	_loud = move_toward(_loud, 1.0, dt / FADE)
 	_now.volume_linear = _loud
 	_before.volume_linear = 1.0 - _loud
@@ -85,15 +150,18 @@ func _next() -> void:
 
 func _play(name: String) -> void:
 	track = name
+	if Game.on_web:
+		_asked = [name, name not in CALM]
+		if _page:
+			_page.play(name, name not in CALM, FADE)
+		return
 	var stream: AudioStreamMP3 = null
 	if not name.is_empty():
 		stream = _streams.get(name)
 		if stream == null:
-			if Game.on_web:
-				_fetch(name)
-			else:
-				stream = load("res://assets/musique/%s.mp3" % name)
-				_keep(name, stream)
+			stream = load("res://assets/musique/%s.mp3" % name)
+			stream.loop = name not in CALM
+			_streams[name] = stream
 	if _now.playing:
 		var old := _before
 		_before = _now
@@ -104,33 +172,6 @@ func _play(name: String) -> void:
 	_now.stop()
 	_now.stream = stream
 	if stream:
-		_now.play()
-
-
-func _keep(name: String, stream: AudioStreamMP3) -> void:
-	stream.loop = name not in CALM
-	if name not in CALM or not Game.on_web:
-		_streams[name] = stream
-
-
-## Navigateur : la musique arrive, et joue si on l'attend encore.
-func _fetch(name: String) -> void:
-	if _asking.has(name):
-		return
-	_asking[name] = true
-	var http := HTTPRequest.new()
-	add_child(http)
-	var url := str(JavaScriptBridge.eval("new URL('musique/%s.mp3', location.href).href" % name, true))
-	var answer: Array = await http.request_completed if http.request(url) == OK else []
-	http.queue_free()
-	_asking.erase(name)
-	if answer.is_empty() or answer[1] != 200:
-		return
-	var stream := AudioStreamMP3.new()
-	stream.data = answer[3]
-	_keep(name, stream)
-	if track == name and not _now.playing:
-		_now.stream = stream
 		_now.play()
 
 

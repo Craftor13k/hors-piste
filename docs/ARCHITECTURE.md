@@ -193,7 +193,7 @@ L'hôte tient l'appel (`roll`) et lance l'alerte (`alarm`) si `missing()` trouve
 
 ## Musiques et bruitages
 
-`assets/musique` et `assets/sons` ont été fournis par le propriétaire du projet, qui déclare avoir le droit de les diffuser. Chaque phase choisit sa musique avec `Level.tune()` ; la prison n'en a pas. La version web ne les embarque pas : elle les charge depuis `musique/`, à côté de la page.
+`assets/musique` et `assets/sons` ont été fournis par le propriétaire du projet, qui déclare avoir le droit de les diffuser. Chaque phase choisit sa musique avec `Level.tune()` ; la prison n'en a pas. La version web ne les embarque pas, et ne les fait pas décoder par Godot, qui gèlerait le jeu : le navigateur les joue depuis `musique/`, à côté de la page.
 
 ## Nuages
 
@@ -247,8 +247,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.16.0
-       git push origin v0.16.0
+       git tag v0.16.1
+       git push origin v0.16.1
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 
