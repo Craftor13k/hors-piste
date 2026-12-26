@@ -1,30 +1,41 @@
 class_name Look
 extends RefCounted
-## Apparence d'un joueur : une liste d'indices dans les palettes ci-dessous.
-## Elle voyage sur le réseau, donc clean() vérifie tout ce qui arrive.
+## Apparence d'un joueur : son skin, puis un 0 ou un 1 par accessoire. Elle voyage sur
+## le réseau, donc clean() vérifie tout ce qui arrive.
 
-enum { COAT, PANTS, HAT, BAG, SKIN, HEAD }
+enum { SKIN, BONNET, MOUFLES, DOUDOUNE, LUNETTES, BRINDILLE, BOTTES }
 
-const PARTS := ["Veste", "Pantalon", "Bonnet / casque", "Sac à dos", "Peau", "Coiffe"]
-const CLOTH: Array[Color] = [Color("ff7a1a"), Color("3aa0e8"), Color("7bc043"), Color("d65bd0"), Color("e2483d"),
-	Color("f0c62e"), Color("1fc7b6"), Color("6a4fc4"), Color("26344d"), Color("e9edf2")]
-const SKINS: Array[Color] = [Color("f4d0b0"), Color("e3b08c"), Color("c98d63"), Color("a56a43"), Color("7a4a2e"), Color("513021")]
-const HEADS := ["Bonnet", "Casque", "Casquette", "Cheveux"]
-const DEFAULT: Array[int] = [0, 8, 6, 5, 1, 0]
-
-
-static func count(part: int) -> int:
-	return SKINS.size() if part == SKIN else (HEADS.size() if part == HEAD else CLOTH.size())
+const SKINS := ["Normal", "Jean"]
+## Chaque partie du corps, et l'accessoire qui s'y met.
+const PLACES: Array[Array] = [["Tête", BONNET, "Bonnet"], ["Visage", LUNETTES, "Lunettes de soleil"], ["Bouche", BRINDILLE, "Brindille"],
+	["Buste", DOUDOUNE, "Doudoune"], ["Main", MOUFLES, "Moufles"], ["Pied", BOTTES, "Bottes"]]
+const RESERVED: Array[int] = [LUNETTES, BRINDILLE] ## Aux admins seulement.
+const DEFAULT: Array[int] = [0, 1, 1, 1, 0, 0, 1]
+const WOOL: Array[Color] = [Color("e8e6e0"), Color("3f69a8")]
 
 
 static func clean(value: Variant) -> Array[int]:
 	var look := DEFAULT.duplicate()
 	if value is Array and value.size() == DEFAULT.size():
 		for i in look.size():
-			if value[i] is int and value[i] >= 0 and value[i] < count(i):
+			if value[i] is int and value[i] in [0, 1]:
 				look[i] = value[i]
 	return look
 
 
+## Ce qu'il porte vraiment : sans être admin, ni lunettes ni brindille.
+static func allowed(look: Array[int], admin: bool) -> Array[int]:
+	var worn := look.duplicate()
+	if not admin:
+		for part in RESERVED:
+			worn[part] = 0
+	return worn
+
+
+## La couleur qui le représente dans les listes et au-dessus de sa tête.
 static func coat(look: Array[int]) -> Color:
-	return CLOTH[look[COAT]]
+	return Color("ff7a1a") if look[DOUDOUNE] else WOOL[look[SKIN]]
+
+
+static func glove(look: Array[int]) -> Color:
+	return Color("a3202c") if look[MOUFLES] else WOOL[look[SKIN]]

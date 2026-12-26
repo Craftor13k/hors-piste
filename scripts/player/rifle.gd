@@ -3,7 +3,11 @@ extends Node3D
 ## Le sniper, sculpté par tools/sniper.py : un métal miroir où se reflète ce qui
 ## l'entoure, un éclat qui le parcourt, et une culasse qui coulisse à chaque tir.
 
-const MODEL := "res://assets/sniper.glb"
+##
+## Le Sniper Lotus a les mêmes gestes ; son modèle vient du propriétaire du projet, allégé
+## par tools/modeles.py.
+
+const MODELS := {Game.SNIPER: "res://assets/sniper.glb", Game.LOTUS: "res://assets/lotus.glb"}
 const AXIS := Vector3(0, 0.044, -0.003) ## Où tourne et glisse la culasse.
 const LENGTH := 1.23
 ## Couleur, part de miroir, lumière propre de chaque matière du modèle.
@@ -68,24 +72,47 @@ void fragment() {
 	//WEB ALBEDO = ALBEDO * daylight(NORMAL, VIEW_MATRIX) * 1.5 + EMISSION * mix(vec3(1.25), sky_light * 3.2, 0.5) + sun_light * spark + veil;
 }"""
 
-static var _meshes: Dictionary[String, Mesh] = {} ## Corps, Culasse, Coque.
+static var _meshes: Dictionary[String, Mesh] = {} ## Corps, Culasse, Coque de chacun.
+static var _scales: StandardMaterial3D ## Les couleurs du Sniper Lotus, hors navigateur.
+static var _rings: Dictionary[String, Vector3] = {} ## Où est la culasse de chacun.
+var kind: String
 static var _skins: Dictionary[String, ShaderMaterial] = {}
 var _bolt: MeshInstance3D
 var _case: CPUParticles3D
 
 
 ## Une des trois formes du modèle, habillée des matières du jeu.
-static func shape(name: String) -> Mesh:
-	if _meshes.is_empty():
-		var scene := (load(MODEL) as PackedScene).instantiate()
+static func shape(name: String, what := Game.SNIPER) -> Mesh:
+	if not _meshes.has(what + name):
+		var scene := (load(MODELS[what]) as PackedScene).instantiate()
 		for piece: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
 			for i in piece.mesh.get_surface_count():
 				var look := piece.mesh.surface_get_material(i).resource_name
 				# La coque ne fait que l'ombre : elle prend la matière du décor.
 				piece.mesh.surface_set_material(i, skin(look) if LOOKS.has(look) else LowPoly.material())
-			_meshes[str(piece.name)] = piece.mesh
+			_meshes[what + str(piece.name)] = piece.mesh
+			if piece.name == "Culasse":
+				_rings[what] = AXIS if what == Game.SNIPER else piece.position
 		scene.free()
-	return _meshes[name]
+	return _meshes[what + name]
+
+
+## Dans un navigateur, une matière de plus le figerait : celle du décor suffit.
+static func scales() -> Material:
+	if Daylight.frugal:
+		return LowPoly.cloth("res://assets/lotus.jpg")
+	if _scales == null:
+		_scales = StandardMaterial3D.new()
+		_scales.albedo_texture = load("res://assets/lotus.jpg")
+		_scales.normal_enabled = true
+		_scales.normal_texture = load("res://assets/lotus_relief.jpg")
+		_scales.metallic = 0.25
+		_scales.roughness = 0.42
+		_scales.emission_enabled = true
+		_scales.emission = Color.BLACK
+		_scales.emission_texture = load("res://assets/lotus_lueur.jpg")
+		_scales.emission_energy_multiplier = 1.5
+	return _scales
 
 
 static func skin(look: String) -> ShaderMaterial:
@@ -105,15 +132,18 @@ static func skin(look: String) -> ShaderMaterial:
 	return _skins[look]
 
 
-func _init() -> void:
+func _init(what := Game.SNIPER) -> void:
+	kind = what
 	for name: String in ["Corps", "Culasse", "Coque"]:
 		var part := MeshInstance3D.new()
-		part.mesh = shape(name)
+		part.mesh = shape(name, kind)
+		if kind == Game.LOTUS and name != "Coque":
+			part.material_override = scales()
 		# Le métal se dessine comme une vitre : c'est la coque, simple, qui fait l'ombre.
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if name == "Coque" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(part)
 	_bolt = get_child(1)
-	_bolt.position = AXIS
+	_bolt.position = _rings[kind]
 
 
 func _ready() -> void:
@@ -141,10 +171,10 @@ func cycle() -> void:
 	var tween := create_tween()
 	tween.tween_interval(0.3)
 	tween.tween_property(_bolt, "rotation:x", 1.05, 0.14)
-	tween.tween_property(_bolt, "position:x", 0.085, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(_bolt, "position:x", _rings[kind].x + 0.085, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tween.tween_callback(_eject)
 	tween.tween_interval(0.08)
-	tween.tween_property(_bolt, "position:x", 0.0, 0.16)
+	tween.tween_property(_bolt, "position:x", _rings[kind].x, 0.16)
 	tween.tween_property(_bolt, "rotation:x", 0.0, 0.14)
 
 

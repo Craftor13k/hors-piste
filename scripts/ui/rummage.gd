@@ -103,8 +103,8 @@ func put(from: int, to: int) -> void:
 
 
 ## Une touche de case : échange la case visée et celle de ma barre.
-func send_to(slot: int) -> void:
-	var index := cell_at(get_local_mouse_position())
+func send_to(slot: int, point := get_local_mouse_position()) -> void:
+	var index := cell_at(point)
 	if index >= SEEN:
 		Game.swap_slots(index - SEEN, slot)
 	elif index >= 0 and item_in(index).is_empty():
@@ -133,6 +133,9 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	var click := event as InputEventMouseButton
 	if click == null or not opened:
+		return
+	if click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		Hotbar.by_button(click, send_to)
 		return
 	accept_event()
 	var index := cell_at(click.position)

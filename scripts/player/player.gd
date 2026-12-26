@@ -43,7 +43,7 @@ var mode := Mode.WALK
 var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les vues.
 var outer := Camera3D.new() ## Vue à la troisième personne.
 var figure: Figure
-var _worn: Array[int] = [] ## Ce que porte figure, pour le comparer à Game.look.
+var _worn: Array[int] = [] ## Ce que porte figure, pour le comparer à ma tenue.
 var dragging: Corpse
 var reviving: Corpse
 var _help := 0.0
@@ -161,14 +161,14 @@ func _ready() -> void:
 	add_child(dust)
 	_breath = Fx.breath(camera, Vector3(0, -0.2, -0.4))
 	_dress()
-	_worn = Game.look.duplicate()
+	_worn = Net.look(Net.me())
 	_make_arm()
 
 
 func _make_arm() -> void:
 	var arm := LowPoly.new()
-	arm.cyl(0.05, 0.07, 0.5, Vector3(0, 0, 0.25), Look.coat(Game.look), 7, Vector3(PI / 2, 0, 0))
-	arm.ball(0.07, Vector3(0, 0, -0.04), Look.CLOTH[Game.look[Look.HAT]].darkened(0.35))
+	arm.cyl(0.05, 0.07, 0.5, Vector3(0, 0, 0.25), Look.coat(Net.look(Net.me())), 7, Vector3(PI / 2, 0, 0))
+	arm.ball(0.07, Vector3(0, 0, -0.04), Look.glove(Net.look(Net.me())))
 	_arm = arm.node(camera)
 	_arm.visible = false
 
@@ -181,13 +181,13 @@ func change_clothes() -> void:
 	figure.queue_free()
 	_dress()
 	figure.show_skis(skis)
-	_worn = Game.look.duplicate()
+	_worn = Net.look(Net.me())
 	_arm.queue_free()
 	_make_arm()
 
 
 func _dress() -> void:
-	figure = Figure.dressed(Game.look, true)
+	figure = Figure.dressed(Net.look(Net.me()), true)
 	figure.show_skis(false)
 	figure.visible = false
 	figure.anchor = func(where: Vector3) -> void:
@@ -223,6 +223,9 @@ func unseen() -> bool:
 func set_mode(value: Mode) -> void:
 	if flying and value not in [Mode.WALK, Mode.SKI]:
 		land(true)
+	if value != Mode.RIDE:
+		figure.leave()
+		figure.headless(false)
 	if vehicle and value != Mode.RIDE:
 		_let_go()
 	if value != Mode.SIT:
@@ -436,7 +439,7 @@ func plunging() -> bool:
 
 ## Avec ces armes, « Taper » tire.
 func _boxes() -> bool:
-	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY, Game.BALL]
+	return holding() not in [Game.PORTALS, Game.SNIPER, Game.LOTUS, Game.GRAVITY, Game.BALL]
 
 
 func punch() -> void:
@@ -585,6 +588,7 @@ func jump() -> void:
 
 func _spring() -> void:
 	_leap = true
+	figure.hop()
 	dust.puff(0.6)
 	if skid.on: # On garde l'élan de la glissade.
 		skid.stop()
@@ -669,6 +673,8 @@ func ride(what: Vehicle, place_index: int) -> void:
 
 ## Se séparer du véhicule, sans changer de mode : les autres sont prévenus.
 func _let_go() -> void:
+	if vehicle:
+		vehicle.from_inside(false)
 	var left := vehicle
 	vehicle = null
 	_tilt = 0.0
@@ -730,7 +736,7 @@ func _ride(dt: float) -> void:
 		rotation.y = lerp_angle(rotation.y, _heading, minf(1.0, 2.5 * dt))
 		_pitch = lerpf(_pitch, -0.12, minf(1.0, 2.0 * dt))
 		camera.rotation.x = _pitch
-	camera.position.y = 1.55
+	camera.position.y = 1.68 * vehicle.fit() if vehicle.spec.has("car") else 1.55
 	_widen = absf(vehicle.speed) * 0.5
 	_shaker.rumble(minf(1.0, absf(vehicle.speed) / 28.0) * (1.0 if vehicle.spec.has("loud") else 0.45))
 	if _fast_before - absf(vehicle.speed) > 4.0: # Freiné net : on a percuté quelque chose.
@@ -937,7 +943,7 @@ func recoil() -> void:
 
 ## La lunette se range avec l'arme ; on y voit bouger sa propre respiration.
 func _aim_down(dt: float) -> void:
-	if scoped and (holding() != Game.SNIPER or _tow_left > 0.0 or level.downed.has(Net.me())):
+	if scoped and (holding() not in Game.SNIPERS or _tow_left > 0.0 or level.downed.has(Net.me())):
 		scoped = false
 	var wide := 0.0
 	if scoped:
@@ -1045,7 +1051,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var free := target == null or event is InputEventMouseButton
 		if holding() == Game.PORTALS and free:
 			shoot(1)
-		elif holding() == Game.SNIPER and free:
+		elif holding() in Game.SNIPERS and free:
 			_peer_in(event is InputEventMouseButton)
 		elif holding() == Game.GRAVITY and (free or not target.auto):
 			level.gravity.start(0)
@@ -1068,7 +1074,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("hit") and (Game.touch or Game.aiming()):
 		if holding() == Game.GRAVITY:
 			level.gravity.toggle()
-		elif holding() == Game.SNIPER:
+		elif holding() in Game.SNIPERS:
 			_snipe()
 		elif holding() == Game.BALL:
 			_hurl()
@@ -1143,10 +1149,12 @@ func _hold(thing: Node3D, item: String, side: float) -> void:
 		thing.position = Vector3(0.22 * side, -0.16, -0.46)
 		thing.rotation = Vector3(-0.25, PI + 0.45 * side, 0) # Le bouton vers soi.
 		thing.scale = Vector3.ONE * 0.72
-	elif item == Game.SNIPER:
+	elif item in Game.SNIPERS:
 		var back := _kick * _kick
 		thing.position = Vector3(0.17 * side, -0.165 + 0.012 * back, -0.36 + 0.085 * back)
 		thing.basis = Basis.from_euler(Vector3(0.11 * back, 0.035 * side, 0.02 * side)) * Basis(Vector3.UP, -PI / 2).scaled(Vector3.ONE * 0.8)
+		if item == Game.LOTUS: # Sa crête monte plus haut : tenu plus bas, plus loin.
+			thing.position += Vector3(0.03 * side, -0.045, -0.13)
 
 
 ## La première fois qu'on tient un objet qui a ses propres gestes, le jeu les dit.
@@ -1160,7 +1168,7 @@ func _explain(item: String) -> void:
 		Game.GRAVITY:
 			text = "%s, maintenu : rayon bleu, pour déplacer ce que tu vises.\n%s : rayon orange, qui tient tout seul." % [second, first]
 			text += "" if Game.touch else "  Molette : distance."
-		Game.SNIPER:
+		Game.SNIPER, Game.LOTUS:
 			text = "%s : tirer.  %s : lunette.%s" % [first, second, "" if Game.touch else "\nMolette : grossir."]
 		Game.JAR:
 			text = "La nuit, vise des lucioles et %s : elles entrent dans le bocal." % ("touche « Agir »" if Game.touch else "appuie sur %s" % second)
@@ -1328,9 +1336,15 @@ func _place_outer(dt: float) -> void:
 	if third != outer.current:
 		(outer if third else camera).make_current()
 	if not figure.down:
-		if _worn != Game.look:
+		if _worn != Net.look(Net.me()):
 			change_clothes()
-		figure.visible = third and mode != Mode.DEAD
+		# Au volant, on voit ses propres mains.
+		var driving := mode == Mode.RIDE and vehicle != null and vehicle.spec.has("car")
+		figure.visible = (third or driving) and mode != Mode.DEAD
+		if vehicle:
+			vehicle.welcome(figure, seat)
+			figure.headless(driving and not third)
+			vehicle.from_inside(not third)
 		if mode == Mode.SKI:
 			figure.pose(0.0, -0.5)
 		elif mode == Mode.RIDE:
@@ -1343,7 +1357,7 @@ func _place_outer(dt: float) -> void:
 			figure.walk(dt, _pace())
 		if vehicle:
 			figure.transform = Transform3D.IDENTITY
-			figure.global_basis = vehicle.global_basis
+			figure.global_basis = vehicle.global_basis.scaled_local(Vector3.ONE * vehicle.fit())
 		elif mode == Mode.SIT and is_instance_valid(bench):
 			figure.global_basis = Basis(Vector3.UP, bench.global_rotation.y)
 		elif dash.kind == Dash.NONE:

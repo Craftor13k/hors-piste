@@ -53,6 +53,12 @@ func _refresh() -> void:
 		_breath = Fx.breath(_figure.head(), Vector3(0, -0.06, -0.24))
 
 
+## Assis dans ce véhicule, à cette place.
+func aboard(what: Vehicle, seat: int) -> void:
+	if not _figure.down:
+		what.welcome(_figure, seat)
+
+
 func can_fall() -> bool:
 	return visible and not Net.is_vanished(peer) and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT]
 
@@ -176,6 +182,7 @@ func _kick_up() -> void:
 	var leaping := walking and _motion.y > Player.JUMP_SPEED * 0.65
 	if leaping and not _leaping:
 		dust.puff(0.6)
+		_figure.hop()
 	_leaping = leaping
 	dust.follow(walking and _speed > (Player.WALK_SPEED + Player.RUN_SPEED) / 2.0, walking and sliding, absf(_motion.y) < Player.JUMP_SPEED * 0.65)
 
@@ -195,9 +202,12 @@ func _process(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
 	if _tumble == Dash.NONE and mode != Player.Mode.SIT and not _figure.down:
 		_figure.lie(dt, sliding, crouching, Figure.along(_motion, _yaw))
+	tag.visible = not crouching # Accroupi, on se cache : le pseudo aussi.
 	_kick_up()
 	if mode != Player.Mode.DOWN:
 		_figure.show_skis(mode == Player.Mode.SKI)
+	if mode != Player.Mode.RIDE:
+		_figure.leave()
 	if mode == Player.Mode.SKI:
 		_figure.pose(0.0, -0.5)
 	elif mode == Player.Mode.RIDE:

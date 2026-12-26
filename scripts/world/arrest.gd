@@ -134,7 +134,7 @@ func begin(_x: float) -> void:
 	visible = true
 	var crew := Net.crew()
 	for i in crew.size():
-		var one := Figure.dressed(Net.look(crew[i]) if crew[i] != Net.me() else Game.look)
+		var one := Figure.dressed(Net.look(crew[i]))
 		add_child(one)
 		one.position = Vector3((i - (crew.size() - 1) / 2.0) * 1.5, 0, 12.0 + 0.5 * (i % 2))
 		_us.append(one)

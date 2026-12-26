@@ -59,7 +59,7 @@ func _ready() -> void:
 func dress() -> void:
 	if figure:
 		figure.queue_free()
-	figure = Figure.dressed(Game.look)
+	figure = Figure.dressed(Net.look(Net.me()))
 	_view.add_child(figure)
 
 

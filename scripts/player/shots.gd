@@ -51,7 +51,7 @@ func hear(sender: int, args: Array) -> void:
 ## Ce joueur tient bien un sniper, dans une main ou dans l'autre.
 func armed(peer: int) -> bool:
 	var body := level.body_of(peer)
-	return body != null and (body is Player or (body as Avatar).holds(Game.SNIPER))
+	return body != null and (body is Player or Game.SNIPERS.any((body as Avatar).holds))
 
 
 ## Rien entre le tireur et ce qu'il dit avoir touché.

@@ -25,7 +25,7 @@ var dead := false ## Un cadavre ne se relève pas.
 var anchor: Callable
 var _loose: Array[MeshInstance3D] = []
 var skin := Color("e3b08c")
-var headwear := 0 ## Voir Look.HEADS.
+var headwear := 0 ## 0 bonnet, 1 casque, 2 casquette, 3 cheveux, puis BARE et GOGGLES.
 var _shell: Array[MeshInstance3D] = []
 var _swing_at := -9999
 static var _red: StandardMaterial3D
@@ -77,17 +77,14 @@ static func skier(coat: Color, pants: Color, hat: Color, with_skis := true) -> F
 
 ## Alpiniste original : sac à dos et corde.
 static func dressed(look: Array[int], skis := false) -> Figure:
-	var f := Figure.new()
-	f.skin = Look.SKINS[look[Look.SKIN]]
-	f.headwear = look[Look.HEAD]
-	return f._climber(Look.coat(look), Look.CLOTH[look[Look.PANTS]], Look.CLOTH[look[Look.HAT]], Look.CLOTH[look[Look.BAG]], skis)
+	return Hero.create(look, skis)
 
 
 static func climber(coat: Color) -> Figure:
-	return Figure.new()._climber(coat, Color("26344d"), Color("1fc7b6"), Color("d8f04a"), false)
+	return Figure.new()._climber(coat, Color("26344d"), Color("1fc7b6"), Color("d8f04a"))
 
 
-func _climber(coat: Color, pants: Color, hat: Color, bag: Color, skis: bool) -> Figure:
+func _climber(coat: Color, pants: Color, hat: Color, bag: Color) -> Figure:
 	var f := self
 	f._body(coat, pants, hat, 1.0)
 	var gear := f._build[TORSO]
@@ -101,11 +98,6 @@ func _climber(coat: Color, pants: Color, hat: Color, bag: Color, skis: bool) -> 
 		gear.tube([[Vector3(strap, 0.56, 0.17), 0.02], [Vector3(strap, 0.635, 0.05), 0.02], [Vector3(strap, 0.6, -0.1), 0.02], [Vector3(strap * 1.15, 0.46, -0.185), 0.02], [Vector3(strap * 1.35, 0.28, -0.165), 0.018], [Vector3(strap * 1.75, 0.16, -0.05), 0.016]], Color("2f3b18"))
 	gear.turned([[-0.23, 0.05], [-0.215, 0.073], [0.215, 0.073], [0.23, 0.05]], Vector3(0, 0.71, 0.28), Color("5b3fa8"), 1.0, Vector3(0, 0, PI / 2))
 	f._finish()
-	if skis:
-		for i in 2:
-			var lp := Sculpt.new()
-			f._add_skis(hat, lp)
-			f._loose.append(f._piece(lp, f._shins[i]))
 	return f
 
 
@@ -464,14 +456,14 @@ func carry(main: String, off: String) -> void:
 		var size := 0.6
 		if item in Loot.GUNS: # Le canon prolonge le bras, le dessus vers le ciel.
 			turn = Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT)
-			size = 1.12 if item == Game.SNIPER else 1.0
+			size = 1.12 if item in Game.SNIPERS else 1.0
 		elif item in [Game.JAR, Game.LIT_JAR]:
 			turn = Basis(Vector3.RIGHT, -JAR_ARM) # Droit, quel que soit le bras.
 			size = 1.0
 		elif item == Game.BALL:
 			size = 1.0
 		# La crosse du sniper vient contre l'épaule.
-		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item == Game.SNIPER else -0.62, 0))
+		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item in Game.SNIPERS else -0.62, 0))
 		prop.position.y += ELBOW
 		_shins[3 - i].add_child(prop)
 		_props[i] = prop
@@ -488,7 +480,7 @@ func _present() -> void:
 		elif _carried[i] in [Game.JAR, Game.LIT_JAR]:
 			_parts[ARM_R - i].rotation.x = JAR_ARM
 			_shins[3 - i].rotation.x = 0.0
-	if _carried[0] == Game.SNIPER: # Trop long pour une seule main.
+	if _carried[0] in Game.SNIPERS: # Trop long pour une seule main.
 		var kick := 0.2 * maxf(0.0, 1.0 - (Time.get_ticks_msec() - _kicked) / 280.0)
 		_parts[ARM_R].rotation.x += kick
 		_parts[ARM_L].rotation.x = PI / 2 + aim - 0.1 + kick
@@ -621,27 +613,51 @@ func outline(on: bool, through := false) -> void:
 		glow.cull_mode = BaseMaterial3D.CULL_FRONT
 		glow.disable_fog = true
 		for part in pieces():
-			var mesh: Mesh = part.get_meta("pair")[0]
-			var box := mesh.get_aabb()
-			var shell := MeshInstance3D.new()
-			shell.mesh = mesh
-			shell.material_override = glow
+			var shell := _wrap(part, glow, true)
 			shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			shell.scale = (box.size + Vector3.ONE * 0.09) / box.size
-			shell.position = box.get_center() * (Vector3.ONE - shell.scale)
-			part.add_child(shell)
 			_shell.append(shell)
 			if mask:
-				var hidden := MeshInstance3D.new()
-				hidden.mesh = mesh
-				hidden.material_override = mask
-				hidden.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				part.add_child(hidden)
+				_wrap(part, mask, false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for shell in _shell:
 		shell.visible = on
 	if on:
 		var shine := 1.5 + 0.7 * sin(Time.get_ticks_msec() * 0.006)
 		(_shell[0].material_override as StandardMaterial3D).albedo_color = Color(shine, shine * 0.4, shine * 0.3) if through else Color(shine, shine, shine)
+
+
+## Le même morceau une seconde fois, dans cette matière ; wide : un peu plus grand.
+func _wrap(part: MeshInstance3D, material: Material, wide: bool) -> MeshInstance3D:
+	var mesh: Mesh = part.get_meta("pair")[0]
+	var shell := MeshInstance3D.new()
+	shell.mesh = mesh
+	shell.material_override = material
+	if wide:
+		var box := mesh.get_aabb()
+		shell.scale = (box.size + Vector3.ONE * 0.09) / box.size
+		shell.position = box.get_center() * (Vector3.ONE - shell.scale)
+	part.add_child(shell)
+	return shell
+
+
+## Assis dans une voiture ; at : ma place dans son repère. Voir Hero.
+func board(_car: CarBody, _at: Transform3D, _driving: bool) -> void:
+	pass
+
+
+## Descendu du véhicule : il retrouve sa taille.
+func leave() -> void:
+	if scale.x < 0.99 and not down:
+		scale = Vector3.ONE
+
+
+## Vu par ses propres yeux : sa tête ne doit pas les cacher.
+func headless(_on: bool) -> void:
+	pass
+
+
+## Les pieds quittent le sol : seul un joueur a une animation pour cela (Hero).
+func hop() -> void:
+	pass
 
 
 func walk(dt: float, speed: float) -> void:

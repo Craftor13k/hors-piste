@@ -185,6 +185,38 @@ static func lit() -> ShaderMaterial:
 	return m
 
 
+## La même matière, avec les couleurs d'une image. Une par image.
+static func cloth(path: String) -> ShaderMaterial:
+	if not _materials.has(path):
+		var m := lit()
+		m.set_shader_parameter("cloth", load(path))
+		m.set_shader_parameter("dressed", 1.0)
+		_materials[path] = m
+	return _materials[path]
+
+
+## Un modèle aux matières unies devient une seule surface, colorée par sommet.
+## skip : le début du nom des matières à laisser de côté.
+static func repaint(from: Mesh, skip := "-") -> ArrayMesh:
+	var all := SurfaceTool.new()
+	all.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in from.get_surface_count():
+		var paint := from.surface_get_material(i) as BaseMaterial3D
+		if paint.resource_name.begins_with(skip):
+			continue
+		var arrays := from.surface_get_arrays(i)
+		var tints := PackedColorArray()
+		tints.resize((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+		tints.fill(Color(paint.albedo_color, 1.0))
+		arrays[Mesh.ARRAY_COLOR] = tints
+		arrays[Mesh.ARRAY_TANGENT] = null
+		arrays[Mesh.ARRAY_TEX_UV] = null
+		var one := ArrayMesh.new()
+		one.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		all.append_from(one, 0, Transform3D.IDENTITY)
+	return all.commit()
+
+
 ## Le mode de détails a changé.
 static func refresh() -> void:
 	if _lit == null:

@@ -412,7 +412,7 @@ func _dress_hero() -> void:
 		return
 	if is_instance_valid(hero):
 		hero.queue_free()
-	hero = Figure.dressed(Game.look)
+	hero = Figure.dressed(Net.look(Net.me()))
 	hero.transform = _hero_home
 	hero.rotation.y += _hero_turn
 	level.add_child(hero)

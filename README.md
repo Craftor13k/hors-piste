@@ -20,7 +20,7 @@ Au premier lancement, choisir un pseudo.
 - **Invité** : un pseudo suffit, mais il n'est pas réservé : un autre joueur peut porter le même.
 - **Compte** : pseudo et mot de passe, pour être seul à le porter, sur tous ses appareils. **Profil** permet ensuite de changer l'un et l'autre.
 
-Cliquer sur son personnage, au menu principal ou dans le menu pause, ouvre le vestiaire. Le faire glisser, à la souris ou au doigt, le fait tourner.
+Cliquer sur son personnage, au menu principal ou dans le menu pause, ouvre le vestiaire. On y choisit son skin (normal ou jean) et ses accessoires : bonnet, doudoune, moufles, bottes ; lunettes de soleil et brindille pour les admins. Le faire glisser, à la souris ou au doigt, le fait tourner.
 
 ### Classement
 
@@ -118,7 +118,7 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 
 ### À trouver
 
-- **Sniper** : introuvable sur la carte, seulement dans l'inventaire créatif. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
+- **Sniper** et **Sniper Lotus** : deux allures, mêmes effets ; introuvables sur la carte, seulement dans l'inventaire créatif. Au sol, ils brillent. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
 - **Bocal** : sur une table en terrasse du village, et six au vestiaire. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet, où le Père Noël finit par couper la lumière.
 - **Ball** : sur la table voisine. Clic gauche la lance : son couvercle s'ouvre dans un éclair, puis se referme. Elle se ramasse, et nous suit d'une phase à l'autre.
 
@@ -144,7 +144,7 @@ L'inventaire créatif contient des objets introuvables sur la carte. Ils servent
 - **Gravity gun** : déplace un objet, un véhicule, un passant, un joueur, un corps ou le Père Noël là où l'on vise. Clic droit maintenu : rayon bleu. Clic gauche : rayon orange, qui tient jusqu'au clic suivant. La molette éloigne ou rapproche, et un geste vif lance la prise.
 - **Armure** : casque, plastron, pantalon et bottes. Clic droit pour les enfiler ; chaque pièce arrête 10 % des coups.
 - **Pistolet à portails** : clic gauche pose le portail orange, clic droit le bleu. Entrer dans l'un fait sortir par l'autre.
-- **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % au plus : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
+- **Véhicules** : moto, vélo, cinq voitures à deux places (Ancienne Porsche, Ferrari 458 Italia, Ferrari F40, Lamborghini Huracan, Porsche 911), car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % au plus : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
 - **Passants** : promeneurs, skieurs et vidéaste ont une vie, comme les joueurs. Un coup chargé retire 10 % ; à zéro, ils tombent et saignent, et on peut les traîner ou les réanimer.
 
 ### Commandes d'admin
@@ -176,7 +176,7 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
 1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le jour avance, une heure par minute : doré le matin, bleu à midi, rose le soir. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
 2. **Vestiaire** : on retire ses skis, on les pose au râtelier, puis le reste de son équipement. Des bocaux vides attendent sur une table.
 3. **Nuit** : station déserte, des lucioles, un chalet éclairé au loin.
-4. **Chalet** : trois niveaux et onze cachettes, chacune avec son énigme. Deux sorties : la porte d'entrée et ses cinq verrous, ou le garage et la voiture à réparer. Les objets changent de place à chaque partie. Le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
+4. **Chalet** : trois niveaux et onze cachettes, chacune avec son énigme. Deux sorties : la porte d'entrée et ses cinq verrous, ou le garage et l'Ancienne Porsche à réparer. Les objets changent de place à chaque partie. Le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
 5. **Descente** : une montagne à dévaler, tour à tour en motoneige sur la neige et en deltaplane au-dessus des rochers.
    - De la motoneige à l'aile : sauter avant les rochers, puis sauter encore pour l'ouvrir.
    - De l'aile à la motoneige : viser une motoneige au sol, puis s'accroupir deux fois pour lâcher l'aile.

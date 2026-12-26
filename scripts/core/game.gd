@@ -21,14 +21,14 @@ const SFX := &"Bruitages"
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
-const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER,
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER, LOTUS,
 	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, BALL,
-	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
+	"Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
 	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
 ## À poser par terre, eux aussi introuvables sur la carte.
-const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
+const VEHICLES: Array[String] = ["Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
 const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
 ## N'existent que dans l'inventaire créatif : aucune phase ne les pose sur la carte.
@@ -36,6 +36,8 @@ const CAPE := "Cape d'invisibilité"
 const PORTALS := "Pistolet à portails"
 const GRAVITY := "Gravity gun"
 const SNIPER := "Sniper" ## Se trouve aussi dans la station et dans le chalet.
+const LOTUS := "Sniper Lotus" ## Le même, sculpté comme un dragon.
+const SNIPERS: Array[String] = [SNIPER, LOTUS]
 const SKIS := "Skis" ## Se portent à la place des bottes.
 const JAR := "Bocal"
 const LIT_JAR := "Bocal de lucioles"
