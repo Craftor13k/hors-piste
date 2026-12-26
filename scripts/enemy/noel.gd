@@ -34,6 +34,8 @@ func _init() -> void:
 	_bones = _frame.find_children("*", "Skeleton3D", true, false)[0]
 	for clip: String in PACE:
 		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	if not _player.has_animation("debout"):
+		_player.get_animation_library("").add_animation("debout", _still(_player.get_animation("engloutir")))
 	for part: MeshInstance3D in _frame.find_children("*", "MeshInstance3D", true, false):
 		part.material_override = _dress()
 		# Sa tête grossit bien au-delà de la boîte du modèle.
@@ -104,20 +106,26 @@ func pieces() -> Array[MeshInstance3D]:
 	return all
 
 
-## Le premier instant de sa troisième animation : debout, les bras ballants.
+## Au repos : le premier instant de sa troisième animation, les bras ballants.
+static func _still(from: Animation) -> Animation:
+	var still: Animation = from.duplicate(true)
+	for track in still.get_track_count():
+		for key in range(still.track_get_key_count(track) - 1, 0, -1):
+			still.track_remove_key(track, key)
+	still.length = 1.0
+	still.loop_mode = Animation.LOOP_LINEAR
+	return still
+
+
 func _stand() -> void:
-	_play("engloutir", 0.0)
+	_play("debout", 1.0)
 
 
 func _play(clip: String, fast: float) -> void:
 	_posed = Vector3.INF
 	if _player.assigned_animation != clip or not _player.is_playing():
 		_player.play(clip, BLEND)
-	_player.speed_scale = 1.0
-	if fast == 0.0:
-		_player.seek(0.0)
-	else:
-		_player.speed_scale = fast
+	_player.speed_scale = fast
 
 
 func walk(_dt: float, speed: float) -> void:
@@ -166,7 +174,7 @@ func _bend(bone: String, before: String, by: Basis, carried: Basis) -> void:
 
 ## Les poignets joints ; en marchant, il garde sa démarche.
 func cuff() -> void:
-	if _player.is_playing() and _player.speed_scale > 0.0 and _player.current_animation in PACE:
+	if _player.is_playing() and _player.current_animation in PACE:
 		return
 	_hold(0.0, 0.8, 0.95)
 	if not has_node("Cuffs"):

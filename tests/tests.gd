@@ -1068,6 +1068,8 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "u_pause", 0.8)
 		main.hud.hide_menu()
 		get_tree().paused = false
+	elif only == "arrestation":
+		await _arrest_shots(folder)
 	elif only == "noel":
 		await _noel_shots(folder)
 	elif only == "prison":
@@ -7950,6 +7952,15 @@ func _noel_shots(folder: String) -> void:
 	Game.fast = true
 
 
+func _arrest_shots(folder: String) -> void:
+	await _open("descent")
+	var level: Node = main.level
+	level._arrive()
+	for i in 9:
+		await _until(func() -> bool: return level.arrest.at_line >= i / 2 or level.arrest.at_line < 0, 900)
+		await _shot(folder, "y_%d" % i, 1.3)
+
+
 ## Lancée, la Ball s'ouvre puis se referme, et se ramasse.
 func _test_ball() -> void:
 	check(Game.ITEMS.has("Ball") and not Game.ITEMS.any(func(item: String) -> bool: return item.contains("Orbe")), "la Ball remplace les orbes")
@@ -7998,6 +8009,12 @@ func _test_noel() -> void:
 	santa.active = false
 	var ogre := santa.ogre()
 	check(ogre != null, "le Père Noël a son nouveau modèle")
+	# Au repos, sans autre ordre, il ne se met pas à manger dans le vide.
+	var idle := Noel.new()
+	level.add_child(idle)
+	idle._player.advance(2.2)
+	check(idle._bones.get_bone_pose_scale(idle._bones.find_bone("head")).x < 1.2, "au repos, il reste tranquille")
+	idle.queue_free()
 	ogre.walk(0.1, 1.9)
 	check(ogre._player.current_animation == "marche", "en ronde, il marche")
 	ogre.walk(0.1, Santa.SPEED[Santa.State.CHASE])
