@@ -19,7 +19,18 @@ static func create(parent: Node, kind: String, capacity: int) -> SnowTracks:
 	if kind == "feet":
 		tracks._feet = true
 		tracks.spacing = 0.7
-		lp.box(Vector3(0.15, 0.012, 0.34), Vector3.ZERO, COLOR.darkened(0.08))
+		# Semelle et talon creusés, avec le bourrelet de neige qu'ils ont repoussé.
+		for part: Array in [[Vector2(0.066, 0.115), -0.065], [Vector2(0.052, 0.07), 0.105]]:
+			for i in 12:
+				var a := Vector2.from_angle(TAU * i / 12.0)
+				var b := Vector2.from_angle(TAU * (i + 1) / 12.0)
+				var ring: Array[Vector3] = []
+				for reach: Array in [[1.0, 0.004], [1.18, 0.022], [1.42, -0.004]]:
+					for way: Vector2 in [a, b]:
+						ring.append(Vector3(way.x * part[0].x * reach[0], reach[1], part[1] + way.y * part[0].y * reach[0]))
+				lp.facet(Vector3(0, 0.002, part[1]), ring[0], ring[1], Vector3.DOWN, COLOR.darkened(0.16))
+				lp.quad(ring[0], ring[2], ring[3], ring[1], Vector3.DOWN, COLOR)
+				lp.quad(ring[2], ring[4], ring[5], ring[3], Vector3.DOWN, Color("eef5fc"))
 	else:
 		var width := 0.13 if kind == "skis" else 0.3
 		var offset := 0.17 if kind == "skis" else 0.5

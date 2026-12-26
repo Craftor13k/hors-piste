@@ -14,6 +14,7 @@ const INVITE_LIFE = 10 * 60_000; // Durée d'affichage d'une invitation.
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // Sans lettre ambiguë, pour dicter un code.
 const TICKET_LIFE = 60_000;
 const ITERATIONS = 100_000; // Maximum accepté par Cloudflare.
+const MAX_PAUSE = 8_000; // Attente la plus longue avant un essai de mot de passe.
 const MAX_SESSIONS = 10;
 const MAX_FRIENDS = 100;
 const ROOM_LIFE = 60_000; // Un salon se signale toutes les 20 s.
@@ -46,6 +47,7 @@ export class Accounts extends DurableObject {
 	constructor(ctx, env) {
 		super(ctx, env);
 		this.sql = ctx.storage.sql;
+		this.lanes = new Map(); // Essais de mot de passe qui attendent leur tour.
 		this.sql.exec(`
 			CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, name TEXT, kind TEXT, salt TEXT, hash TEXT, created INTEGER, seen INTEGER);
 			CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, key TEXT, created INTEGER);
@@ -186,6 +188,51 @@ export class Accounts extends DurableObject {
 		this.sql.exec("DELETE FROM limits WHERE expires < ?", now);
 		this.sql.exec("INSERT INTO limits VALUES (?, 1, ?) ON CONFLICT (key) DO UPDATE SET count = count + 1", key, now + HOUR);
 		return this.one("SELECT count FROM limits WHERE key = ?", key).count <= max;
+	}
+
+	/** Nombre d'échecs de cette sorte depuis une heure. */
+	misses(key) {
+		return this.one("SELECT count FROM limits WHERE key = ? AND expires > ?", key, Date.now())?.count ?? 0;
+	}
+
+	/** Attend. Les essais automatiques remplacent cette fonction. */
+	pause(ms) {
+		return new Promise((done) => setTimeout(done, ms));
+	}
+
+	/** Attend son tour dans une file : le délai double à chaque échec de trop. */
+	async hold(lane, extra) {
+		if (extra <= 0) return true;
+		const now = Date.now();
+		if (this.lanes.size > 500) for (const [name, until] of this.lanes) if (until < now) this.lanes.delete(name);
+		const start = Math.max(now, this.lanes.get(lane) ?? 0) + Math.min(MAX_PAUSE, 250 * 2 ** extra);
+		if (start - now > 2 * MAX_PAUSE) return false;
+		this.lanes.set(lane, start);
+		await this.pause(start - now);
+		return true;
+	}
+
+	/**
+	 * Se tromper de mot de passe ne bloque jamais personne. Après quelques échecs
+	 * dans l'heure, chaque essai attend seulement un peu plus, jusqu'à huit
+	 * secondes, et ceux d'un même joueur passent l'un après l'autre : essayer des
+	 * milliers de mots de passe reste impossible. Faux si trop d'essais attendent
+	 * déjà en même temps.
+	 */
+	async patience(ip, who) {
+		const all = this.misses("miss:" + who) > 200 ? 4 : 0; // On s'acharne sur ce compte, de partout.
+		return (await this.hold(ip, this.misses("miss:" + ip) - 60)) && (await this.hold(`${ip}:${who}`, Math.max(this.misses(`miss:${ip}:${who}`) - 6, all)));
+	}
+
+	/** Un mauvais mot de passe. */
+	missed(ip, who) {
+		for (const key of ["miss:" + ip, "miss:" + who, `miss:${ip}:${who}`]) this.allow(key, 0);
+		return { error: "login" };
+	}
+
+	/** Le bon : ce joueur repart de zéro. */
+	entered(ip, who) {
+		this.sql.exec("DELETE FROM limits WHERE key = ?", `miss:${ip}:${who}`);
 	}
 
 	owner(token) {
@@ -333,8 +380,9 @@ export class Accounts extends DurableObject {
 		const asked = this.owner(token);
 		if (!asked) return { error: "session" };
 		if (asked.kind !== "account") return { error: "guest" };
-		if (!this.allow(`login:${ip}`, 60) || !this.allow(`password:${asked.uid}`, 12)) return { error: "busy" };
-		if (!same(await stretch(old, asked.salt), asked.hash)) return { error: "login" };
+		if (!(await this.patience(ip, asked.key))) return { error: "wait" };
+		if (!same(await stretch(old, asked.salt), asked.hash)) return this.missed(ip, asked.key);
+		this.entered(ip, asked.key);
 		const salt = random(16);
 		const hash = await stretch(password, salt);
 		// Relu après l'attente : le compte a pu changer entre-temps.
@@ -623,11 +671,12 @@ export class Accounts extends DurableObject {
 
 	async login(name, password, ip) {
 		const key = keyOf(name);
-		if (!this.allow(`login:${ip}`, 60) || !this.allow(`login:${ip}:${key}`, 12) || !this.allow(`login:${key}`, 200)) return { error: "busy" };
+		if (!(await this.patience(ip, key))) return { error: "wait" };
 		const player = this.one("SELECT * FROM players WHERE key = ? AND kind = 'account'", key);
 		// Même calcul si le compte n'existe pas : le délai ne le révèle pas.
 		const hash = await stretch(password, player?.salt ?? "aucun");
-		if (!player || !same(hash, player.hash)) return { error: "login" };
+		if (!player || !same(hash, player.hash)) return this.missed(ip, key);
+		this.entered(ip, key);
 		// Relu après l'attente : un admin a pu enlever ce mot de passe entre-temps.
 		if (this.one("SELECT hash FROM players WHERE key = ?", key)?.hash !== player.hash) return { error: "login" };
 		return this.open(player, null, false);

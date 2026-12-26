@@ -19,6 +19,9 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform float give = 0.0; // De combien la plante se penche, à cette hauteur (Breeze).
 uniform float high = 8.0;
 uniform float now = 0.0;
+uniform float snow = 0.0; // 1 : le manteau neigeux, avec son relief, ses paillettes et ses ombres bleues.
+uniform sampler2D relief : filter_linear_mipmap, repeat_enable, hint_normal;
+varying float spark;
 varying vec3 place;
 varying vec3 facet;
 varying float stroke; // 1 sur un trait de crayon.
@@ -64,6 +67,30 @@ float pencil(vec2 at, float grain) {
 void fragment() {
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 0.92;
+	spark = 0.0;
+	if (snow > 0.5) {
+		float far = length(VERTEX);
+		vec2 at = place.xz;
+		// Des congères, puis les rides que le vent creuse, puis le grain de la neige.
+		vec2 drift = texture(relief, at * 0.021).rg - 0.5;
+		vec2 ripple = texture(relief, vec2(at.x * 0.27 + at.y * 0.07, at.y * 0.17 - at.x * 0.04) + drift * 0.12).rg - 0.5;
+		vec2 crumb = texture(relief, at * 0.83).rg - 0.5;
+		vec2 grit = texture(relief, at * 4.7).rg - 0.5;
+		vec2 lean = drift * 0.75 + ripple * 0.42 * (1.0 - smoothstep(25.0, 110.0, far)) + crumb * 0.5 * (1.0 - smoothstep(10.0, 45.0, far)) + grit * 0.5 * (1.0 - smoothstep(2.0, 11.0, far));
+		vec3 n = normalize(facet + vec3(lean.x, 0.0, lean.y));
+		NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+		// Le creux d'une ride est plus bleu que sa crête.
+		ALBEDO *= mix(vec3(0.90, 0.95, 1.0), vec3(1.0), smoothstep(-0.22, 0.12, ripple.x + crumb.y * 0.6));
+		// Chaque cristal est un petit miroir : il ne brille que sous un certain angle.
+		float level = exp2(floor(log2(max(far, 1.5) * 1.3)));
+		vec2 cell = floor(at * 110.0 / level);
+		vec3 q = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
+		q += dot(q, q.yzx + 33.33);
+		vec3 mirror = fract((q.xxy + q.yzz) * q.zyx);
+		vec3 eye = (INV_VIEW_MATRIX * vec4(normalize(VERTEX), 0.0)).xyz;
+		float turn = fract(mirror.x + dot(eye, vec3(7.0, 5.0, 9.0) * (0.6 + mirror.y)));
+		spark = step(0.965, mirror.z) * smoothstep(0.80, 0.97, turn) * (1.0 - smoothstep(18.0, 60.0, far));
+	}
 
 	vec3 side = abs(facet);
 	vec2 at = side.y > max(side.x, side.z) ? place.xz : (side.x > side.z ? place.zy : place.xy);
@@ -75,12 +102,29 @@ void light() {
 	// Du soleil, l'atténuation est une ombre portée ; d'une lampe, c'est la distance.
 	float shown = LIGHT_IS_DIRECTIONAL ? ATTENUATION : 1.0;
 	float reach = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
-	float bright = smoothstep(0.02, 0.07, facing) * smoothstep(0.35, 0.65, shown);
-	float tone = 0.6 * facing + 0.4 * mix(0.35, 0.62, smoothstep(0.28, 0.33, facing));
-	float shade = (LIGHT_IS_DIRECTIONAL ? 0.34 : 0.14) * (1.0 - stroke);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * reach * mix(shade, tone, bright);
+	if (snow > 0.5) {
+		// La lumière entre dans la neige et ressort un peu plus loin : pas de palier,
+		// une ombre douce et bleue, et un éclat rasant face au soleil.
+		float wrap = clamp((facing + 0.22) / 1.22, 0.0, 1.0);
+		float open = smoothstep(0.12, 0.88, shown);
+		float glance = pow(max(dot(-VIEW, LIGHT), 0.0), 5.0) * smoothstep(0.0, 0.25, facing) * (1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+		vec3 lit = vec3(1.02) * pow(wrap, 1.25) + vec3(0.55 * glance + 3.2 * spark * wrap);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		lit *= 0.74; // Les navigateurs additionnent les lumières plus fort.
+#endif
+		vec3 dim = vec3(0.13, 0.20, 0.34) * (0.4 + 0.6 * wrap);
+		// Même sous un soleil doré, la neige reste blanche : elle n'en prend qu'une teinte.
+		vec3 tinted = LIGHT_IS_DIRECTIONAL ? mix(LIGHT_COLOR, vec3(dot(LIGHT_COLOR, vec3(0.45, 0.4, 0.15))), 0.62) : LIGHT_COLOR;
+		DIFFUSE_LIGHT += tinted / PI * reach * mix(dim, lit, open);
+	} else {
+		float bright = smoothstep(0.02, 0.07, facing) * smoothstep(0.35, 0.65, shown);
+		float tone = 0.6 * facing + 0.4 * mix(0.35, 0.62, smoothstep(0.28, 0.33, facing));
+		float shade = (LIGHT_IS_DIRECTIONAL ? 0.34 : 0.14) * (1.0 - stroke);
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * reach * mix(shade, tone, bright);
+	}
 }"""
 
+static var _snow_relief: ImageTexture
 static var _lit: Shader
 static var _materials: Dictionary[String, Material] = {}
 static var _unit_faces: Dictionary[String, PackedVector3Array] = {}
@@ -92,12 +136,32 @@ var xf := Transform3D.IDENTITY ## Repère appliqué aux formes suivantes.
 var tone := 0.13 ## Amplitude de la variation de teinte par facette.
 
 
-## kind : "lit", "glow" (non éclairé) ou "sky" (non éclairé, sans brouillard).
+## Le relief de la neige : une texture calculée au premier usage, qui se répète.
+static func _relief() -> ImageTexture:
+	if _snow_relief == null:
+		var noise := FastNoiseLite.new()
+		noise.seed = 7
+		noise.frequency = 0.022
+		noise.fractal_octaves = 4
+		var picture := noise.get_seamless_image(256, 256)
+		picture.bump_map_to_normal_map(9.0)
+		picture.generate_mipmaps()
+		_snow_relief = ImageTexture.create_from_image(picture)
+	return _snow_relief
+
+
+## kind : "lit", "snow" (le sol enneigé), "glow" (non éclairé) ou "sky" (non
+## éclairé, sans brouillard).
 ## commit() accepte aussi "leaf" et "grass", que le vent penche (Breeze).
 static func material(kind := "lit") -> Material:
 	if not _materials.has(kind):
 		if kind == "lit":
 			_materials[kind] = lit()
+		elif kind == "snow":
+			var ground := lit()
+			ground.set_shader_parameter("snow", 1.0)
+			ground.set_shader_parameter("relief", _relief())
+			_materials[kind] = ground
 		else:
 			var m := plain()
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -372,29 +436,35 @@ static func forest(parent: Node, spots: Array[Transform3D]) -> void:
 		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## Terrain à facettes depuis une fonction de hauteur height.call(x, z). Il est fait
+## Terrain enneigé, aux pentes lissées, depuis une fonction de hauteur height.call(x, z). Il est fait
 ## de bandes : au plus huit lampes éclairent un même maillage.
 static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, step: float, tint: Callable, solid := true) -> Array[MeshInstance3D]:
 	var bands: Array[MeshInstance3D] = []
 	var faces := PackedVector3Array()
 	var rows := maxi(1, int(BAND / step))
-	var z := from.y
-	while z < to.y:
+	var wide := ceili((to.x - from.x) / step)
+	var long := ceili((to.y - from.y) / step)
+	# Une rangée de plus de chaque côté, pour connaître la pente au bord.
+	var row_size := wide + 3
+	var tall := PackedFloat32Array()
+	tall.resize(row_size * (long + 3))
+	for j in long + 3:
+		for i in row_size:
+			tall[j * row_size + i] = height.call(from.x + (i - 1) * step, from.y + (j - 1) * step)
+	for first in range(0, long, rows):
 		var lp := LowPoly.new()
-		lp.tone = 0.05
-		for row in rows:
-			var x := from.x
-			while x < to.x and z < to.y:
-				var a := Vector3(x, height.call(x, z), z)
-				var b := Vector3(x + step, height.call(x + step, z), z)
-				var c := Vector3(x + step, height.call(x + step, z + step), z + step)
-				var d := Vector3(x, height.call(x, z + step), z + step)
-				var color: Color = tint.call(x, z)
-				lp.triangle(a, b, c, color)
-				lp.triangle(a, c, d, color.darkened(0.03))
-				x += step
-			z += step
-		bands.append(lp.node(parent))
+		for j in range(first, mini(first + rows, long)):
+			for i in wide:
+				for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+					var x := from.x + (i + corner.x) * step
+					var z := from.y + (j + corner.y) * step
+					var here := (j + corner.y + 1) * row_size + i + corner.x + 1
+					lp.verts.append(Vector3(x, tall[here], z))
+					lp.norms.append(Vector3(tall[here - 1] - tall[here + 1], 2.0 * step, tall[here - row_size] - tall[here + row_size]).normalized())
+					lp.colors.append(tint.call(x, z))
+		var band := lp.node(parent, Vector3.ZERO, "snow")
+		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		bands.append(band)
 		if solid:
 			faces.append_array(lp.verts)
 	if solid:

@@ -15,6 +15,8 @@ var turn := 0.0
 var _speed := 0.0
 var _held := false
 var _slid := 0.0
+var armored := false ## Avec l'armure qu'on porte.
+var near := 26.0 ## Champ de la caméra : plus petit, on le voit de plus près.
 var _view := SubViewport.new()
 
 
@@ -41,7 +43,7 @@ func _ready() -> void:
 	lamp.rotation_degrees = Vector3(-32, 28, 0)
 	_view.add_child(lamp)
 	var camera := Camera3D.new()
-	camera.fov = 26
+	camera.fov = near
 	camera.position = Vector3(0, 1.08, 5.4)
 	_view.add_child(camera)
 	visibility_changed.connect(func() -> void:
@@ -91,6 +93,8 @@ func _process(dt: float) -> void:
 		turn += _speed * dt
 	_speed = lerpf(_speed, 0.0, minf(1.0, 4.0 * dt))
 	figure.rotation.y = FACE + turn
+	if armored:
+		figure.wear(Game.worn())
 	var hot := greeting and not _held and not Game.touch and Rect2(Vector2.ZERO, size).has_point(get_local_mouse_position())
 	figure.outline(hot)
 	figure.greet(hot, dt)

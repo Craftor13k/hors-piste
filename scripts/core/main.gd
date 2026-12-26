@@ -181,9 +181,13 @@ func _on_effect(what: String, args: Array) -> void:
 	match what:
 		"gm":
 			Net.creative[args[0]] = args[1]
+			if args[1] and level and level.downed.has(args[0]): # Debout, là où il est mort.
+				level.revive(args[0])
 			if args[0] == Net.me():
 				if player:
 					player.land(true)
+				if args[1]:
+					Game.health = Game.MAX_HEALTH
 				Game.say("Mode créatif : saute deux fois pour voler." if args[1] else "Mode survie.")
 		"say":
 			Game.say(args[0])
@@ -351,6 +355,7 @@ func _menu_scene() -> void:
 	Planet.create(level, planet, 14.5, moon.basis.z, Color("5a6ea8"), 0.45)
 	Scenery.mountains(level, Vector3(0, 0, -40), 300.0, 14, Color("46557c"))
 	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3dc"), Color("3a4a80"))
+	Backdrop.create(level, Cumulus.night(Color("7f94d0"), Color("5a6ea8")), moon.basis.z, 0.45)
 	var hill := func(x: float, z: float) -> float: return sin(x * 0.35) * 0.35 + sin(z * 0.3) * 0.3 - absf(z + 4.0) * 0.05 + maxf(0.0, absf(x) - 14.0) * 0.12
 	LowPoly.terrain(level, hill, Vector2(-60, -80), Vector2(60, 25), 3.0, func(_x: float, _z: float) -> Color: return Color("e6eef8"), false)
 	var spots: Array[Transform3D] = []

@@ -23,11 +23,13 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/game.gd` | État du joueur local (objets, chances), signaux, touches |
 
 | `scripts/core/low_poly.gd` | Maillages facettés et leur matière, sapins, forêts, terrain |
+| `scripts/core/sculpt.gd` | Formes lisses des personnages, en deux finesses |
 | `scripts/core/daylight.gd` | Lumière du lieu, pour les matières qui s'éclairent elles-mêmes |
 | `scripts/core/figure.gd` | Personnages, animations et ragdolls |
 | `scripts/core/fx.gd`, `snow_tracks.gd` | Particules et traces dans la neige |
 | `scripts/core/interactable.gd` | Objet utilisable, à viser |
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
+| `scripts/player/stride.gd`, `dash.gd` | Marche, saut et recul, aux nombres de Minecraft ; roulade et dash |
 | `scripts/player/fall.gd`, `dust.gd` | Dégâts de chute ; poussière des pas, des sauts et des glissades |
 | `scripts/player/name_tag.gd`, `aura.gd` | Nom au-dessus de la tête ; contour épais de ce que tient le gravity gun |
 | `scripts/player/skid.gd`, `shake.gd` | Glissade au sol ; secousses de la caméra |
@@ -41,7 +43,10 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/ui/fonts.gd` | Polices des titres et des textes |
 | `scripts/world/loot.gd` | Objets posés, portés, enfermés ou lâchés |
 | `scripts/world/gleam.gd` | Contour jaune et étincelles d'un objet précieux au sol |
-| `scripts/world/block_cloud.gd` | Ciel de nuages en blocs ; formes calculées d'avance par `tools/clouds.gd` |
+| `scripts/world/cumulus.gd`, `cloud_mist.gd` | Nuages, et la brume qu'on voit dedans ; formes calculées d'avance par `tools/clouds.gd` |
+| `scripts/world/backdrop.gd` | Nuages peints au fond du ciel |
+| `scripts/world/hours.gd` | Heure de la journée : soleil et couleurs du ciel |
+| `scripts/world/seat.gd` | Bancs et sièges où s'asseoir |
 | `scripts/world/planet.gd` | Planète du ciel ; son motif damassé est dessiné d'avance par `tools/planet.gd` |
 | `scripts/world/blood.gd` | Sang liquide, qui reflète la scène |
 | `scripts/world/sun_shafts.gd` | Rayons de soleil entre les nuages |
@@ -51,6 +56,7 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `web/chargement.html`, `assets/chargement.png` | Écran de chargement. L'image se refait avec `--shots=<dossier> --only=chargement` |
 | `scripts/ui/ranking.gd` | Classement ; les admins y déplacent les joueurs |
 | `scripts/ui/hero_view.gd`, `lobby_names.gd` | Personnage du menu pause ; joueurs du salon |
+| `scripts/ui/touch_pad.gd`, `flame.gd` | Un bouton tactile ; la flamme qui sert de curseur |
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/glow_button.gd` | Boutons des menus, avec leur lueur sous la souris |
 | `scripts/ui/player_list.gd` | Liste des joueurs de la partie |
@@ -125,7 +131,7 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 - `rooms` et `players` : parties en cours et joueurs, refusé à qui n'est pas admin. Le bouton caché du menu n'est qu'un confort : c'est le serveur qui vérifie.
 - `ranking` : le rang de tous les joueurs, de 0 (HT1) à 9 (LT5). Seuls les admins reçoivent le numéro de chacun, qu'il faut pour `tier`, l'opération qui change un rang. Le relais joint rang et droits à `hi`, `join` et `rights` ; en Wi-Fi, l'hôte les demande au serveur puis les annonce (`Net._rank`).
 - Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 30 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
-- Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
+- Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Après des essais ratés, la réponse tarde de plus en plus, sans jamais bloquer le joueur ; l'adresse est hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
 - Sans serveur, on joue sans pseudo.
 
@@ -161,11 +167,19 @@ Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `device
 
 ## Nuages
 
-`tools/clouds.gd` calcule six formes de cumulus sur une grille de cubes, avec la lumière de chaque bloc, et les enregistre dans `assets/clouds`. En jeu, il ne reste qu'à afficher ces maillages : pas de calcul volumique, donc utilisable sur téléphone. Chaque face connaît l'intervalle d'érosion où elle est visible ; faire varier cette érosion ajoute et retire des blocs au bord des nuages. Le style s'inspire du mod Minecraft « Create: Sky » (tous droits réservés) : aucun de ses fichiers ni de son code n'est repris ici.
+`tools/clouds.gd` empile des boules pour former six cumulus et n'en garde que la surface, enregistrée dans `assets/clouds` avec la liste des boules. `Cumulus` les peint par aplats : trois tons, et la couleur de l'heure seulement du côté du soleil. Ils sont dessinés après l'encrage, donc sans trait noir. `Cumulus.inside` mesure à quelle profondeur l'œil est dans une boule : `CloudMist` remplit alors l'écran de brume. Pas de calcul volumique à chaque pixel, donc utilisable sur téléphone.
+
+`Backdrop` peint au loin des couches de nuages plats, hors d'atteinte.
+
+`Hours` fait avancer le jour pendant la descente à ski, d'une heure par minute, de 7 h à 19 h. Ses couleurs sont dans `KEYS`. L'heure voyage dans `Resort.snapshot()` : celui qui arrive a la même que les autres. Une matière accordée par `Daylight.fit` est raccordée d'elle-même.
+
+## Neige
+
+Le sol enneigé garde la matière commune, `LowPoly.LIT`, avec `snow` à 1 : relief (congères, rides, grain) tiré d'une seule texture, ombres bleues et douces, cristaux qui brillent selon l'angle. Les normales du terrain sont lissées ; sa forme et ses collisions ne changent pas.
 
 ## Rayons de soleil
 
-`sun_shafts.gd` dessine d'abord une petite carte vue du ciel : où sont les ombres des nuages, et leurs trouées. Un seul rectangle plein écran avance ensuite dans la brume, pixel par pixel, et additionne la lumière des trouées, plus vive face au soleil. Le nombre de pas est écrit en dur dans le shader : avec une valeur variable, les navigateurs sous Windows se figent plusieurs secondes à la compilation. Le principe vient de l'observation de « Create: Sky » ; le code est original.
+`sun_shafts.gd` projette les boules des nuages sur une petite carte, vues du soleil. Un seul rectangle plein écran avance ensuite dans la brume, pixel par pixel, et additionne la lumière qui passe entre elles, plus vive face au soleil. La même carte donne l'ombre des nuages au sol. Le nombre de pas est écrit en dur dans le shader : avec une valeur variable, les navigateurs sous Windows se figent plusieurs secondes à la compilation.
 
 ## Matières et navigateurs
 
@@ -203,8 +217,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.13.0
-       git push origin v0.13.0
+       git tag v0.14.0
+       git push origin v0.14.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

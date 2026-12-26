@@ -65,7 +65,7 @@ static func night_sky(parent: Node3D, direction: Vector3, planet := Vector3.ZERO
 	stars.tone = 0.5
 	for i in 260:
 		var a := LowPoly.rand(i, 1) * TAU
-		var h := 0.08 + 0.9 * LowPoly.rand(i, 2)
+		var h := 0.2 + 0.78 * LowPoly.rand(i, 2)
 		var d := Vector3(sin(a) * (1.0 - h * 0.6), h, cos(a) * (1.0 - h * 0.6)).normalized()
 		if planet != Vector3.ZERO and d.dot(planet.normalized()) > 0.9:
 			continue # La planète cache celles de derrière.
@@ -75,9 +75,9 @@ static func night_sky(parent: Node3D, direction: Vector3, planet := Vector3.ZERO
 	stars.node(dome, Vector3.ZERO, "sky")
 
 
-## Nuages en blocs (BlockCloud), traversés par des rayons de soleil.
-static func clouds(parent: Node3D, center: Vector3, sun_dir: Vector3, count := 12, beams := true, tint := Color("fffdf6"), haze := Color("c4def5")) -> BlockCloud:
-	var sky := BlockCloud.create(parent, center, sun_dir, count, tint, haze)
+## Cumulus (Cumulus), traversés par des rayons de soleil le jour.
+static func clouds(parent: Node3D, center: Vector3, sun_dir: Vector3, count := 12, beams := true, tint := Color("fffdf6"), haze := Color("c4def5")) -> Cumulus:
+	var sky := Cumulus.create(parent, center, sun_dir, count, tint, haze)
 	if beams:
 		sky.shafts = SunShafts.create(sky, center, sun_dir.normalized())
 	return sky

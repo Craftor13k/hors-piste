@@ -6,6 +6,9 @@ extends Node3D
 ## envoie où il l'emmène.
 
 
+const CUT := 0.1 ## Part des morts coupés en deux.
+static var always_cut := false ## Pour les tests et les images.
+
 var id := ""
 var peer := 0
 var npc: Array = [] ## [sorte, numéro] si c'est un passant et non un joueur.
@@ -26,6 +29,11 @@ var _pool_size := 1.0
 var _pool_radius := 0.0
 var _last := Vector3.INF
 var _still := 0.0
+var cut := false ## Coupé en deux : le bas du corps est de son côté.
+var _low_still := 0.0
+var _low_pool := -1
+var _low_at := Vector3.INF
+var _low_up := Vector3.UP
 var _supply := 1.0 ## Le sang s'épuise à force de traîner le corps.
 
 
@@ -50,9 +58,20 @@ static func _lay(where: Level, name_id: String, owner_peer: int, who: Array, dre
 	corpse.figure.dead = true
 	corpse.add_child(corpse.figure)
 	corpse.figure.global_transform = at
-	corpse.figure.knock(impulse)
+	corpse.cut = halved(name_id)
+	corpse.figure.knock(impulse, corpse.cut)
 	corpse.handle = Interactable.create(corpse, at.origin, "Traîner le corps", Callable(), 2.4, Vector3(0.9, 0.7, 0.9))
 	return corpse
+
+
+## Un mort sur dix est coupé en deux : le même chez tout le monde, d'après son numéro.
+static func halved(name_id: String) -> bool:
+	if Game.fast and not always_cut:
+		return false
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash([name_id, Net.level_seed])
+	dice.randi()
+	return always_cut or dice.randf() < CUT
 
 
 func _ready() -> void:
@@ -133,6 +152,8 @@ func _physics_process(dt: float) -> void:
 		body.sleeping = false
 		body.linear_velocity = ((_goal - body.global_position) * 7.0).limit_length(_pull_fast)
 	_bleed(dt, body.global_position)
+	if cut:
+		_bleed_low(dt, figure.lower().global_position)
 
 
 func _bleed(dt: float, at: Vector3) -> void:
@@ -168,6 +189,29 @@ func _bleed(dt: float, at: Vector3) -> void:
 		var size := _pool_size * (0.2 + 0.8 * (1.0 - exp(-_pool_age / 6.0)))
 		_pool_radius = size
 		blood.grow(_pool, _pool_at, _pool_normal, size)
+
+
+## Le bas du corps, une fois immobile, a sa propre flaque.
+func _bleed_low(dt: float, at: Vector3) -> void:
+	if _low_at == Vector3.INF or at.distance_to(_low_at) > 0.16:
+		_low_at = at
+		_low_still = 0.0
+		_low_pool = -1
+		return
+	_low_still += dt
+	if _low_still < 0.35 or _low_still > 25.0:
+		return
+	if _low_pool < 0:
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.3, at + Vector3.DOWN * 0.9, 1))
+		if hit.is_empty():
+			return
+		_low_up = hit.normal
+		_low_pool = blood.pool(hit.position, _low_up)
+	var ground := at + Vector3.DOWN * 0.1
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.3, at + Vector3.DOWN * 0.9, 1))
+	if not hit.is_empty():
+		ground = hit.position
+	blood.grow(_low_pool, ground, _low_up, 0.65 * (0.2 + 0.8 * (1.0 - exp(-_low_still / 6.0))))
 
 
 func stains() -> int:

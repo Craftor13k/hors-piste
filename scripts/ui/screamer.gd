@@ -135,6 +135,7 @@ func play(next: Reel) -> void:
 		_voice = AudioStreamPlayer.new()
 		_voice.stream = stream
 		_voice.volume_db = LOUD
+		_voice.bus = Game.SFX
 		add_child(_voice)
 		_voice.play()
 	_night.visible = not reel.clear

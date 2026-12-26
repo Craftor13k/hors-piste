@@ -13,6 +13,7 @@ const ERRORS := {
 	"reserved": "Ce pseudo est réservé.",
 	"login": "Pseudo ou mot de passe incorrect.",
 	"busy": "Trop d'essais. Réessaie dans une heure.",
+	"wait": "Plusieurs essais en même temps. Attends quelques secondes.",
 	"admin": "Les commandes sont réservées aux admins.",
 	"unknown": "Aucun joueur n'a ce pseudo.",
 	"guest": "C'est un invité : il doit d'abord créer un compte dans Profil.",
@@ -172,7 +173,8 @@ func ask(request: Dictionary) -> Dictionary:
 	var ws := WebSocketPeer.new()
 	if Net.relay_url.is_empty() or ws.connect_to_url(Net.relay_url + "/account") != OK:
 		return {"error": "offline"}
-	var limit := Time.get_ticks_msec() + 10000
+	# Après plusieurs mauvais mots de passe, le serveur fait attendre sa réponse.
+	var limit := Time.get_ticks_msec() + (19000 if request.op in ["login", "password"] else 10000)
 	var sent := false
 	while Time.get_ticks_msec() < limit:
 		ws.poll()

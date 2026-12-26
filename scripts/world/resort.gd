@@ -34,6 +34,7 @@ var _hit_at: Dictionary[Vector2i, int] = {}
 var _punched: Dictionary[int, int] = {} ## Dernier coup de chaque joueur.
 var _chairs: Array[Node3D] = []
 var _watcher: Figure
+var hours: Hours ## Le jour seulement.
 var _ski_tracks: SnowTracks
 var _foot_tracks: SnowTracks
 var _props := LowPoly.new()
@@ -85,15 +86,21 @@ func _ready() -> void:
 		Planet.create(self, planet, 23.0, moon.basis.z, Color("1d2c58"), 0.4)
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18, Color("3a4870"))
 		Scenery.clouds(self, Vector3(0, 0, -210), moon.basis.z, 8, false, Color("7f9acf"), Color("1d2c58"))
+		Backdrop.create(self, Cumulus.night(Color("5a72ac"), Color("1d2c58")), moon.basis.z, 0.55)
 		_watcher = Figure.santa()
 		_watcher.position = ground(Vector3(-6, 0, -392))
 		add_child(_watcher)
 	else:
-		sky(Color("2f78d8"), Color("bfe0fa"), 0.42, Color("cfe4f6"), 0.0009)
+		var env := sky(Color("2f78d8"), Color("bfe0fa"), 0.42, Color("cfe4f6"), 0.0009)
 		var light := sun(Color("ffeccb"), 0.85, Vector3(-38, 38, 0))
-		Planet.create(self, Vector3(-0.42, 0.45, -0.79), 27.0, light.basis.z, Color("9cc4f0"), 0.12).day()
+		hours = Hours.create(self, env, light)
+		hours.planet = Planet.create(self, Vector3(-0.42, 0.45, -0.79), 27.0, light.basis.z, Color("9cc4f0"), 0.12)
+		hours.planet.day()
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18)
-		Scenery.clouds(self, Vector3(0, 40, -210), light.basis.z, 14, true).shade(snow, Color("4a64a0"))
+		hours.clouds = Scenery.clouds(self, Vector3(0, 40, -210), Hours.way(Hours.DAWN), 14, true)
+		hours.clouds.shade(snow, Color("4a64a0"))
+		hours.backdrop = Backdrop.create(self, Hours.palette(Hours.DAWN), Hours.way(Hours.DAWN))
+		hours.set_hour(Hours.DAWN)
 		_people()
 	_props.node(self)
 	_glow.node(self, Vector3.ZERO, "glow" if night else "lit")
@@ -233,9 +240,13 @@ func _village() -> void:
 			bulb(at + Vector3(0.6, 2.6, 0), Color("ffc27a"), 1.3, 9)
 	for p: Vector3 in [Vector3(-12, -287, 0.3), Vector3(-7, -322, 1.7), Vector3(15, -318, -1.2), Vector3(-22, -330, 0.0)]:
 		Scenery.bench(_put(p.x, p.y, p.z))
+		Seat.add(self, ground(Vector3(p.x, 0, p.y)) + Vector3.UP * 0.52, 1.5, p.z)
 	var cloths := [Color("d23c36"), Color("2d7fd1"), Color("f0b62e"), Color("2f9e5a")]
 	for i in 6:
-		Scenery.table(_put(-30.0 + (i % 3) * 5.0, -322.0 - (i / 3) * 5.5, 0.2 * i), cloths[i % 4])
+		var place := Vector3(-30.0 + (i % 3) * 5.0, 0, -322.0 - (i / 3) * 5.5)
+		Scenery.table(_put(place.x, place.z, 0.2 * i), cloths[i % 4])
+		for side: float in [-0.75, 0.75]:
+			Seat.add(self, ground(place) + Basis(Vector3.UP, 0.2 * i) * Vector3(0, 0.49, side), 1.8, 0.2 * i + (PI if side < 0.0 else 0.0))
 	for i in 3:
 		var at := Vector3(30, 0, -306.0 - i * 6.0)
 		Scenery.stall(_put(at.x, at.z, -PI / 2), cloths[i])
@@ -307,6 +318,7 @@ func _lift() -> void:
 			chair.box(Vector3(1.6, 0.05, 0.15), Vector3(0, 0, -0.18 + k * 0.17), Color("b9763f"))
 			chair.box(Vector3(1.6, 0.14, 0.05), Vector3(0, 0.2 + k * 0.2, -0.28), Color("d8463a"))
 		_chairs.append(chair.node(self))
+		Seat.add(_chairs[i], Vector3(0, 0.03, 0.0), 1.5, PI)
 	_move_chairs()
 	if not night:
 		Interactable.create(self, at + Vector3(-2.6, 1.3, 0), "Prendre le télésiège", _ride, 4.5, Vector3(0.5, 2.6, 2.4))
@@ -457,7 +469,8 @@ func _wound(key: Vector2i, amount: float, at: Vector3, push: Vector3, critical :
 	var now := Time.get_ticks_msec()
 	var rested := maxf(0.0, (now - _hit_at.get(key, now) - Game.REST) / 1000.0)
 	_hit_at[key] = now
-	Net.event("npc", [key.x, key.y, maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - amount), at, push, critical])
+	var left := maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - amount)
+	Net.event("npc", [key.x, key.y, left, at, push if left > 0.0 else Stride.hurl(push), critical])
 
 
 func shot(kind: int, key: Variant, spot: Vector3, push: Vector3) -> void:
@@ -504,7 +517,9 @@ func _strike(kind: int, i: int, left: float, at: Vector3, push: Vector3) -> void
 		if figure and not figure.down:
 			_bring(kind, who, at)
 			figure.redden()
-			who.push = Vector3(push.x, 0, push.z)
+			if not push.is_zero_approx():
+				who.speeding = Stride.knock(Vector3.ZERO, push, true)
+				who.beat = 0
 		return
 	var id := "npc:%d:%d" % [kind, i]
 	if corpses.has(id):
@@ -543,11 +558,18 @@ func _get_up(kind: int, i: int) -> void:
 
 ## Repoussé par un coup, comme un joueur. Vrai tant que l'élan dure.
 func _recoil(kind: int, who: Dictionary, dt: float) -> bool:
-	var push: Vector3 = who.get("push", Vector3.ZERO)
-	if push == Vector3.ZERO:
+	var speed: Vector3 = who.get("speeding", Vector3.ZERO)
+	if speed == Vector3.ZERO:
 		return false
-	_bring(kind, who, who.node.position + push * dt)
-	who.push = push.move_toward(Vector3.ZERO, 10.0 * dt)
+	var to: Vector3 = who.node.position + speed * dt
+	var landed := to.y <= ground(to).y and speed.y <= 0.0
+	_bring(kind, who, to)
+	if not landed:
+		who.node.position.y = maxf(to.y, who.node.position.y)
+	who.beat += 1
+	if who.beat % Stride.BEAT == 0:
+		speed = Stride.step(speed, Vector3.ZERO, landed, landed, false, false, Vector3.ZERO)
+	who.speeding = Vector3.ZERO if landed and Vector2(speed.x, speed.z).length() < 0.4 else speed
 	return true
 
 
@@ -557,11 +579,15 @@ func snapshot() -> Dictionary:
 	for key in _life:
 		var corpse: Corpse = corpses.get("npc:%d:%d" % [key.x, key.y])
 		now.npcs.append([key.x, key.y, _life[key], corpse.torso().global_position - Vector3.UP * 0.9 if corpse else Vector3.INF])
+	if hours:
+		now.hour = hours.hour
 	return now
 
 
 func restore(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
+	if hours and args[0].has("hour"):
+		hours.set_hour(float(args[0].hour))
 	for one: Array in args[0].get("npcs", []):
 		_life[Vector2i(one[0], one[1])] = one[2]
 		if one[2] > 0.0:

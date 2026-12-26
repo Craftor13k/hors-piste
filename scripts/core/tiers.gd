@@ -7,7 +7,7 @@ const NAMES: Array[String] = ["HT1", "LT1", "HT2", "LT2", "HT3", "LT3", "HT4", "
 const LOWEST := 9 ## Tout le monde commence en LT5.
 const COLORS: Array[Color] = [Color("ffd23f"), Color("ff9f43"), Color("5fd4ff"), Color("59e08a"), Color("b7c3dc")] ## Un par numéro.
 const BADGE := "ADMIN"
-const REDS: Array[Color] = [Color("ffa58f"), Color("ff3030"), Color("c8101c")] ## Son dégradé.
+const REDS: Array[Color] = [Color("ff0000"), Color("7f0000")] ## Son dégradé.
 
 
 static func clean(value: Variant) -> int:
@@ -26,7 +26,7 @@ static func color(tier: int) -> Color:
 
 ## Couleur d'une lettre du badge, de 0 (la première) à 1.
 static func red(part: float) -> Color:
-	return REDS[0].lerp(REDS[1], part * 2.0) if part < 0.5 else REDS[1].lerp(REDS[2], part * 2.0 - 1.0)
+	return REDS[0].lerp(REDS[1], clampf(part, 0.0, 1.0))
 
 
 ## Les morceaux d'un nom : [texte, couleur], lettre par lettre pour le badge.

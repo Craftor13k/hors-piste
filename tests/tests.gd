@@ -45,7 +45,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -79,7 +79,7 @@ func _open(phase: String) -> void:
 
 
 func _release() -> void:
-	for action: String in ["left", "right", "forward", "back", "run", "crouch", "jump", "interact"]:
+	for action: String in ["left", "right", "forward", "back", "run", "crouch", "dash", "jump", "interact"]:
 		Input.action_release(action)
 
 
@@ -485,11 +485,15 @@ func _test_glide() -> void:
 	Game.joystick = Vector2(-1, 0)
 	check(await _until(func() -> bool: return not level.charging, 60 * 6) and level.pos.z < z - 60.0, "s'écarter l'évite")
 	Game.joystick = Vector2.ZERO
-	# Un renne fait tomber.
+	# Un renne fait exploser, puis on repart de là.
 	level._add_deer(level.pos + Vector3(0, 0, -12), Vector3(0, 0, 10))
-	var high: float = level.pos.y
-	await _frames(30)
-	check(level._stun > 0.0 and level.deer.is_empty() and level.pos.y < high - 3.0, "un renne percuté fait perdre de l'altitude")
+	var far: float = level.pos.z
+	var booms: int = level.blasts
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 40), "percuter un renne fait exploser")
+	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() == 1 and level.deer.is_empty(), "l'aile disparaît, le pilote est projeté")
+	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 150) and level._rig.visible, "puis on repart en vol")
+	check(level.pos.z < far and level.pos.y > level.height(level.pos.x, level.pos.z) + 20.0 and level.gap > 40.0, "au même endroit, bien au-dessus du sol, le traîneau loin derrière")
+	level.deer.clear()
 	level._deer_in = 0.0
 	await _frames(1)
 	check(level.deer.size() == 1 and level.deer[0].node.position.z < level.pos.z - 80.0, "d'autres arrivent de face")
@@ -653,6 +657,10 @@ func _screenshots(folder: String) -> void:
 		await _punch_shots(folder)
 	elif only.begins_with("nature"):
 		await _nature_shots(folder, only == "nature_nuit")
+	elif only == "ciel":
+		await _sky_shots(folder)
+	elif only == "personnages":
+		await _people_shots(folder)
 	elif only == "petales":
 		await _petal_shots(folder)
 	elif only == "screamer":
@@ -726,6 +734,88 @@ func _menu_shots(folder: String) -> void:
 	await _shot(folder, "0_joueurs")
 	main.hud.show_code()
 	await _shot(folder, "0_code")
+
+
+## Les personnages de près, assis, en roulade, coupés en deux, et l'inventaire.
+func _people_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var here: Vector3 = level.ground(Vector3(4, 0, -262))
+	player.set_mode(Player.Mode.WALK)
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	_clear_people(level)
+	main.hud._root.visible = false
+	var row: Array[Figure] = [Figure.dressed([0, 0, 0, 0, 0, 0]), Figure.dressed([2, 1, 1, 2, 2, 1]), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Figure.santa()]
+	for i in row.size(): # Un support : certaines poses déplacent la figure.
+		var stand := Node3D.new()
+		level.add_child(stand)
+		stand.add_child(row[i])
+		stand.position = level.ground(here + Vector3(-2.3 + i * 1.15, 0, -3.6))
+		stand.rotation.y = PI + 0.25 * (2 - i)
+	row[2].wear(15)
+	row[1].walk(0.2, 4.3)
+	await _shot(folder, "p_groupe")
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3(-1.75, 0.05, -2.0)))
+	await _shot(folder, "p_visage")
+	row[0].sit()
+	row[1].tumble(Dash.ROLL, 0.35)
+	row[3].tumble(Dash.DASH, 0.5)
+	player.place(Transform3D(Basis.IDENTITY, here))
+	await _shot(folder, "p_poses")
+	for figure in row:
+		figure.queue_free()
+	Corpse.always_cut = true
+	level._strike(0, 0, 0.0, level.ground(here + Vector3(0.3, 0, -3.0)), Vector3(3, 3, -1))
+	level._strike(1, 0, 0.0, level.ground(here + Vector3(-1.5, 0, -3.4)), Vector3(-2, 3, -1))
+	await get_tree().create_timer(3.0).timeout
+	player._pitch = -0.35
+	player.camera.rotation.x = -0.35
+	await _shot(folder, "p_coupe")
+	Corpse.always_cut = false
+	main.hud._root.visible = true
+	var bench: Seat = level.get_children().filter(func(node: Node) -> bool: return node is Seat)[0]
+	player.sit(bench, bench.places()[0])
+	Game.view = 2
+	await _shot(folder, "p_banc")
+	Game.view = 0
+	player.stand()
+	for item: String in ["Fusible"] + Game.ARMOR + ["Tank", Game.SNIPER, "Clé du garage"]:
+		Game.add_item(item)
+	for i in [1, 2, 3, 4]:
+		Game.equip(i)
+	main.hud.hotbar.open()
+	await _shot(folder, "p_sac")
+	Account.admin = true
+	Account.tier = 2
+	Net.creative[1] = true
+	main.hud.hotbar.catalog = true
+	await _shot(folder, "p_sac_creatif")
+	main.hud.hotbar.catalog = false
+	await _shot(folder, "p_sac_admin")
+	main.hud.hotbar.close()
+	Account.admin = false
+	Account.tier = Tiers.LOWEST
+	Net.creative.clear()
+	Game.touch = true
+	main.hud.hide_menu()
+	await _shot(folder, "p_tactile")
+	Game.touch = false
+	main.hud.show_menu("Pause", "", "Reprendre", false)
+	await _shot(folder, "p_pause")
+	main.hud.show_wardrobe()
+	await _shot(folder, "p_vestiaire")
+	var sheet := Image.create_empty(Flame.SIZE.x * Flame.FRAMES, Flame.SIZE.y, false, Image.FORMAT_RGBA8)
+	for i in Flame.FRAMES:
+		sheet.blit_rect(Flame.picture(i / float(Flame.FRAMES)), Rect2i(Vector2i.ZERO, Flame.SIZE), Vector2i(i * Flame.SIZE.x, 0))
+	var shown := TextureRect.new()
+	shown.texture = ImageTexture.create_from_image(sheet)
+	shown.scale = Vector2.ONE * 3.0
+	shown.position = Vector2(100, 400)
+	main.hud.add_child(shown)
+	await _shot(folder, "p_flamme")
 
 
 ## Les onze véhicules sur la neige, puis au volant de quelques-uns.
@@ -2740,7 +2830,7 @@ func _test_hotbar() -> void:
 	check(Game.slots[3] == "Clé du grenier" and Game.slots[Game.GEAR].is_empty(), "une clé ne va pas dans l'armure")
 	_click(bar.cell(3).get_center(), true)
 	_click(bar.cell(Game.OFFHAND).get_center(), false)
-	check(Game.slots[Game.OFFHAND] == "Clé du grenier" and bar.cell(Game.OFFHAND).end.x < bar.cell(0).position.x and bar.cell(Game.GEAR).position.x > 0.0, "mais dans la seconde main, à gauche de la barre")
+	check(Game.slots[Game.OFFHAND] == "Clé du grenier" and bar.cell(Game.OFFHAND).position.x > bar.cell(8).end.x and bar.cell(Game.GEAR).end.x < bar.cell(0).position.x and not bar.outside(bar.cell(Game.GEAR).position), "mais dans la seconde main, à droite de la barre, en face de l'armure")
 	Game.swap_slots(Game.OFFHAND, 3)
 	# Fermé, l'armure portée se serre vers la seconde main ; deux écarts égaux.
 	var kept := Game.slots.duplicate()
@@ -2805,7 +2895,7 @@ func _test_ranks() -> void:
 	check(Tiers.NAMES == ["HT1", "LT1", "HT2", "LT2", "HT3", "LT3", "HT4", "LT4", "HT5", "LT5"], "dix rangs")
 	check(Tiers.clean(null) == 9 and Tiers.clean("0") == 9 and Tiers.clean(NAN) == 9 and Tiers.clean(3.0) == 3 and Tiers.clean(-4) == 0 and Tiers.clean(50) == 9, "sans rang connu, LT5")
 	var reds: Array[Color] = [Tiers.red(0.0), Tiers.red(0.5), Tiers.red(1.0)]
-	check(reds.all(func(c: Color) -> bool: return c.r > c.g and c.r > c.b) and reds[0] != reds[1] and reds[1] != reds[2], "le badge est en dégradé de rouge")
+	check(reds[0].to_html(false) == "ff0000" and reds[2].to_html(false) == "7f0000" and reds[1].r < 0.76 and reds[1].r > 0.74, "le badge va du rouge ff0000 au 7f0000")
 	await _open("ski")
 	var hud: Hud = main.hud
 	var other := _fake_player(main.player.global_position + Vector3(2, 0, -3))
@@ -3217,6 +3307,18 @@ func _test_life() -> void:
 	Game._hurt_at = -20000
 	await _frames(60)
 	check(Game.health > 52.0, "au calme, la vie revient")
+	# Mort, passer en créatif relève aussitôt, là où l'on est tombé.
+	Net.online = true
+	Game.fast = false
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), here))
+	level.death(1, Vector3.ZERO)
+	await _frames(3)
+	check(player.mode == Player.Mode.DEAD, "mort")
+	main._on_effect("gm", [1, true])
+	check(player.mode == Player.Mode.WALK and level.downed.is_empty() and Game.health == Game.MAX_HEALTH and Vector2(player.global_position.x - here.x, player.global_position.z - here.z).length() < 1.0, "le mode créatif réanime sur place")
+	main._on_effect("gm", [1, false])
+	Net.online = false
+	Game.fast = true
 	# Je réanime l'autre en gardant Agir ; une pression courte le traîne.
 	other._goal = here + Vector3(1.2, 0, 0)
 	other.global_position = other._goal
@@ -3479,7 +3581,7 @@ func _test_creative() -> void:
 	await _until(func() -> bool:
 		top[0] = maxf(top[0], player.global_position.y)
 		return player.is_on_floor() and top[0] > ground + 0.3, 90)
-	check(top[0] > ground + 0.5 and top[0] < ground + 1.2 and player.is_on_floor(), "Espace fait sauter (%.2f m)" % (top[0] - ground))
+	check(absf(top[0] - ground - 1.25) < 0.06 and player.is_on_floor(), "Espace fait sauter (%.2f m)" % (top[0] - ground))
 	await _double_jump()
 	check(not player.flying, "en survie, un double saut ne fait pas voler")
 	await _type("/gm 1")
@@ -3967,16 +4069,19 @@ func _test_walls() -> void:
 	var here := Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05
 	player.place(Transform3D(Basis.IDENTITY, here))
 	await _frames(10)
-	player.hurt(Vector3(4.5, 2.8, 0))
-	await _frames(40)
+	var hop := here.y
+	player.hurt(Punch.push(Vector3.RIGHT, false))
+	for i in 40:
+		await _frames(1)
+		hop = maxf(hop, player.global_position.y)
 	var pushed := player.global_position.x - here.x
-	check(pushed > 0.7 and pushed < 2.0, "un coup fait reculer (%.1f m)" % pushed)
+	check(pushed > 1.2 and pushed < 2.6 and hop > here.y + 0.6, "un coup fait reculer et décoller, comme dans Minecraft (%.1f m)" % pushed)
 	var ray := PhysicsRayQueryParameters3D.create(here + Vector3.UP, here + Vector3(0, 1, -20), 1)
 	var wall: Vector3 = player.get_world_3d().direct_space_state.intersect_ray(ray).position
 	player.place(Transform3D(Basis.IDENTITY, Vector3(here.x, 0.05, wall.z + 0.4)))
 	await _frames(5)
 	player.jump()
-	await _frames(14)
+	await _frames(6)
 	var before := player.global_position
 	check(not player.is_on_floor(), "en l'air")
 	player.jump()
@@ -3990,35 +4095,298 @@ func _test_walls() -> void:
 	await _until(func() -> bool: return player.is_on_floor(), 120)
 	await _frames(2)
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.8))
-	await _frames(2)
+	await _frames(4)
 	player.jump()
 	check(player.velocity.y < 0.0, "loin des murs, pas de second saut")
 
 
 func _test_clouds() -> void:
 	await _open("ski")
-	var sky: BlockCloud
+	var sky: Cumulus
 	for child in main.level.get_children():
-		if child is BlockCloud:
+		if child is Cumulus:
 			sky = child
 	check(sky != null and sky._clouds.size() >= 8, "le ciel a des nuages")
-	for i in BlockCloud.MESHES.size():
-		var mesh: ArrayMesh = load("res://assets/clouds/%s.res" % BlockCloud.MESHES[i])
-		var box := mesh.get_aabb().size
-		check(mesh.surface_get_array_len(0) > 4000 and minf(box.x, box.z) > 2.5 * box.y, "forme large et basse %d (%d faces)" % [i, mesh.surface_get_array_len(0) / 4])
+	for i in Cumulus.SHAPES:
+		var mesh: ArrayMesh = load("res://assets/clouds/cumulus_%d.res" % i)
+		var box := mesh.get_aabb()
+		check(mesh.get_meta("puffs").size() > 40 and box.size.x > 1.6 * box.size.y and box.position.y > -box.size.y * 0.2, "un tas de boules à base plate %d (%d triangles)" % [i, mesh.surface_get_array_index_len(0) / 3])
 	var cloud: Dictionary = sky._clouds[0]
 	var before: Vector3 = cloud.at
-	var edge: float = cloud.material.get_shader_parameter("erosion")
+	var size: Vector3 = cloud.node.scale
 	sky._process(20.0)
-	check(cloud.at.x != before.x and cloud.material.get_shader_parameter("erosion") != edge, "ils dérivent et changent de forme")
-	cloud.at = Vector3(BlockCloud.REACH - 0.1, 100, 0)
+	check(cloud.at.x != before.x and cloud.node.scale != size, "ils dérivent et respirent")
+	# Un vrai volume : dehors rien, dans une boule la brume, qui suit l'œil.
+	var heart: Vector4 = cloud.puffs[0]
+	var middle: Vector3 = cloud.node.transform * Vector3(heart.x, heart.y, heart.z)
+	check(sky.inside(middle) == 1.0 and sky.inside(middle + Vector3.UP * 300.0) == 0.0, "on peut entrer dans un nuage")
+	var edge: Vector3 = middle + Vector3.UP * heart.w * cloud.node.scale.y
+	while sky.inside(edge) == 1.0:
+		edge += Vector3.UP
+	check(sky.inside(edge) > 0.0, "sa brume s'épaissit peu à peu")
+	var eye := Camera3D.new()
+	main.level.add_child(eye)
+	eye.global_position = middle
+	eye.make_current()
+	sky._process(0.0)
+	check(sky.mist.visible and sky.mist.thick == 1.0, "dedans, on ne voit que la brume")
+	eye.global_position = middle + Vector3.UP * 300.0
+	sky._process(0.0)
+	check(not sky.mist.visible, "dehors, elle ne coûte rien")
+	eye.free()
+	cloud.at = Vector3(Cumulus.REACH - 0.1, 100, 0)
 	sky._process(0.01)
 	check(not cloud.node.visible, "au bord du ciel, un nuage a fondu")
 	sky._process(1.0)
 	check(cloud.at.x < 0.0, "il revient de l'autre côté")
-	check(sky.shafts != null and sky.shafts._map.get_shader_parameter("spots").size() == BlockCloud.MAX_SHADOWS, "les rayons suivent les nuages")
+	check(sky.shafts != null and sky.shafts._marks.size() == sky._clouds.size() and sky.shafts._marks[0].multimesh.instance_count == cloud.puffs.size(), "les rayons passent entre leurs boules")
 	await _open("night")
-	check(main.level.get_children().all(func(child: Node) -> bool: return not child is BlockCloud or child.shafts == null), "pas de rayons la nuit")
+	check(main.level.get_children().all(func(child: Node) -> bool: return not child is Cumulus or child.shafts == null) and main.level.hours == null, "pas de rayons la nuit")
+
+
+## Marche, course, saut, recul, roulade et dash : les nombres de Minecraft.
+func _test_strides() -> void:
+	await _on_foot()
+	var player: Player = main.player
+	var level: Node = main.level
+	var start := Transform3D(Basis.IDENTITY, level.ground(Vector3(8, 0, -285)) + Vector3.UP * 0.05)
+	var paces := []
+	for how: String in ["", "run", "crouch"]:
+		player.place(start)
+		player.stamina = 1.0
+		await _frames(5)
+		Input.action_press("forward")
+		if how:
+			Input.action_press(how)
+		await _frames(60)
+		var from := player.global_position
+		await _frames(60)
+		paces.append(Vector2(player.global_position.x - from.x, player.global_position.z - from.z).length())
+		_release()
+	check(absf(paces[0] - 4.317) < 0.06 and absf(paces[1] - 5.612) < 0.08 and absf(paces[2] - 1.295) < 0.03, "marche %.2f, course %.2f, accroupi %.2f m/s" % paces)
+	# Au sol une roulade, en l'air un dash, une fois par saut.
+	player.place(start)
+	await _frames(35)
+	var travel := func() -> float:
+		var from := player.global_position
+		await _until(func() -> bool: return player.dash.kind == Dash.NONE, 60)
+		return Vector2(player.global_position.x - from.x, player.global_position.z - from.z).length()
+	await _press(KEY_TAB)
+	check(player.dash.kind == Dash.ROLL, "Tab, au sol : une roulade")
+	var rolled: float = await travel.call()
+	player.tumble()
+	check(player.dash.kind == Dash.NONE, "il faut souffler entre deux roulades")
+	player.place(start)
+	await _frames(40)
+	player.jump()
+	await _frames(12)
+	await _press(KEY_TAB)
+	check(player.dash.kind == Dash.DASH, "Tab, en l'air : un dash")
+	var dashed: float = await travel.call()
+	check(rolled > dashed + 1.0 and dashed > 1.5 and Dash.ROLL_SPEED > Dash.DASH_SPEED, "la roulade va plus loin et plus vite (%.1f m contre %.1f)" % [rolled, dashed])
+	player.tumble()
+	check(player.dash.kind == Dash.NONE, "un seul dash par saut")
+	await _until(func() -> bool: return player.is_on_floor(), 90)
+	# Reculer quand on est tapé, à pied comme à ski, et davantage par un coup en courant.
+	var pushed := []
+	var foe := _fake_player(start.origin + Vector3(-1.5, 0, 0))
+	for how: Array in [[Player.Mode.WALK, false], [Player.Mode.WALK, true], [Player.Mode.SKI, false]]:
+		if how[0] == Player.Mode.SKI:
+			Game.wear_skis()
+		player.set_mode(how[0])
+		player.place(start)
+		player.ski_speed = 0.0
+		await _frames(30)
+		player._grace = 0.0
+		player._knocked_at = -9999
+		var from := player.global_position
+		Game.health = 100.0
+		main._on_shared(99, "hit", [1, Punch.push(Vector3.RIGHT, how[1]), 2.0, false])
+		var first := player.velocity
+		main._on_shared(99, "hit", [1, Punch.push(Vector3.RIGHT, how[1]), 2.0, false])
+		check(player.velocity == first, "deux coups collés ne s'ajoutent pas")
+		await _frames(40)
+		pushed.append(player.global_position.x - from.x)
+	check(pushed[0] > 1.0 and pushed[1] > pushed[0] * 1.5 and pushed[2] > 0.5, "recul : %.1f m, %.1f en courant, %.1f à ski" % pushed)
+	foe.free()
+	# Celui qui tape en courant est freiné, et sa cible recule.
+	Game.clear_items()
+	player.set_mode(Player.Mode.WALK)
+	player.place(start)
+	await _frames(10)
+	var walker := _bring_walker(level, 0, start.origin + Vector3(0, 0, -1.8))
+	_aim_at(player, walker.global_position + Vector3.UP * 1.2)
+	await _frames(3)
+	var before := walker.position
+	player._sprinting = true
+	player._punch_wait = 0.0
+	player.velocity = Vector3(0, 0, -5.6)
+	player.punch()
+	check(player.velocity.z > -4.0 and not player._sprinting, "un coup donné en courant freine")
+	await _frames(25)
+	check(walker.position.z < before.z - 1.0, "et repousse le passant (%.1f m)" % (before.z - walker.position.z))
+
+
+## S'asseoir : clic droit sur un banc, on y reste, les autres le voient.
+func _test_seats() -> void:
+	await _on_foot()
+	var player: Player = main.player
+	var level: Node = main.level
+	var seats: Array = level.find_children("*", "", true, false).filter(func(node: Node) -> bool: return node is Seat)
+	check(seats.size() >= 10, "des bancs, des tables et le télésiège (%d)" % seats.size())
+	var bench: Seat = level.get_children().filter(func(node: Node) -> bool: return node is Seat)[0]
+	player.place(Transform3D(bench.global_basis, bench.front(Vector3.ZERO) + bench.global_basis * Vector3(0, 0, -0.8) + Vector3.UP * 0.1))
+	await _frames(20)
+	_aim_at(player, bench.global_position)
+	await _frames(3)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(2)
+	check(player.mode == Player.Mode.SIT and player.global_position.distance_to(bench.feet_at(player._spot)) < 0.05, "clic droit : assis")
+	var other := _fake_player(bench.feet_at(player._spot))
+	other._apply(99, _state(bench.feet_at(bench.places()[0]), Player.Mode.SIT))
+	await _frames(30)
+	check(other.mode == Player.Mode.SIT and other._figure._parts[Figure.LEG_L].rotation.x > 1.0, "un autre joueur assis se voit assis")
+	player.jump()
+	await _frames(20)
+	check(player.mode == Player.Mode.WALK and player.global_position.distance_to(bench.global_position) < 2.0, "sauter relève")
+	Game.touch = true
+	_aim_at(player, bench.global_position)
+	await _frames(3)
+	var touch := InputEventAction.new() # Ce qu'envoie un bouton tactile.
+	touch.action = "interact"
+	touch.pressed = true
+	player._unhandled_input(touch)
+	await _frames(2)
+	Game.touch = false
+	check(player.mode == Player.Mode.SIT, "le bouton Agir assoit aussi, sur la place libre")
+	other.free()
+	Input.action_press("forward")
+	await _frames(5)
+	_release()
+	check(player.mode == Player.Mode.WALK, "avancer relève")
+
+
+## Un mort sur dix est coupé en deux : deux ragdolls, un os sur les jambes.
+func _test_halves() -> void:
+	Game.fast = false
+	var cuts := range(4000).filter(func(i: int) -> bool: return Corpse.halved("1:%d" % i)).size()
+	check(cuts > 320 and cuts < 480, "environ un sur dix (%d sur 4000)" % cuts)
+	check(range(50).all(func(i: int) -> bool: return Corpse.halved("2:%d" % i) == Corpse.halved("2:%d" % i)), "le même chez tout le monde")
+	Game.fast = true
+	await _on_foot()
+	var level: Node = main.level
+	Corpse.always_cut = true
+	var here: Vector3 = level.ground(Vector3(6, 0, -290))
+	level._strike(0, 0, 0.0, here, Vector3(3, 3, 0))
+	Corpse.always_cut = false
+	var corpse: Corpse = level.corpses["npc:0:0"]
+	var body := corpse.figure
+	check(corpse.cut and body.lower() != null and body._bodies.size() == 7, "un bassin séparé du torse")
+	var halves := func(from: Node) -> Array:
+		var linked := [from]
+		for i in 4:
+			for joint: ConeTwistJoint3D in body._joints:
+				var a := joint.get_node(joint.node_a)
+				var b := joint.get_node(joint.node_b)
+				if (a in linked) != (b in linked):
+					linked.append(b if a in linked else a)
+		return linked
+	var high: Array = halves.call(body.body())
+	var low: Array = halves.call(body.lower())
+	check(high.size() == 4 and low.size() == 3 and high.all(func(part: Node) -> bool: return part not in low), "deux ragdolls : tête et bras d'un côté, jambes de l'autre")
+	await _frames(150)
+	check(body.lower().global_position.distance_to(body.body().global_position) > 0.6, "les deux moitiés se séparent (%.1f m)" % body.lower().global_position.distance_to(body.body().global_position))
+	level._strike(0, 1, 0.0, here + Vector3(5, 0, 0), Vector3(3, 3, 0))
+	check(level.corpses["npc:0:1"].figure.lower() == null, "les autres restent entiers")
+
+
+## Les volumes : musique et bruitages, chacun sur sa piste, gardés d'une fois à l'autre.
+func _test_volumes() -> void:
+	var old := [Game.music, Game.sfx]
+	Game.music = 0.5
+	Game.sfx = 0.0
+	var music := AudioServer.get_bus_index(Game.MUSIC)
+	var sfx := AudioServer.get_bus_index(Game.SFX)
+	check(music > 0 and sfx > 0 and music != sfx, "deux pistes séparées")
+	check(absf(db_to_linear(AudioServer.get_bus_volume_db(music)) - 0.5) < 0.01 and AudioServer.is_bus_mute(sfx), "chacune à son volume")
+	Game.sfx = 0.25
+	check(absf(db_to_linear(AudioServer.get_bus_volume_db(sfx)) - 0.25) < 0.01 and not AudioServer.is_bus_mute(sfx) and Game.music == 0.5, "régler l'une ne change pas l'autre")
+	Game.music = old[0]
+	Game.sfx = old[1]
+
+
+## L'heure avance : doré le matin, bleu à midi, rose le soir.
+func _test_hours() -> void:
+	await _open("ski")
+	var hours: Hours = main.level.hours
+	check(hours.hour < Hours.DAWN + 0.5, "la descente commence le matin")
+	var start := hours.hour
+	hours._process(30.0)
+	check(is_equal_approx(hours.hour, start + 0.5), "l'heure avance")
+	var dawn := Hours.palette(7.0)
+	var noon := Hours.palette(12.0)
+	var dusk := Hours.palette(19.0)
+	check(dawn.glow.r > 0.95 and dawn.glow.b < 0.6 and dawn.glow.g > 0.7, "doré le matin")
+	check(noon.soft.b > noon.soft.r + 0.25 and noon.glow.b > 0.9, "blanc et bleu la journée")
+	check(dusk.glow.r > 0.95 and dusk.glow.b > dusk.glow.g, "rose le soir")
+	check([dawn, noon, dusk].all(func(now: Dictionary) -> bool: return now.lit.get_luminance() > 0.88 and now.deep.b > now.deep.r + 0.15), "mais jamais tout entiers : sommets clairs, ombres bleutées")
+	check(Hours.way(7.0).y < Hours.way(13.0).y - 0.2 and Hours.way(19.0).y < Hours.way(13.0).y - 0.2, "le soleil monte puis descend")
+	hours.set_hour(12.0)
+	check(hours._light.basis.z.is_equal_approx(Hours.way(12.0)) and hours.clouds._sun.is_equal_approx(Hours.way(12.0)), "la lumière et les nuages suivent le même soleil")
+	# Un joueur qui arrive reçoit l'heure de l'hôte.
+	var now: Dictionary = main.level.snapshot()
+	hours.set_hour(8.0)
+	main.level.restore(1, "", [now])
+	check(is_equal_approx(hours.hour, 12.0), "celui qui arrive a la même heure")
+	hours.set_hour(NAN)
+	check(hours.hour == Hours.DAWN, "une heure illisible est ignorée")
+	hours.set_hour(Hours.DUSK)
+	hours._process(100.0)
+	check(hours.hour == Hours.DUSK, "le soir dure jusqu'à la nuit")
+
+
+## Le ciel et la neige à trois heures, dans un nuage, puis de nuit.
+func _sky_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	main.hud._root.visible = false
+	var player: Player = main.player
+	player.set_mode(Player.Mode.WALK)
+	for i in 3:
+		main.level.hours.set_hour([7.1, 12.0, 18.6][i])
+		var sun := Hours.way(main.level.hours.hour)
+		for look: String in ["face", "dos"]:
+			var yaw := atan2(-sun.x, -sun.z) + (0.3 if look == "face" else PI)
+			player.place(Transform3D(Basis(Vector3.UP, yaw), main.level.ground(Vector3(0, 0, -120)) + Vector3.UP * 0.1))
+			player.set_mode(Player.Mode.WALK)
+			player._pitch = 0.2
+			player.camera.rotation.x = 0.2
+			await _shot(folder, "c_%d_%s" % [i, look])
+	main.level.hours.set_hour(9.0)
+	player._pitch = -0.4
+	player.camera.rotation.x = -0.4
+	await _shot(folder, "c_neige")
+	var eye := Camera3D.new()
+	eye.far = 1500
+	main.level.add_child(eye)
+	var cloud: Dictionary = main.level.hours.clouds._clouds[3]
+	var middle: Vector3 = cloud.node.position
+	eye.make_current()
+	for k in 3:
+		eye.look_at_from_position(middle + Vector3([170.0, 20.0, 230.0][k], [30.0, 25.0, 140.0][k], 20), middle + Vector3.UP * 20.0)
+		await _shot(folder, "c_vol_%d" % k)
+	await _open("chalet")
+	main.level.santa.active = false
+	main.player._pitch = -0.15
+	main.player.camera.rotation.x = -0.15
+	await get_tree().create_timer(6.0).timeout
+	await _shot(folder, "c_poussiere")
+	await _open("night")
+	main.player._pitch = 0.2
+	main.player.camera.rotation.x = 0.2
+	await _shot(folder, "c_nuit")
+	main.hud._root.visible = true
 
 
 func _test_look() -> void:
@@ -4031,7 +4399,7 @@ func _test_look() -> void:
 	main.hero.outline(true)
 	for i in 30:
 		main.hero.greet(true, 0.05)
-	check(main.hero._shell.size() == 6 and main.hero._shell[0].visible and main.hero._parts[Figure.ARM_R].rotation.z > 1.5, "il salue, avec un contour")
+	check(main.hero._shell.size() == main.hero.pieces().size() and main.hero._shell[0].visible and main.hero._parts[Figure.ARM_R].rotation.z > 1.5, "il salue, avec un contour")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -4857,7 +5225,17 @@ func _test_sniper() -> void:
 	await _frames(60 * 4)
 	check(santa.state == Santa.State.DAZED and santa.global_position.distance_to(at) < 0.1, "il ne bouge plus pendant cinq secondes")
 	check(await _until(func() -> bool: return santa.state != Santa.State.DAZED, 90), "puis se relève")
-	check(not santa.daze(), "enragé, il ne se laisse pas arrêter deux fois de suite")
+	_reloaded()
+	santa.global_position = player.global_position + Vector3(8, 0, 0)
+	_aim_at(player, santa.global_position + Vector3.UP * 1.2)
+	await _frames(3)
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(santa.state == Santa.State.DAZED, "une deuxième balle le touche aussi")
+	await _frames(60 * 3)
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(60 * 3)
+	check(santa.state == Santa.State.DAZED and santa._figure.position.y < -0.2, "et une troisième, à genoux, l'y laisse cinq secondes de plus")
 	santa.active = false
 
 
@@ -5095,6 +5473,23 @@ func _test_petals() -> void:
 		check(layer.petals.size() > 10, "aussi dans %s" % screen[0])
 		screen[2].call()
 		await _frames(40)
+	# Rouge partout, sauf dans l'inventaire : la couleur de son rang.
+	check(layer.tint.call() == Petals.RED, "rouge")
+	hud.hotbar.open()
+	check(layer.tint.call() == Tiers.color(hud.hotbar.tier()), "de la couleur du rang dans l'inventaire")
+	layer.petals.clear()
+	await wave.call()
+	check(layer.petals.size() > 5, "des pétales y tombent")
+	hud.hotbar.close()
+	# Il prend feu, brûle lentement, puis disparaît.
+	var lit := {"age": 0.0, "wait": 1.0, "burn": 3.0}
+	var parts := []
+	for age: float in [0.5, 2.5, 4.0]:
+		lit.age = age
+		parts.append(Petals.burnt(lit))
+	check(parts[0] == 0.0 and is_equal_approx(parts[1], 0.5) and parts[2] == 1.0 and Petals.BURN.x >= 2.0, "il brûle lentement jusqu'au bout")
+	var flame := Flame.picture(0.0)
+	check(flame.get_pixelv(Vector2i(Flame.SIZE.x / 2 - 3, Flame.SIZE.y - 12)).r > 0.9 and flame.get_pixel(Flame.SIZE.x - 1, 0).a == 0.0, "le curseur est une flamme")
 	# Un pétale tombe comme une plume : lentement, en se balançant.
 	var petal := {"at": Vector2(600, 0), "vel": Vector2.ZERO, "swing": 0.3, "rate": 2.6, "turn": 0.0, "spin": 0.2, "flip": 0.0, "size": 9.0, "age": 0.0, "down": 0.0}
 	var fastest := 0.0
@@ -5568,7 +5963,7 @@ func _test_punch() -> void:
 	await _frames(4)
 	player.punch()
 	check(hits[5][3] == false and glints.call() == 0, "en montant, un coup ordinaire")
-	check(await _until(func() -> bool: return player.plunging(), 60), "puis on redescend")
+	check(await _until(func() -> bool: return player.plunging() and player.global_position.y < hall.y + 0.7, 60), "puis on redescend")
 	player._punch_wait = 0.0
 	player.punch()
 	check(hits[6][3] == true and is_equal_approx(hits[6][2], Punch.DAMAGE * Punch.CRITICAL), "en descendant, un coup critique fait plus mal")

@@ -13,6 +13,8 @@ signal hurt_taken(amount: float)
 signal noise_made(position: Vector3, radius: float)
 
 const MAX_CHANCES := 3
+const MUSIC := &"Musique" ## Pistes du son, voir _set_bus().
+const SFX := &"Bruitages"
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
@@ -67,6 +69,15 @@ var joystick := Vector2.ZERO
 var look_delta := Vector2.ZERO
 var sensitivity := 1.0 ## Souris, toucher et manette.
 var fov := 75.0
+## Volumes, de 0 à 1, chacun sur sa piste.
+var music := 1.0:
+	set(value):
+		music = value
+		_set_bus(MUSIC, value)
+var sfx := 1.0:
+	set(value):
+		sfx = value
+		_set_bus(SFX, value)
 var last_rumble := 0.0
 var rocket := -1.0 ## Réserve de la fusée du deltaplane, -1 ailleurs.
 var _listening := false ## La page suit l'inclinaison du téléphone.
@@ -76,6 +87,8 @@ var _pad := -1 ## Manette en cours d'utilisation, -1 si on joue autrement.
 
 
 func _ready() -> void:
+	for bus: StringName in [MUSIC, SFX]:
+		_set_bus(bus, 1.0)
 	Fonts.apply()
 	_gamepad("left", JOY_AXIS_LEFT_X, -1.0)
 	_gamepad("right", JOY_AXIS_LEFT_X, 1.0)
@@ -89,6 +102,7 @@ func _ready() -> void:
 	_gamepad("slot_after", -1, 0.0, JOY_BUTTON_DPAD_RIGHT)
 	_gamepad("run", -1, 0.0, JOY_BUTTON_LEFT_STICK)
 	_gamepad("crouch", -1, 0.0, JOY_BUTTON_B)
+	_gamepad("dash", -1, 0.0, JOY_BUTTON_Y)
 	_gamepad("jump", -1, 0.0, JOY_BUTTON_RIGHT_SHOULDER)
 	_gamepad("interact", -1, 0.0, JOY_BUTTON_A)
 	_gamepad("zoom", -1, 0.0, JOY_BUTTON_LEFT_SHOULDER)
@@ -114,10 +128,23 @@ func _ready() -> void:
 		Controls.load_from(settings)
 		sensitivity = _number(settings.get_value("commandes", "sensibilité", 1.0), 0.1, 3.0, 1.0)
 		fov = _number(settings.get_value("commandes", "fov", 75.0), 50.0, 100.0, 75.0)
+		music = _number(settings.get_value("son", "musique", 1.0), 0.0, 1.0, 1.0)
+		sfx = _number(settings.get_value("son", "bruitages", 1.0), 0.0, 1.0, 1.0)
 		look = Look.clean(settings.get_value("joueur", "look", []))
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
 		if can_fullscreen and not on_web and settings.get_value("display", "fullscreen", false):
 			set_fullscreen(true)
+
+
+## Règle le volume d'une piste, qu'on crée au besoin.
+func _set_bus(bus: StringName, volume: float) -> void:
+	var i := AudioServer.get_bus_index(bus)
+	if i < 0:
+		i = AudioServer.bus_count
+		AudioServer.add_bus(i)
+		AudioServer.set_bus_name(i, bus)
+	AudioServer.set_bus_volume_linear(i, volume)
+	AudioServer.set_bus_mute(i, volume <= 0.0)
 
 
 func _number(value: Variant, low: float, high: float, other: float) -> float:
@@ -191,6 +218,8 @@ func save_settings() -> void:
 	settings.set_value("tactile", "boutons", pads)
 	settings.set_value("commandes", "sensibilité", sensitivity)
 	settings.set_value("commandes", "fov", fov)
+	settings.set_value("son", "musique", music)
+	settings.set_value("son", "bruitages", sfx)
 	Controls.save_to(settings)
 	settings.save(SETTINGS)
 

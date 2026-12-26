@@ -20,6 +20,8 @@ var _worn: Array[int] = [] ## Sa tenue, pour voir qu'il en a changé.
 var tag := NameTag.new()
 var dust := Dust.new()
 var _leaping := false
+var _tumble := Dash.NONE ## Roulade ou dash en cours, et depuis combien de temps.
+var _tumbled := 0.0
 var _breath: CPUParticles3D
 var _breath_in := 1.0
 var cold := false
@@ -51,7 +53,7 @@ func _refresh() -> void:
 
 
 func can_fall() -> bool:
-	return visible and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI]
+	return visible and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT]
 
 
 func knock(impulse: Vector3) -> void:
@@ -131,6 +133,12 @@ func _apply(id: int, state: Array) -> void:
 	invisible = int(state[6]) & 1 == 1
 	_figure.wear(int(state[6]) >> 1 & 15)
 	sliding = int(state[6]) >> 5 & 1 == 1
+	var tumbling := int(state[6]) >> 6 & 3
+	if tumbling != _tumble and tumbling <= Dash.DASH:
+		_tumble = tumbling
+		_tumbled = 0.0
+		if tumbling != Dash.NONE:
+			dust.puff(0.7)
 	var held := int(state[7]) if mode in [Player.Mode.WALK, Player.Mode.SKI] else 0
 	_figure.carry(_item(held % 64), _item(held / 64))
 	_figure.aim = _pitch
@@ -172,7 +180,7 @@ func _process(dt: float) -> void:
 	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and not invisible and not Net.is_vanished(peer)
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
-	if not _figure.down:
+	if _tumble == Dash.NONE and mode != Player.Mode.SIT and not _figure.down:
 		_figure.lie(dt, sliding, crouching, Figure.along(_motion, _yaw))
 	_kick_up()
 	if mode != Player.Mode.DOWN:
@@ -181,6 +189,11 @@ func _process(dt: float) -> void:
 		_figure.pose(0.0, -0.5)
 	elif mode == Player.Mode.RIDE:
 		_figure.pose(1.2, 1.1)
+	elif mode == Player.Mode.SIT:
+		_figure.sit()
+	elif _tumble != Dash.NONE:
+		_tumbled += dt
+		_figure.tumble(_tumble, _tumbled / Dash.length(_tumble))
 	elif not sliding:
 		_figure.walk(dt, _speed)
 	_breath_in -= dt

@@ -91,7 +91,7 @@ var _aim_look := []
 var _scope := Scope.new()
 var petals: Petals
 var _touch := Node2D.new()
-var _knob := Sprite2D.new()
+var _knob := Node2D.new()
 var _stick_finger := -1
 var _look_finger := -1
 var _stick_origin := Vector2.ZERO
@@ -158,7 +158,7 @@ func _ready() -> void:
 	editor.setup(self)
 	editor.closed.connect(_leave_editor)
 	add_child(editor)
-	petals = Petals.create(self, browsing) # En dernier : au-dessus de tous les menus.
+	petals = Petals.create(self, browsing, func() -> Color: return Tiers.color(hotbar.tier()) if hotbar.opened and not menu_open() else Petals.RED) # En dernier : au-dessus de tous les menus.
 	Game.objective_changed.connect(func(text: String) -> void: _objective.text = text)
 	Game.prompt_changed.connect(func(text: String) -> void:
 		_prompt.text = "" if text.is_empty() else ("[Agir]  " if _touch.visible else "[%s]  " % Controls.name_of("interact")) + text
@@ -190,10 +190,20 @@ func _item(text: String, main := false) -> Button:
 
 ## Tous les menus sont à gauche, centrés en hauteur, quelle que soit leur taille.
 func _place_menu() -> void:
-	_dim.visible = _menu.visible and (not _home or _wide)
+	# Au vestiaire, le personnage doit rester bien éclairé.
+	_dim.visible = _menu.visible and (not _home or (_wide and not wardrobe.visible))
+	_frame_hero(wardrobe.visible)
 	var screen := _root.size
 	_menu.size = _menu.get_combined_minimum_size()
 	_menu.position = Vector2(56, maxf(8.0, (screen.y - _menu.size.y) / 2.0))
+
+
+## En pause, mon personnage reste discret ; au vestiaire, on ne voit que lui.
+func _frame_hero(big: bool) -> void:
+	mirror.anchor_left = 0.55 if big else 0.7
+	mirror.anchor_right = 0.97 if big else 0.95
+	mirror.anchor_top = 0.05 if big else 0.2
+	mirror.anchor_bottom = 0.98 if big else 0.8
 
 
 func _build_menu() -> void:
@@ -323,10 +333,7 @@ func _build_menu() -> void:
 	_back.pressed.connect(go_back)
 	_quit.pressed.connect(show_quit)
 	mirror.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mirror.anchor_left = 0.56
-	mirror.anchor_right = 0.96
-	mirror.anchor_top = 0.06
-	mirror.anchor_bottom = 0.98
+	_frame_hero(false)
 	mirror.clicked.connect(func() -> void:
 		if mirror.greeting:
 			show_wardrobe())
@@ -752,10 +759,14 @@ func _process(dt: float) -> void:
 	_name_touch(hotbar.player if is_instance_valid(hotbar.player) else null)
 	if _menu.visible:
 		_place_menu()
+	if browsing():
+		Flame.dance()
 	who.visible = not menu_open() and Game.held("players")
 	_vanish.visible = Account.admin and ((_menu.visible and not editor.opened) or hotbar.opened)
 	_vanish.set_pressed_no_signal(Net.vanishing)
-	_health.visible = hotbar.visible and not menu_open() and not Net.is_creative(Net.me())
+	_vanish.position = hotbar.frame().position + Vector2(Hotbar.INSET, 142) if hotbar.opened and not _menu.visible else Vector2(_root.size.x - 242.0, 96)
+	_objective.visible = not _menu.visible and not hotbar.opened
+	_health.visible = hotbar.visible and not hotbar.opened and not menu_open() and not Net.is_creative(Net.me())
 	_version.visible = not hotbar.opened # L'armure prend sa place.
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
@@ -832,18 +843,20 @@ func _open_chat(start: String) -> void:
 
 func _build_touch() -> void:
 	add_child(_touch)
-	_knob.texture = _disc(110)
-	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
+	_knob.draw.connect(func() -> void:
+		TouchPad.plate(_knob, Rect2(Vector2.ONE * -55, Vector2.ONE * 110), float(_knob.get_meta("chosen", false)))
+		_knob.draw_set_transform(Vector2.ZERO, PI / 4)
+		_knob.draw_rect(Rect2(-11, -11, 22, 22), GlowButton.PALE, false, 2.0)
+		_knob.draw_rect(Rect2(-4, -4, 8, 8), GlowButton.RED))
 	_touch.add_child(_knob)
-	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)],
+	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)], ["dash", "Roulade", Vector2(-250, -220)],
 			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
 		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen): # Jamais dans l'application.
 			continue
 		var side := 84 if top else 110
-		var button := TouchScreenButton.new()
-		button.texture_normal = _disc(side)
+		var button := TouchPad.create(spec[1], side)
 		button.action = spec[0]
 		button.set_meta("action", spec[0])
 		button.set_meta("id", spec[0] if spec[0] != "" else "écran")
@@ -854,16 +867,7 @@ func _build_touch() -> void:
 			button.released.connect(func() -> void:
 				if not editor.opened:
 					Game.set_fullscreen(not Game.fullscreen))
-		button.self_modulate = Color(0.08, 0.14, 0.3, 0.6)
 		button.set_meta("corner", spec[2])
-		var label := Label.new()
-		label.text = spec[1]
-		label.size = Vector2(side, side)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_color_override("font_color", Color.WHITE)
-		label.add_theme_color_override("font_shadow_color", Fonts.side(Color.WHITE))
-		button.add_child(label)
 		_touch.add_child(button)
 	get_viewport().size_changed.connect(_layout_touch)
 	_layout_touch()
@@ -887,9 +891,11 @@ func _name_touch(player: Player) -> void:
 			names["hit"] = gun[0]
 			if player.target == null:
 				names["interact"] = gun[1]
+		if player.mode == Player.Mode.SKI or not player.is_on_floor():
+			names["dash"] = "Dash"
 	for child in _touch.get_children():
-		if child is TouchScreenButton and child.get_child_count() > 0:
-			(child.get_child(0) as Label).text = names.get(child.get_meta("id"), child.get_meta("title"))
+		if child is TouchPad:
+			(child as TouchPad).title = names.get(child.get_meta("id"), child.get_meta("title"))
 
 
 ## Place chaque commande : à l'endroit choisi par le joueur, sinon par défaut.
@@ -942,7 +948,11 @@ func pad_at(point: Vector2) -> String:
 
 func highlight(id: String) -> void:
 	for child: Node2D in _touch.get_children():
-		child.self_modulate = Color("ff7a1acc") if _id_of(child) == id else Color(0.08, 0.14, 0.3, 0.6)
+		if child is TouchPad:
+			(child as TouchPad).chosen = _id_of(child) == id
+		else:
+			child.set_meta("chosen", _id_of(child) == id)
+			child.queue_redraw()
 
 
 ## Pendant le réglage, les boutons ne déclenchent rien.
@@ -962,21 +972,6 @@ func _leave_editor() -> void:
 	_touch.visible = false
 	_menu.visible = true
 	_show_only(_pause_buttons() if _paused else _home_buttons())
-
-
-func _disc(size: int) -> Texture2D:
-	var gradient := Gradient.new()
-	gradient.set_color(0, Color.WHITE)
-	gradient.set_color(1, Color(1, 1, 1, 0))
-	gradient.add_point(0.94, Color.WHITE)
-	var texture := GradientTexture2D.new()
-	texture.gradient = gradient
-	texture.fill = GradientTexture2D.FILL_RADIAL
-	texture.fill_from = Vector2(0.5, 0.5)
-	texture.fill_to = Vector2(1.0, 0.5)
-	texture.width = size
-	texture.height = size
-	return texture
 
 
 func _on_button(point: Vector2) -> bool:
