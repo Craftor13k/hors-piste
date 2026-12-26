@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -353,6 +353,7 @@ func _test_cell() -> void:
 	level._crawl(Vector2i(Maze.SHIFT + 12, 5))
 	level.santa.active = true
 	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 14, 5)))
+	level.santa.rotation.y = PI / 2 # Face au joueur : sinon sa ronde l'emmène parfois ailleurs.
 	check(await _until(func() -> bool: return level.downed.has(Net.me()) or level.in_cell(main.player.feet()), 300), "le gardien nous attrape")
 	check(await _until(func() -> bool: return level.in_cell(main.player.feet()), 900), "et nous ramène en cellule")
 	check(level.tune().is_empty(), "sans musique : personne n'en a demandé")
@@ -2340,6 +2341,47 @@ func _test_catch() -> void:
 		santa.active = true
 		check(await _until(func() -> bool: return Game.chances == 2, 5), "contact %s : attrapé" % case[0])
 		await _frames(3)
+	# Après avoir attrapé quelqu'un, il repart à pied de là où il est.
+	Game.chances = 3
+	santa.active = false
+	santa.reset_to(hall)
+	santa.rotation.y = PI / 2
+	player.place(Transform3D(Basis.IDENTITY, hall + Vector3(-0.8, 0.05, 0)))
+	await _frames(1)
+	santa.active = true
+	var leap := 0.0
+	var last := santa.global_position
+	for i in 240:
+		await _frames(1)
+		leap = maxf(leap, santa.global_position.distance_to(last))
+		last = santa.global_position
+	check(Game.chances == 2 and leap < 0.3, "après une capture, il ne se téléporte pas (%.2f m)" % leap)
+	check(last.distance_to(hall) > 2.0, "il s'éloigne à pied")
+	# Celui qui se réveille à côté de lui a le temps de partir.
+	santa.active = false
+	Game.chances = 3
+	var near := level.spawn().origin as Vector3
+	santa.reset_to(near)
+	player.place(Transform3D(Basis.IDENTITY, near))
+	level.death(1, Vector3.ZERO)
+	await _until(func() -> bool: return Game.chances == 2, 60)
+	santa.active = true
+	await _frames(120)
+	check(Game.chances == 2, "au réveil, il ne nous attrape pas aussitôt")
+	# Lâché dans un mur par un gravity gun, il en ressort en marchant.
+	santa.active = false
+	player.set_mode(Player.Mode.HIDDEN)
+	santa.reset_to(Maze.world(Vector2i(0, 7)))
+	santa.active = true
+	santa._airborne = true
+	leap = 0.0
+	last = santa.global_position
+	for i in 240:
+		await _frames(1)
+		leap = maxf(leap, santa.global_position.distance_to(last))
+		last = santa.global_position
+	check(leap < 0.3 and level.maze.walkable(Maze.cell_of(last)), "lâché dans un mur, il en sort à pied (%.2f m)" % leap)
+	player.set_mode(Player.Mode.WALK)
 	# Le joueur sprinte droit sur lui et tente de le traverser.
 	Game.chances = 3
 	santa.active = false
@@ -3575,6 +3617,11 @@ func _test_music() -> void:
 	box._chased_at = -9999
 	await _frames(3)
 	check(box.track == "horreur", "puis s'arrête")
+	# Dans un navigateur, Godot décoderait chaque musique d'un bloc : le jeu gelait.
+	Game.on_web = true
+	box._play("chasse")
+	check(box._now.stream != box._streams["chasse"] and box._asked == ["chasse", true], "dans un navigateur, c'est lui qui joue la musique, pas Godot")
+	Game.on_web = false
 	var before := [box.clicks, box.taps]
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
@@ -3589,6 +3636,26 @@ func _test_music() -> void:
 	await _write(KEY_K, "k")
 	check(box.taps == before[1] + 1, "un caractère écrit dans le chat, oui")
 	main.hud.chat.close()
+
+
+## La souris ne fait pas sauter la vue dans un navigateur.
+func _test_steady() -> void:
+	await _open("ski")
+	var player: Player = main.player
+	Game.on_web = true
+	var turned := func(by: float) -> float:
+		var from := player.rotation.y
+		player._glance(Vector2(by, 0))
+		return absf(angle_difference(from, player.rotation.y))
+	player._stepped = Time.get_ticks_msec()
+	check(turned.call(80.0) > 0.1, "un geste vif tourne la vue")
+	check(turned.call(900.0) == 0.0, "un à-coup du navigateur est ignoré")
+	player._stepped = Time.get_ticks_msec() - 800
+	check(turned.call(200.0) == 0.0, "après un gel, le mouvement accumulé aussi")
+	await _frames(2)
+	check(turned.call(80.0) > 0.1, "puis la souris répond de nouveau")
+	Game.on_web = false
+	check(turned.call(900.0) > 1.0, "sur PC, rien n'est filtré")
 
 
 ## Une touche qui écrit ce caractère.
@@ -4485,6 +4552,16 @@ func _test_creative() -> void:
 	player.global_position = level.downed[99].torso().global_position + Vector3(0.8, 0, 0)
 	player.interact()
 	check(level.downed.is_empty(), "en créatif, réanimer est immédiat")
+	# Revenu au départ, son ancien corps ne brille plus ; le nouveau, si.
+	level.death(99, Vector3.ZERO)
+	await _frames(30)
+	var old_body: Corpse = level.downed[99]
+	level._respawn(99, 3)
+	other.mode = Player.Mode.WALK
+	level.death(99, Vector3.ZERO)
+	await _frames(30)
+	var lit := func(corpse: Corpse) -> bool: return corpse.figure._shell.any(func(shell: Node3D) -> bool: return shell.visible)
+	check(level.downed[99] != old_body and lit.call(level.downed[99]) and not lit.call(old_body), "seul le corps actuel d'un joueur brille à travers les murs")
 	other.free()
 	await _type("/gm 1")
 	await _open("ski")
@@ -5050,7 +5127,7 @@ func _test_volumes() -> void:
 	var music := AudioServer.get_bus_index(Game.MUSIC)
 	var sfx := AudioServer.get_bus_index(Game.SFX)
 	check(music > 0 and sfx > 0 and music != sfx, "deux pistes séparées")
-	check(absf(db_to_linear(AudioServer.get_bus_volume_db(music)) - 0.5) < 0.01 and AudioServer.is_bus_mute(sfx), "chacune à son volume")
+	check(absf(db_to_linear(AudioServer.get_bus_volume_db(music)) - 0.5 * 0.3) < 0.01 and AudioServer.is_bus_mute(sfx), "chacune à son volume, la musique à 30 % de sa force au plus")
 	Game.sfx = 0.25
 	check(absf(db_to_linear(AudioServer.get_bus_volume_db(sfx)) - 0.25) < 0.01 and not AudioServer.is_bus_mute(sfx) and Game.music == 0.5, "régler l'une ne change pas l'autre")
 	Game.music = old[0]

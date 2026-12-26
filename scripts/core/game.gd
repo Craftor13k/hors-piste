@@ -14,6 +14,7 @@ signal noise_made(position: Vector3, radius: float)
 
 const MAX_CHANCES := 3
 const MUSIC := &"Musique" ## Pistes du son, voir _set_bus().
+const LOUDEST := 0.3 ## Force réelle de la musique quand son réglage est à 100 %.
 const SFX := &"Bruitages"
 const SETTINGS := "user://settings.cfg"
 
@@ -88,7 +89,7 @@ var fov := 75.0
 var music := 1.0:
 	set(value):
 		music = value
-		_set_bus(MUSIC, value)
+		_set_bus(MUSIC, value * LOUDEST)
 var sfx := 1.0:
 	set(value):
 		sfx = value
@@ -103,7 +104,7 @@ var _pad := -1 ## Manette en cours d'utilisation, -1 si on joue autrement.
 
 func _ready() -> void:
 	for bus: StringName in [MUSIC, SFX]:
-		_set_bus(bus, 1.0)
+		_set_bus(bus, LOUDEST if bus == MUSIC else 1.0)
 	Fonts.apply()
 	_gamepad("left", JOY_AXIS_LEFT_X, -1.0)
 	_gamepad("right", JOY_AXIS_LEFT_X, 1.0)
@@ -144,7 +145,7 @@ func _ready() -> void:
 		Controls.load_from(settings)
 		sensitivity = _number(settings.get_value("commandes", "sensibilité", 1.0), 0.1, 3.0, 1.0)
 		fov = _number(settings.get_value("commandes", "fov", 75.0), 50.0, 100.0, 75.0)
-		music = _number(settings.get_value("son", "musique", 1.0), 0.0, 1.0, 1.0)
+		music = _number(settings.get_value("son", "volume_musique", minf(1.0, _number(settings.get_value("son", "musique", 1.0), 0.0, 1.0, 1.0) / LOUDEST)), 0.0, 1.0, 1.0)
 		sfx = _number(settings.get_value("son", "bruitages", 1.0), 0.0, 1.0, 1.0)
 		look = Look.clean(settings.get_value("joueur", "look", []))
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
@@ -234,7 +235,7 @@ func save_settings() -> void:
 	settings.set_value("tactile", "boutons", pads)
 	settings.set_value("commandes", "sensibilité", sensitivity)
 	settings.set_value("commandes", "fov", fov)
-	settings.set_value("son", "musique", music)
+	settings.set_value("son", "volume_musique", music)
 	settings.set_value("son", "bruitages", sfx)
 	Controls.save_to(settings)
 	settings.save(SETTINGS)

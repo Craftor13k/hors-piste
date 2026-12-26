@@ -14,6 +14,7 @@ const VIEW_COS := 0.42
 const CATCH_DISTANCE := 1.3
 const CLOSET_DISTANCE := 2.1
 const STRIDE := 0.95 ## Mètres entre deux de ses pas, qui font trembler le plancher.
+const MERCY := 8.0 ## Secondes de répit pour qui vient de se réveiller au départ.
 const DAZE := 5.0 ## Secondes à genoux après chaque balle.
 
 var state := State.PATROL
@@ -38,6 +39,7 @@ var _towed := 0.0 ## Secondes pendant lesquelles un gravity gun le tient encore.
 var _airborne := false
 var _fall := Vector3.ZERO
 var _strode := 0.0
+var _spared: Dictionary[int, float] = {} ## Joueur -> répit qu'il lui reste.
 var _dazed := 0.0
 var _bow := 0.0 ## 1 : à genoux.
 
@@ -70,7 +72,7 @@ func hear(where: Vector3, radius: float) -> void:
 ## Il ne peut ni voir ni toucher un joueur en créatif, invisible ou caché.
 func _ignored(target: Node3D) -> bool:
 	var peer := (target as Avatar).peer if target is Avatar else Net.me()
-	return target.invisible or Net.is_creative(peer) or Net.is_vanished(peer)
+	return _spared.has(peer) or target.invisible or Net.is_creative(peer) or Net.is_vanished(peer)
 
 
 func _hittable(target: Node3D) -> bool:
@@ -110,7 +112,28 @@ func touches(target: Node3D) -> bool:
 		and not _blocked(global_position + Vector3.UP * 0.8, target.feet() + Vector3.UP * 0.8)
 
 
+## Il vient d'attraper quelqu'un : il repart à pied, loin de l'endroit donné.
+func walk_away(from: Vector3) -> void:
+	state = State.PATROL
+	_prey = null
+	_saw_hiding = false
+	_unseen = 99.0
+	_wait = 1.0
+	var far := global_position
+	for i in 8:
+		var to := maze.random_floor(Maze.storey_at(global_position.y))
+		if to.distance_to(from) > far.distance_to(from):
+			far = to
+	_go_to(far)
+
+
+func spare(peer: int) -> void:
+	_spared[peer] = MERCY
+
+
+## Pour les tests seulement : dans une partie, il ne se téléporte jamais.
 func reset_to(where: Vector3) -> void:
+	_spared.clear()
 	global_position = where
 	_airborne = false
 	state = State.PATROL
@@ -175,12 +198,12 @@ func _drop(dt: float) -> void:
 		return
 	global_position.y = under
 	_airborne = false
-	if not maze.walkable(Maze.cell_of(global_position)):
-		global_position = maze.graph.get_point_position(maze.graph.get_closest_point(global_position))
 	state = State.SEARCH
 	_search_left = 8.0
 	_last_seen = global_position
 	_path.clear()
+	if not maze.walkable(Maze.cell_of(global_position)): # Dans un meuble ou un mur : il en sort à pied.
+		_path.append(maze.graph.get_point_position(maze.graph.get_closest_point(global_position)))
 
 
 ## État reçu de l'hôte.
@@ -196,6 +219,10 @@ func _physics_process(dt: float) -> void:
 		_breath_in = 1.4 if state == State.CHASE else 2.6
 		_breath.restart()
 	_kneel(dt)
+	for peer: int in _spared.keys():
+		_spared[peer] -= dt
+		if _spared[peer] <= 0.0:
+			_spared.erase(peer)
 	if puppet:
 		_replay(dt)
 		return

@@ -466,7 +466,7 @@ func _on_caught(victim: Node3D) -> void:
 		await get_tree().create_timer(2.6, false).timeout
 	if not is_inside_tree():
 		return
-	santa.reset_to(Maze.world(Maze.find("S")[0]))
+	santa.walk_away(spawn().origin)
 	santa.active = true
 	_catching = false
 
@@ -488,6 +488,19 @@ func _caught(peer: int) -> void:
 	if player.hide_spot:
 		player.hide_spot.prompt = "Se cacher"
 	death(peer, push, 0.7)
+
+
+## Il reste là où il est : qui se réveille au départ a le temps de s'éloigner.
+func _respawn(peer: int, chances: int) -> void:
+	if downed.has(peer):
+		santa.spare(peer)
+	super(peer, chances)
+
+
+func _wake_all(chances: int) -> void:
+	for peer in downed:
+		santa.spare(peer)
+	super(chances)
 
 
 ## Revenir tout seul coûte une chance, sauf la dernière.
@@ -545,9 +558,9 @@ func _show_storeys() -> void:
 	var close := here > 0 and _attic_holes.any(func(at: Vector3) -> bool: return Vector2(at.x - p.x, at.z - p.z).length() < 10.0)
 	for f in _storeys.size():
 		_storeys[f].visible = close or (here < 2) == (f < 2)
-	# Un corps à terre se devine à travers les murs.
-	for peer in downed:
-		downed[peer].figure.outline(peer != Net.me(), true)
+	# Un joueur à terre se devine à travers les murs, mais pas ses anciens corps.
+	for corpse: Corpse in corpses.values():
+		corpse.figure.outline(corpse.peer != 0 and corpse.peer != Net.me() and downed.get(corpse.peer) == corpse, true)
 
 
 # --- Verrous et cachettes -------------------------------------------------------
