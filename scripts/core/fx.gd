@@ -347,7 +347,13 @@ static func powder(parent: Node3D) -> CPUParticles3D:
 static func drift(parent: Node3D, color: Color, wide: float, amount: int, solid: float) -> CPUParticles3D:
 	var p := _particles(parent, amount, 7.0, 1.0, color, true)
 	var quad := p.mesh as QuadMesh
-	quad.size = Vector2(wide, wide * 0.36)
+	quad.size = Vector2(wide, wide * 0.42)
+	# Blanches et bleutées mêlées : sur la neige, une nuée toute blanche ne se voit pas.
+	p.color = Color.WHITE
+	var tones := Gradient.new()
+	tones.set_color(0, color)
+	tones.set_color(1, color.darkened(0.25).lerp(Color("7fa0d6"), 0.6 if color.b >= color.r else 0.0))
+	p.color_initial_ramp = tones
 	quad.material = _puff_material().duplicate()
 	quad.material.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
 	quad.material.distance_fade_min_distance = 0.8
@@ -357,7 +363,7 @@ static func drift(parent: Node3D, color: Color, wide: float, amount: int, solid:
 	quad.material.proximity_fade_distance = wide * 0.07
 	p.preprocess = 7.0
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(wide * 4.0, wide * 0.03, wide * 4.0)
+	p.emission_box_extents = Vector3(wide * 2.3, wide * 0.05, wide * 2.3)
 	p.direction = Vector3.RIGHT
 	p.spread = 14
 	p.initial_velocity_min = wide * 0.1
@@ -373,7 +379,8 @@ static func drift(parent: Node3D, color: Color, wide: float, amount: int, solid:
 	var fade := Gradient.new()
 	fade.set_color(0, Color(1, 1, 1, 0))
 	fade.set_color(1, Color(1, 1, 1, 0))
-	fade.add_point(0.4, Color(1, 1, 1, solid))
+	fade.add_point(0.2, Color(1, 1, 1, solid))
+	fade.add_point(0.7, Color(1, 1, 1, solid))
 	p.color_ramp = fade
 	return p
 

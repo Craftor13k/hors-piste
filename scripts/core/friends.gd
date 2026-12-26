@@ -5,7 +5,7 @@ extends Node
 signal changed
 signal invited(from: String, room: String)
 
-const EVERY := 30.0
+const EVERY := 20.0
 const EVERY_FREE := 10.0 ## Hors d'une partie, pour voir vite une invitation.
 const ERRORS := {
 	"self": "C'est ton propre pseudo.",
@@ -117,6 +117,9 @@ func _accept(answer: Dictionary) -> void:
 			_seen[str(call.get("id"))] = true
 			if str(call.get("room")) != Net.room:
 				invited.emit(Net.clean_text(str(call.get("from"))).left(20), str(call.get("room")))
+	for call: Variant in answer.get("calls", []):
+		if call is Dictionary:
+			Net.peek.called(str(call.get("line")), str(call.get("what")))
 	list.clear()
 	for entry: Variant in answer.get("list", []):
 		if entry is Dictionary and entry.get("state") in ["friend", "received", "sent"]:

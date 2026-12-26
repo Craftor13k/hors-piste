@@ -34,7 +34,7 @@ func forget() -> void:
 
 
 ## Vrai quand tout est arrivé. progress.call(part) suit l'envoi, de 0 à 1.
-func send(peer: int, bytes: PackedByteArray, progress := Callable()) -> bool:
+func send(bytes: PackedByteArray, progress: Callable, peer: int) -> bool:
 	if bytes.is_empty() or bytes.size() > MOST:
 		return false
 	if peer == Net.me():

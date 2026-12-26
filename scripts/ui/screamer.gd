@@ -53,15 +53,32 @@ func _ready() -> void:
 
 ## Choisir le fichier, le préparer, puis l'envoyer. Lui seul lit ces messages.
 func aim(peer: int) -> void:
+	_launch(Net.title(peer), Net.parcels.send.bind(peer))
+
+
+## Un joueur d'une autre partie, au bout d'une ligne directe.
+func aim_far(name: String, line: String) -> void:
+	if _sending:
+		_tell("Un /screamer est déjà en préparation.")
+		return
+	var link := Direct.create(line)
+	add_child(link)
+	# Il doit décrocher pendant qu'on choisit le fichier.
+	await _launch(name, func(bytes: PackedByteArray, progress: Callable) -> bool:
+		return is_instance_valid(link) and await link.send(bytes, progress))
+	if is_instance_valid(link):
+		link.hang_up()
+
+
+func _launch(name: String, deliver: Callable) -> void:
 	if _sending:
 		_tell("Un /screamer est déjà en préparation.")
 		return
 	_sending = true
-	var name := Net.title(peer)
 	var made: Variant = await chooser.call("Le fichier à montrer à %s" % name)
 	if made is Reel:
 		Game.say("Envoi à %s…" % name)
-		var gone: bool = await Net.parcels.send(peer, made.pack(), func(part: float) -> void: Game.say("Envoi à %s… %d %%" % [name, part * 100.0]))
+		var gone: bool = await deliver.call(made.pack(), func(part: float) -> void: Game.say("Envoi à %s… %d %%" % [name, part * 100.0]))
 		Game.say("")
 		_tell("/screamer : %s le voit en ce moment." % name if gone else "%s n'est plus là, ou sa connexion est trop lente." % name)
 	elif made == null:

@@ -14,6 +14,8 @@ const LOOKS := {
 	"dark": [Color(0.075, 0.085, 0.108), 0.2, 0.0],
 	"rubber": [Color(0.028, 0.028, 0.034), 0.05, 0.0],
 	"glow": [Color(1.0, 0.40, 0.05), 0.0, 1.0],
+	"orb": [Color(0.30, 0.86, 0.84), 1.0, 0.0], # Voir Orb.
+	"gem": [Color(1.0, 0.45, 0.10), 0.2, 1.0],
 }
 ## Le miroir mélange un studio imaginaire, qui donne ses lignes nettes au chrome, et
 ## l'image déjà dessinée derrière l'arme (SCREEN), sauf sur téléphone. Dans un
@@ -114,14 +116,14 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_adapt.call_deferred()
+	adapt.call_deferred(self)
 
 
 ## Le studio s'accorde à la lumière du lieu.
-func _adapt() -> void:
-	if not is_inside_tree():
+static func adapt(thing: Node3D) -> void:
+	if not is_instance_valid(thing) or not thing.is_inside_tree():
 		return
-	var world := get_world_3d()
+	var world := thing.get_world_3d()
 	var env := world.environment if world else null
 	var bright := 0.8
 	if env:

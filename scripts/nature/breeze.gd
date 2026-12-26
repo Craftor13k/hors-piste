@@ -30,7 +30,7 @@ static func create(level: Node3D, ground: Callable, day := false) -> Breeze:
 	var breeze := Breeze.new()
 	breeze._floor = ground
 	breeze._powder = Fx.powder(breeze)
-	breeze._haze = Fx.drift(breeze, Color("f4f9ff") if day else Color("a9bce0"), 6.0, 40, 0.55 if day else 0.3)
+	breeze._haze = Fx.drift(breeze, Color("f4f9ff") if day else Color("a9bce0"), 6.0, 150, 1.0 if day else 0.7)
 	for i in 3 if Game.low_quality else 5:
 		var node := Node3D.new()
 		breeze.add_child(node)

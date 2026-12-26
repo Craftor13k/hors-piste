@@ -53,7 +53,12 @@ func _refresh() -> void:
 
 
 func can_fall() -> bool:
-	return visible and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT]
+	return visible and not Net.is_vanished(peer) and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT]
+
+
+## Debout quelque part, même sous la cape : on ne peut pas passer à travers.
+func solid() -> bool:
+	return _known and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT] and not Net.is_vanished(peer)
 
 
 func knock(impulse: Vector3) -> void:
@@ -177,7 +182,8 @@ func _kick_up() -> void:
 func _process(dt: float) -> void:
 	if not _known:
 		return
-	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and not invisible and not Net.is_vanished(peer)
+	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and (not invisible or Net.is_creative(Net.me())) and not Net.is_hidden(peer)
+	_figure.fade(invisible or Net.is_vanished(peer))
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
 	if _tumble == Dash.NONE and mode != Player.Mode.SIT and not _figure.down:

@@ -14,6 +14,8 @@ extends RefCounted
 const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "descente": "descent"}
 const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2, "grenier": 3, "coffre": 4}
 const OWN := ["op", "deop", "pseudo", "reset", "invite", "code"]
+## Valent aussi pour un joueur d'une autre partie : le serveur ouvre une ligne directe.
+const FAR := ["invsee", "screamer"]
 const HOST := ["aide", "invite", "kick", "ban", "unban", "whitelist"]
 const ALIASES := {"expulser": "kick"}
 const REFUSED := "Les commandes sont réservées aux admins."
@@ -51,6 +53,7 @@ func _init(owner: Node) -> void:
 	_add("noel", "<stop|go>", "arrête ou relance le Père Noël", _santa)
 	_add("annonce", "<texte>", "affiche un message à tous", _announce)
 	_add("screamer", "<joueur>", "choisis une image, un gif, une vidéo ou un son, qui surgit sur son écran", _screamer)
+	_add("invsee", "<joueur>", "ouvre l'inventaire d'un joueur, pour y prendre ou y mettre des objets", _invsee)
 
 func _add(name: String, usage: String, help: String, action: Callable) -> void:
 	list[name] = {"usage": usage, "help": help, "action": action}
@@ -81,6 +84,9 @@ func run(sender: int, text: String) -> String:
 ## Chez l'expéditeur, avant tout envoi à l'hôte.
 func run_own(text: String) -> bool:
 	var words := _words(text)
+	if not words.is_empty() and words[0] in FAR and words.size() == 2 and Account.admin and not _is_here(words[1]):
+		_far(words[0], words[1], text)
+		return true
 	if words.is_empty() or words[0] not in OWN:
 		return false
 	var name := words[0]
@@ -109,6 +115,77 @@ func run_own(text: String) -> bool:
 	else:
 		_set_rights(name, words[1])
 	return true
+
+
+func _is_here(pseudo: String) -> bool:
+	return pseudo.to_lower() == "moi" or Net.seen().any(func(peer: int) -> bool: return Net.title(peer).to_lower() == pseudo.to_lower())
+
+
+## Pas dans cette partie : le serveur le cherche dans les autres.
+func _far(name: String, pseudo: String, text: String) -> void:
+	var answer := {"error": "offline"}
+	if not Account.token.is_empty():
+		answer = await Account.ask({"op": "call", "name": pseudo, "what": name, "token": Account.token, "room": Net.room})
+	if answer.has("ok") and name == "invsee":
+		if answer.get("told") != true:
+			_tell("%s joue seul ou est au menu : son jeu répond en moins d'une demi-minute." % answer.name)
+		Net.peek.look_far(str(answer.name), str(answer.line))
+	elif answer.has("ok"):
+		main.screamer.aim_far(str(answer.name), str(answer.line))
+	elif _find(Net.me(), [pseudo]) != 0: # Le début du pseudo d'un joueur d'ici.
+		Net.order(text)
+	else:
+		_tell({"offline": "Joueur introuvable ici, et le serveur ne répond pas.", "away": "Ce joueur n'est pas connecté.", "self": "C'est toi."}.get(answer.get("error"), Account.ERRORS.get(answer.get("error"), Account.ERRORS.server)))
+
+
+## Ce que Tab propose pour le dernier mot. Rien pour un joueur qui n'a pas le droit.
+func hints(text: String) -> Array[String]:
+	var words := text.split(" ")
+	var last := words[-1].to_lower()
+	var out: Array[String] = []
+	var all: Array = []
+	if words.size() == 1:
+		all = list.keys().filter(func(name: String) -> bool: return Net.is_admin(Net.me()) or name == "code" or (name in HOST and Net.is_boss(Net.me())))
+		all = all.map(func(name: String) -> String: return "/" + name)
+	else:
+		all = _values(words[0].trim_prefix("/").to_lower(), words.size() - 2)
+	for word: String in all:
+		if word.to_lower().begins_with(last) and word not in out:
+			out.append(word)
+	return out
+
+
+func _values(name: String, at: int) -> Array:
+	name = ALIASES.get(name, name)
+	var peers := Net.seen()
+	peers.sort_custom(func(a: int, b: int) -> bool: return b == Net.me() and a != b)
+	var people := peers.map(Net.title)
+	match [name, at]:
+		["phase", 0]:
+			return PHASES.keys()
+		["donner", 0]:
+			return ["pied", "fusible", "cle", "grenier", "coffre", "tout"]
+		["gm", 0]:
+			return ["0", "1"]
+		["noel", 0]:
+			return ["stop", "go"]
+		["whitelist", 0]:
+			return ["on", "off"]
+		["unban", 0]:
+			return Net.banned
+		["pseudo", 0]:
+			return people + ["block"]
+		["op", 0]:
+			return people + ["list"]
+		["donner", 1], ["vitesse", 1], ["tp", 1], ["pseudo", 1]:
+			return people
+		["chances", _], ["vitesse", 0], ["annonce", _], ["aide", _], ["code", _], ["tpall", _]:
+			return people if name == "annonce" else []
+	if at > 0 or not list.has(name):
+		return []
+	if name in FAR + ["invite"]: # Les amis en ligne, même ailleurs.
+		return people + Friends.list.filter(func(friend: Dictionary) -> bool: return friend.online).map(func(friend: Dictionary) -> String: return friend.name)
+	return people
 
 
 func _invite(pseudo: String) -> void:
@@ -191,8 +268,8 @@ func _find(sender: int, args: PackedStringArray, at := 0) -> int:
 		return sender
 	var close := 0
 	for peer in Net.peers():
-		if peer != sender and Net.is_vanished(peer):
-			continue # Un admin caché n'est pas là, même pour les autres admins.
+		if peer != sender and Net.is_hidden(peer, sender):
+			continue # Un admin caché n'est là que pour ceux qui le sont aussi.
 		var name := Net.title(peer).to_lower()
 		if name == args[at].to_lower():
 			return peer
@@ -324,6 +401,19 @@ func _screamer(sender: int, args: PackedStringArray) -> String:
 	if who == 0:
 		return "Joueur introuvable."
 	Net.effect("scream", [sender, who])
+	return ""
+
+
+## L'hôte prévient les deux : l'un peut regarder, l'autre se laisse faire.
+func _invsee(sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("invsee")
+	var who := _find(sender, args)
+	if who == 0:
+		return "Joueur introuvable."
+	if who == sender:
+		return "C'est ton inventaire : ouvre-le avec sa touche."
+	Net.effect("invsee", [sender, who])
 	return ""
 
 

@@ -32,6 +32,8 @@ const ZOOM_FAR := 0.8
 const HURLED := 11.0 ## Élan qui renverse quand un gravity gun lâche quelqu'un, en m/s.
 const POWER_MIN := 2.5 ## Grossissement de la lunette du sniper.
 const POWER_MAX := 12.0
+const TOUCH := 0.62 ## Deux personnes debout ne s'approchent pas davantage, en mètres.
+const PART := 2.4 ## Vitesse à laquelle on se dégage de quelqu'un, en m/s.
 const TAP := 0.35 ## Plus court, « Agir » traîne le corps au lieu de le réanimer.
 const STATE_EVERY := 3 ## Envoi réseau toutes les 3 images physiques (20 Hz).
 
@@ -76,6 +78,7 @@ var target: Interactable
 var hide_spot: Interactable
 var invisible := false ## Grâce à la cape : ni les autres ni le Père Noël ne me voient.
 var _leap := false
+var _hopping := false ## « Sauter » reste enfoncé : on repart dès qu'on touche le sol.
 var _slide := 0.0 ## Secondes pendant lesquelles l'élan d'un coup ou d'un mur l'emporte.
 var _last_wall := Vector3.ZERO ## Dernier mur poussé : il en faut un autre avant de recommencer.
 var _reload := 0.0
@@ -331,6 +334,11 @@ func standing() -> Mode:
 	return Mode.SKI if _shod and level.snowy else Mode.WALK
 
 
+## Arrive skis aux pieds là où il n'y a pas de neige, sans qu'on le lui rappelle.
+func wear_quietly() -> void:
+	_shod = Game.slots[Game.GEAR + 3] == Game.SKIS
+
+
 ## Suit la case des bottes : on chausse et on déchausse depuis l'inventaire.
 func _strap() -> void:
 	var shod: bool = Game.slots[Game.GEAR + 3] == Game.SKIS
@@ -405,7 +413,7 @@ func plunging() -> bool:
 
 ## Avec ces armes, « Taper » tire.
 func _boxes() -> bool:
-	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY]
+	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY, Game.ORB, Game.EMPTY_ORB]
 
 
 func punch() -> void:
@@ -497,7 +505,6 @@ func tumble() -> void:
 	if not dash.start(toward, grounded):
 		return
 	skid.stop()
-	scoped = false
 	dust.puff(0.8)
 	Game.rumble(0.3, 0.12)
 	Game.noise(global_position, 9.0 if grounded else 6.0)
@@ -520,7 +527,7 @@ func _dash(dt: float) -> void:
 	_grounded = is_on_floor()
 	camera.position.y = lerpf(camera.position.y, 0.75 if rolling else 1.5, 14.0 * dt)
 	_widen = 14.0
-	_shaker.rumble(0.35)
+	_shaker.rumble(0.35 if not scoped else 0.03)
 	_tilt = lerpf(_tilt, 0.0, 8.0 * dt)
 
 
@@ -535,6 +542,7 @@ func jump() -> void:
 	if Net.is_creative(Net.me()) and now - _last_jump < DOUBLE_TAP:
 		_leap = false
 		_last_jump = -9999
+		_hopping = false
 		if flying:
 			land()
 			return
@@ -543,16 +551,28 @@ func jump() -> void:
 		dragging = null
 		return
 	_last_jump = now
+	_hopping = not flying
 	if dash.kind != Dash.NONE and not flying:
 		return
 	if not flying and is_on_floor() and dragging == null:
-		_leap = true
-		dust.puff(0.6)
-		if skid.on: # On garde l'élan de la glissade.
-			skid.stop()
-		Game.noise(global_position, 6.0)
+		_spring()
 	elif not flying and not is_on_floor() and dragging == null and mode == Mode.WALK:
 		_wall_jump()
+
+
+func _spring() -> void:
+	_leap = true
+	dust.puff(0.6)
+	if skid.on: # On garde l'élan de la glissade.
+		skid.stop()
+	Game.noise(global_position, 6.0)
+
+
+## Sauter en boucle tant que la touche reste enfoncée.
+func _hop() -> void:
+	_hopping = _hopping and Game.held("jump") and not flying and mode in [Mode.WALK, Mode.SKI]
+	if _hopping and not _leap and is_on_floor() and velocity.y <= 0.5 and dash.kind == Dash.NONE and dragging == null and _tow_left <= 0.0:
+		_spring()
 
 
 ## Deux pressions rapprochées : une glissade. Une de plus l'arrête.
@@ -735,7 +755,7 @@ func _run_over() -> void:
 func tool() -> int:
 	for slot: int in [Game.selected, Game.OFFHAND]:
 		var item := Game.slots[slot]
-		if item in Loot.GUNS or item in Game.VEHICLES or item == Game.JAR or Game.piece_of(item) >= 0:
+		if item in Loot.GUNS or item in Game.VEHICLES or item in [Game.JAR, Game.ORB, Game.EMPTY_ORB] or Game.piece_of(item) >= 0:
 			return slot
 	return Game.selected
 
@@ -872,6 +892,17 @@ func _snipe() -> void:
 	level.shots.fire(line[0], way)
 
 
+## Lance l'orbe tenue, un peu au-dessus de ce que je vise.
+func _hurl() -> void:
+	var index := level.loot.held(Net.me(), holding())
+	if index < 0 or mode not in [Mode.WALK, Mode.SKI] or dragging:
+		return
+	var line := sight_line()
+	var wall := _aim(0.7, 1)
+	Net.request("hurl", [index, line[0] if wall else line[0] + line[1] * 0.5, line[1] * Orb.HURL + Vector3.UP * 2.0 + velocity * 0.5])
+	figure.punch()
+
+
 ## Le coup est parti : l'arme se cabre et la vue saute.
 func recoil() -> void:
 	_kick = 1.0
@@ -886,7 +917,7 @@ func recoil() -> void:
 
 ## La lunette se range avec l'arme ; on y voit bouger sa propre respiration.
 func _aim_down(dt: float) -> void:
-	if scoped and (holding() != Game.SNIPER or skid.on or _tow_left > 0.0 or level.downed.has(Net.me())):
+	if scoped and (holding() != Game.SNIPER or _tow_left > 0.0 or level.downed.has(Net.me())):
 		scoped = false
 	var wide := 0.0
 	if scoped:
@@ -1019,6 +1050,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			level.gravity.toggle()
 		elif holding() == Game.SNIPER:
 			_snipe()
+		elif holding() in [Game.ORB, Game.EMPTY_ORB]:
+			_hurl()
 		elif holding() != Game.PORTALS or (target and target.get_parent() is Vehicle):
 			punch()
 		elif _portal_wait <= 0.0:
@@ -1086,6 +1119,10 @@ func _hold(thing: Node3D, item: String, side: float) -> void:
 		thing.position = Vector3(0.25 * side, -0.165, -0.5)
 		thing.rotation = Vector3(0.16, 0.4 * side, -0.07 * side)
 		thing.scale = Vector3.ONE * 0.58
+	elif item in [Game.ORB, Game.EMPTY_ORB]:
+		thing.position = Vector3(0.22 * side, -0.16, -0.46)
+		thing.rotation = Vector3(0.45, 0.3 * side + Time.get_ticks_msec() * 0.0004, 0)
+		thing.scale = Vector3.ONE * 0.72
 	elif item == Game.SNIPER:
 		var back := _kick * _kick
 		thing.position = Vector3(0.17 * side, -0.165 + 0.012 * back, -0.36 + 0.085 * back)
@@ -1107,6 +1144,10 @@ func _explain(item: String) -> void:
 			text = "%s : tirer.  %s : lunette.%s" % [first, second, "" if Game.touch else "\nMolette : grossir."]
 		Game.JAR:
 			text = "La nuit, vise des lucioles et %s : elles entrent dans le bocal." % ("touche « Agir »" if Game.touch else "appuie sur %s" % second)
+		Game.ORB:
+			text = "%s : lancer l'orbe. Tisonnet en sort, te suit et t'éclaire." % first
+		Game.EMPTY_ORB:
+			text = "%s : lance-la sur une créature pour la capturer." % first
 		Game.LIT_JAR:
 			text = "Il éclaire tant que tu le tiens, d'une main ou de l'autre."
 	if not text.is_empty():
@@ -1151,6 +1192,7 @@ func _physics_process(dt: float) -> void:
 	_portal_wait -= dt
 	dash.wait(dt, is_on_floor())
 	Game.look_delta = Vector2.ZERO
+	_hop()
 	match mode:
 		Mode.WALK, Mode.SKI:
 			floor_snap_length = 0.0 if flying else 0.8
@@ -1336,7 +1378,7 @@ func _place_outer(dt: float) -> void:
 
 
 func _breathe(dt: float) -> void:
-	_breath.visible = not scoped # Grossie par la lunette, la buée cacherait tout.
+	_breath.visible = not scoped and not level.dark # Grossie par la lunette, la buée cacherait tout.
 	_breath_in -= dt
 	if cold and _breath_in <= 0.0:
 		_breath_in = 1.5 if stamina < 0.6 else 3.2
@@ -1379,8 +1421,32 @@ func _fly(dt: float) -> void:
 			land()
 
 
+## Personne ne traverse personne : l'élan vers quelqu'un s'arrête contre lui, et
+## deux personnes déjà l'une dans l'autre se dégagent doucement, sans rester coincées.
+func _hold_off() -> void:
+	if flying or Net.is_vanished(Net.me()):
+		return
+	var others := level.solids(global_position) if level else []
+	for node in get_tree().get_nodes_in_group("avatars"):
+		if (node as Avatar).solid():
+			others.append(node.global_position)
+	for at: Vector3 in others:
+		var away := global_position - at
+		var flat := Vector3(away.x, 0, away.z)
+		if absf(away.y) > 1.6 or flat.length() >= TOUCH:
+			continue
+		var out := flat.normalized() if flat.length() > 0.02 else basis.x.rotated(Vector3.UP, Net.me() % 7)
+		var into := velocity.dot(out)
+		if into < 0.0:
+			velocity -= out * into
+			ski_speed = minf(ski_speed, maxf(0.0, ski_speed + into))
+		if flat.length() < TOUCH - 0.03:
+			move_and_collide(out * minf(TOUCH - flat.length(), PART * get_physics_process_delta_time()))
+
+
 ## Avance sans oublier la réception : elle secoue la vue.
 func _advance() -> void:
+	_hold_off()
 	var falling := velocity.y
 	var before := velocity
 	var airborne := not is_on_floor()
@@ -1417,7 +1483,7 @@ func _skid(dt: float) -> void:
 	camera.position.y = lerpf(camera.position.y, 0.55, 12.0 * dt)
 	_tilt = lerpf(_tilt, 0.05 - input.x * 0.08, 6.0 * dt)
 	_widen = skid.speed * 1.1
-	_shaker.rumble(skid.speed / 14.0)
+	_shaker.rumble(skid.speed / 14.0 * (0.1 if scoped else 1.0))
 	if not skid.on:
 		_spray.emitting = false
 
@@ -1464,7 +1530,7 @@ func _walk(dt: float) -> void:
 ## On ne court que vers l'avant. Une fois lancé, on continue tant qu'on avance.
 func _choose_pace(input: Vector2) -> void:
 	var blocked := is_on_wall() and get_wall_normal().dot(-basis.z) < -0.8
-	if input.y > -0.3 or crouching or dragging != null or _winded or blocked or scoped:
+	if input.y > -0.3 or crouching or dragging != null or _winded or blocked:
 		_sprinting = false
 		_dart = _dart and input.y > -0.3 and Time.get_ticks_msec() - _last_forward < 100
 	elif Game.held("run") or _dart:
@@ -1480,7 +1546,7 @@ func _take_step(wish: Vector3) -> void:
 	_jumped = _jumped or leap
 	if crouching:
 		wish *= Stride.SNEAK
-	velocity = Stride.step(velocity, wish, grounded or leap, _grounded, _sprinting, leap, -basis.z, speed_factor * (0.6 if dragging or scoped else 1.0))
+	velocity = Stride.step(velocity, wish, grounded or leap, _grounded, _sprinting, leap, -basis.z, speed_factor * (0.6 if dragging else 1.0))
 	_grounded = grounded
 	if crouching and grounded and not leap:
 		_hold_edge()

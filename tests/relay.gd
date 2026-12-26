@@ -2,7 +2,6 @@ extends SceneTree
 ## Relais local pour les tests : même protocole que relay/worker.js.
 ##   godot --headless --path . --script res://tests/relay.gd -- --port=8787
 
-const MAX_PLAYERS := 4
 const MAX_MESSAGE := 32 * 1024
 const SILENCE_MS := 20000
 const ADMINS := ["scorpion", "craftor"]
@@ -25,6 +24,7 @@ class Client:
 	var tier := 9
 	var kind := ""
 	var account := false
+	var line := "" ## Ligne directe entre deux parties.
 	var greeted := false
 	var vanish := false
 	var seen := Time.get_ticks_msec()
@@ -42,6 +42,7 @@ var _bonds := {} ## [demandeur, invité] -> accepté ?
 var _presence := {} ## uid -> [salon, instant]
 var _doing := {} ## uid -> « solo:ski », « wifi:chalet »
 var _invites: Array = [] ## {to, room, author, id}
+var _calls: Array = [] ## {to, line, what}
 var _doors := {} ## salon -> {banned: {uid: pseudo}, white}
 
 
@@ -78,11 +79,14 @@ func _process(_dt: float) -> bool:
 						_text(client, packet.get_string_from_utf8())
 					else:
 						_forward(client, packet)
-				if Time.get_ticks_msec() - client.seen > SILENCE_MS:
+				if client.line.is_empty() and Time.get_ticks_msec() - client.seen > SILENCE_MS:
 					_leave(client)
 			WebSocketPeer.STATE_CLOSED:
 				_leave(client)
 				_clients.erase(client)
+				for other in _ends(client.line):
+					other.ws.close()
+					other.line = ""
 	OS.delay_msec(2)
 	return false
 
@@ -111,6 +115,10 @@ func _sort_names(room: String) -> bool:
 	return changed
 
 
+func _ends(line: String) -> Array[Client]:
+	return _clients.filter(func(c: Client) -> bool: return not line.is_empty() and c.line == line)
+
+
 func _tell_names(room: String) -> void:
 	var players := _room(room)
 	for other in players:
@@ -121,6 +129,15 @@ func _welcome(client: Client) -> void:
 	var url := client.ws.get_requested_url()
 	if url.ends_with("/account"):
 		client.account = true
+		return
+	if url.contains("/line/"):
+		var ends := _ends(url.get_slice("/line/", 1))
+		if ends.size() >= 2:
+			client.ws.close(4000, "full")
+			return
+		client.line = url.get_slice("/line/", 1)
+		for end: Client in ends + [client] if ends.size() == 1 else []:
+			end.ws.send_text("ready")
 		return
 	if url.contains("ticket="):
 		var who := _redeem(url.get_slice("ticket=", 1).get_slice("&", 0))
@@ -152,8 +169,6 @@ func _welcome(client: Client) -> void:
 		refusal = "banned"
 	elif not client.admin and door.white and not _invites.any(func(i: Dictionary) -> bool: return i.to == client.uid and i.room == client.room):
 		refusal = "white"
-	elif others.size() >= MAX_PLAYERS:
-		refusal = "full"
 	elif not client.uid.is_empty() and others.any(func(c: Client) -> bool: return c.uid == client.uid):
 		refusal = "twin"
 	if not refusal.is_empty():
@@ -214,6 +229,11 @@ func _text(client: Client, text: String) -> void:
 
 
 func _forward(client: Client, packet: PackedByteArray) -> void:
+	if not client.line.is_empty():
+		for other in _ends(client.line):
+			if other != client:
+				other.ws.send(packet)
+		return
 	if client.id == 0 or packet.size() < 5:
 		return
 	if packet.size() > MAX_MESSAGE:
@@ -358,6 +378,31 @@ func _invite(mine: String, name: String, room: String) -> Dictionary:
 	return {"ok": true, "name": _players[uid].name, "online": Time.get_ticks_msec() - _presence.get(uid, ["", -999999])[1] < 75000}
 
 
+## /invsee et /screamer dans une autre partie.
+func _call_player(mine: String, name: String, what: String, room: String) -> Dictionary:
+	if not _is_admin(mine):
+		return {"error": "admin"}
+	var uid := _find(name, room)
+	if uid.is_empty():
+		return {"error": "unknown"}
+	if uid == mine:
+		return {"error": "self"}
+	if Time.get_ticks_msec() - _presence.get(uid, ["", -999999])[1] > 75000:
+		return {"error": "away"}
+	var line := "%08x%08x%08x%08x" % [randi(), randi(), randi(), randi()]
+	var told := false
+	for client in _clients:
+		if client.id != 0 and client.uid == uid:
+			told = true
+			client.ws.send_text(JSON.stringify({"t": "call", "line": line, "what": what}))
+			for host in _room(client.room):
+				if host.host and what == "invsee":
+					host.ws.send_text(JSON.stringify({"t": "grant", "id": client.id}))
+	if not told:
+		_calls.append({"to": uid, "line": line, "what": what})
+	return {"ok": true, "name": _players[uid].name, "line": line, "told": told}
+
+
 func _friends(mine: String, room: String) -> Dictionary:
 	_presence[mine] = [room, Time.get_ticks_msec()]
 	var list := []
@@ -369,7 +414,9 @@ func _friends(mine: String, room: String) -> Dictionary:
 			var online: bool = state == "friend" and Time.get_ticks_msec() - seen[1] < 75000
 			list.append({"name": _players[other].name, "state": state, "online": online, "room": seen[0] if online else ""})
 	var open := _invites.filter(func(i: Dictionary) -> bool: return i.to == mine and not _room(i.room).is_empty())
-	return {"ok": true, "me": _players[mine].name, "admin": _is_admin(mine), "tier": _tiers.get(mine, 9), "list": list, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
+	var calls := _calls.filter(func(c: Dictionary) -> bool: return c.to == mine)
+	_calls = _calls.filter(func(c: Dictionary) -> bool: return c.to != mine)
+	return {"ok": true, "me": _players[mine].name, "admin": _is_admin(mine), "tier": _tiers.get(mine, 9), "list": list, "calls": calls, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
 
 
 func _games(mine: String) -> Dictionary:
@@ -494,6 +541,8 @@ func _answer(ask: Dictionary) -> Dictionary:
 			for op: String in _ops:
 				all.append({"name": _players[op].name, "active": _ops[op]})
 			return {"ok": true, "list": all}
+		"call":
+			return _call_player(mine, name, str(ask.get("what", "")), room)
 		"rename":
 			if _players[mine].get("frozen", false) and _players[mine].name.to_lower() != name.to_lower():
 				return {"error": "frozen"}

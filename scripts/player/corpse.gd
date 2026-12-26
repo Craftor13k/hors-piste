@@ -103,6 +103,16 @@ func vacate() -> void:
 	handle.enabled = false
 
 
+## Personne ne l'a réanimé : il est reparti ailleurs, et son corps reste là, en deux.
+func split() -> void:
+	npc = []
+	_supply = 1.0
+	_pool = -1
+	if not cut and torso():
+		cut = true
+		figure.split()
+
+
 ## Poussé du pied, sans le tenir. Renvoie vrai s'il a été touché.
 func shove(from: Vector3, push: Vector3) -> bool:
 	if figure == null:

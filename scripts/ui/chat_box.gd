@@ -3,6 +3,7 @@ extends Control
 ## Chat de la partie. Un message qui commence par « / » est une commande.
 
 const MAX_LINES := 60
+const SHOWN := 6 ## Propositions de Tab affichées ensemble.
 
 var opened := false
 var entry := LineEdit.new()
@@ -58,15 +59,19 @@ func _ready() -> void:
 	visible = false
 
 
-## Tab : complète le mot avec le pseudo d'un joueur connecté, puis passe au suivant.
+## Tab : complète une commande, ou le mot avec le pseudo d'un joueur connecté, puis
+## passe au suivant.
 func _complete() -> void:
 	if _names.is_empty():
 		var left := entry.text.left(entry.caret_column)
 		var from := left.rfind(" ") + 1
 		_before = left.left(from)
 		_after = entry.text.substr(entry.caret_column)
-		var peers := Net.seen().filter(func(peer: int) -> bool: return peer != Net.me())
-		peers.append(Net.me()) # Soi-même en dernier.
+		if left.begins_with("/"):
+			_names.assign(Net.hints.call(left))
+		var peers := Net.seen() if not left.begins_with("/") else [] as Array[int].filter(func(peer: int) -> bool: return peer != Net.me())
+		if not left.begins_with("/"):
+			peers.append(Net.me()) # Soi-même en dernier.
 		for peer: int in peers:
 			var name := Net.title(peer)
 			if name.to_lower().begins_with(left.substr(from).to_lower()) and name not in _names:
@@ -76,10 +81,16 @@ func _complete() -> void:
 	_pick = (_pick + 1) % _names.size()
 	entry.text = _before + _names[_pick] + _after
 	entry.caret_column = _before.length() + _names[_pick].length()
+	# Une ligne de propositions, autour de celle qui est choisie.
 	var shown: Array[String] = []
-	for i in _names.size():
+	var first := clampi(_pick - 2, 0, maxi(0, _names.size() - SHOWN))
+	for i in range(first, mini(_names.size(), first + SHOWN)):
 		shown.append("[%s]" % _names[i] if i == _pick else _names[i])
-	_hint.text = "  ".join(shown)
+	_hint.text = ("…  " if first > 0 else "") + "  ".join(shown) + ("  …" if first + SHOWN < _names.size() else "")
+	if _names.size() == 1 and _before.is_empty() and _after.is_empty() and entry.text.begins_with("/"):
+		_forget_names() # Une seule commande possible : Tab propose ensuite sa suite.
+		entry.text += " "
+		entry.caret_column = entry.text.length()
 
 
 func _forget_names() -> void:

@@ -44,7 +44,7 @@ func _draw() -> void:
 	draw_rect(Rect2(box.position, Vector2(WIDTH, 4)), GlowButton.RED)
 	var top := box.position + Vector2(22, 40)
 	Fonts.write(self, font, top, "Joueurs", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, GlowButton.PALE)
-	var count := "%d/%d" % [list.size(), Net.MAX_PLAYERS] if Net.online else "seul"
+	var count := GamesPanel._count(list.size()) if Net.online else "seul"
 	if not Net.room.is_empty():
 		count += "   ·   code " + Hud.spaced(Net.room)
 	Fonts.write(self, font, top, count, HORIZONTAL_ALIGNMENT_RIGHT, WIDTH - 44, 17, Color("a9b8da"))

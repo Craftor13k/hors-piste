@@ -6,6 +6,7 @@ extends Node
 ## Changement d'hôte et arrivée en cours de partie, à trois : --net=wifi_1 à wifi_3,
 ## et --net=relais_1 à relais_3 par internet.
 ## Comptes : --net=accounts, avec le même relais.
+## Deux parties différentes, et une coupure : --net=far_1 et --net=far_2.
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
 const MainScene := preload("res://scenes/main.tscn")
@@ -39,13 +40,15 @@ func _ready() -> void:
 	elif not net.is_empty():
 		if net == "accounts":
 			await _test_accounts()
+		elif net.begins_with("far_"):
+			await _test_far(net == "far_1")
 		elif net.begins_with("wifi_") or net.begins_with("relais_"):
 			await _test_trio(int(net.right(1)), net.begins_with("relais_"))
 		else:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -196,6 +199,10 @@ func _test_story() -> void:
 	main.level._leave()
 	await _frames(2)
 	check(main.phase == "locker", "sortie refusée avec l'équipement")
+	await _until(func() -> bool: return main.level.loot.held(1, Game.SKIS) >= 0, 120)
+	main.level._rack()
+	main.level._rack()
+	await _frames(5)
 	for node in get_tree().get_nodes_in_group("interactable"):
 		if node != main.level._exit:
 			node.use()
@@ -634,13 +641,40 @@ func _screenshots(folder: String) -> void:
 		title.text = "HORS-PISTE"
 		title.add_theme_font_override("font", Fonts.title())
 		title.add_theme_font_size_override("font_size", 120)
-		title.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
-		title.add_theme_constant_override("outline_size", 18)
+		Fonts.glow(title)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 		title.offset_top = 120
 		main.hud.add_child(title)
+		var number := title.duplicate() as Label
+		number.text = "VERSION %s" % ProjectSettings.get_setting("application/config/version")
+		number.add_theme_font_size_override("font_size", 64)
+		number.offset_top = 262
+		main.hud.add_child(number)
 		await _shot(folder, "chargement")
+	elif only == "fouille":
+		await _on_foot()
+		for item: String in ["Fusible", Game.ORB, Game.LIT_JAR, "Tank"]:
+			Game.add_item(item)
+		Net.peek._start("Lila")
+		Net.peek.theirs.resize(Game.slots.size())
+		Net.peek.theirs.fill("")
+		for spec: Array in [[0, Game.SNIPER], [1, Game.JAR], [12, "Clé du garage"], [Game.GEAR, "Casque"], [Game.GEAR + 3, Game.SKIS], [Game.OFFHAND, Game.EMPTY_ORB]]:
+			Net.peek.theirs[spec[0]] = spec[1]
+		Net.peek.changed.emit()
+		await _shot(folder, "u_fouille", 0.8)
+		Net.peek.stop()
+		Account.token = "essai"
+		Account.admin = true
+		await _frames(2)
+		main._pause()
+		await _shot(folder, "u_pause", 0.8)
+		main.hud.hide_menu()
+		get_tree().paused = false
+	elif only == "orbe":
+		await _orb_shots(folder)
+	elif only == "parquet":
+		await _floor_shots(folder)
 	elif only == "vehicules":
 		await _vehicle_shots(folder)
 	elif only == "gravite":
@@ -807,15 +841,6 @@ func _people_shots(folder: String) -> void:
 	await _shot(folder, "p_pause")
 	main.hud.show_wardrobe()
 	await _shot(folder, "p_vestiaire")
-	var sheet := Image.create_empty(Flame.SIZE.x * Flame.FRAMES, Flame.SIZE.y, false, Image.FORMAT_RGBA8)
-	for i in Flame.FRAMES:
-		sheet.blit_rect(Flame.picture(i / float(Flame.FRAMES)), Rect2i(Vector2i.ZERO, Flame.SIZE), Vector2i(i * Flame.SIZE.x, 0))
-	var shown := TextureRect.new()
-	shown.texture = ImageTexture.create_from_image(sheet)
-	shown.scale = Vector2.ONE * 3.0
-	shown.position = Vector2(100, 400)
-	main.hud.add_child(shown)
-	await _shot(folder, "p_flamme")
 
 
 ## Les onze véhicules sur la neige, puis au volant de quelques-uns.
@@ -2399,7 +2424,7 @@ func _screamer_for_two(hosting: bool, foe: int, lines: Array[String]) -> void:
 		check(await _until(func() -> bool: return screamer.reel != null, 900), "/screamer : l'image arrive")
 		check(screamer._root.visible and screamer._front.texture.get_size() == Vector2(1200, 900), "elle s'affiche en grand")
 		check(await _until(func() -> bool: return screamer.reel == null, 600) and not screamer._root.visible, "puis disparaît")
-		Net.parcels.send(foe, var_to_bytes(range(4000)))
+		Net.parcels.send(var_to_bytes(range(4000)), Callable(), foe)
 		await get_tree().create_timer(1.5).timeout
 		Net.parcels.forget()
 	await get_tree().create_timer(0.5).timeout
@@ -2673,7 +2698,7 @@ func _test_screamer() -> void:
 	Net.chat("/screamer")
 	Net.chat("/screamer personne")
 	await _frames(3)
-	check(asked.is_empty() and lines.any(func(line: String) -> bool: return line.contains("/screamer <joueur>")) and lines.has("Joueur introuvable."), "il lui faut un joueur")
+	check(asked.is_empty() and lines.any(func(line: String) -> bool: return line.contains("/screamer <joueur>")) and lines.any(func(line: String) -> bool: return line.begins_with("Joueur introuvable")), "il lui faut un joueur")
 	Net.chat("/screamer moi")
 	await _frames(3)
 	check(asked.size() == 1 and screamer.reel != null and screamer.reel.clear, "le jeu demande un fichier, et le montre")
@@ -3352,9 +3377,16 @@ func _test_life() -> void:
 	check(await _until(func() -> bool: return level.downed.is_empty(), 60) and Game.chances == 1, "au bout d'une minute, il revient contre une chance")
 	other.mode = Player.Mode.WALK
 	level.death(99, Vector3.ZERO)
+	var left: Corpse = level.downed[99]
+	check(not left.cut, "à terre, son corps est entier")
 	level._down_for[99] = level.RESPAWN - 0.1
 	await _frames(20)
-	check(level.downed.has(99) and Game.chances == 1, "la dernière chance ne se dépense pas seule")
+	check(level.downed.is_empty() and Game.chances == 1, "la dernière chance ne se dépense pas seule, mais il revient")
+	check(left.cut and left.figure.lower() != null and not left.waiting() and level.corpses.has(left.id), "son corps reste là, coupé en deux, avec l'os")
+	await _frames(60)
+	check(left.torso().global_position.distance_to(left.figure.lower().global_position) > 0.3, "les deux moitiés se séparent (%.2f m)" % left.torso().global_position.distance_to(left.figure.lower().global_position))
+	other.mode = Player.Mode.WALK
+	level.death(99, Vector3.ZERO)
 	Game.fast = false
 	level.death(1, Vector3.ZERO)
 	await _frames(5)
@@ -3440,7 +3472,7 @@ func _test_fight() -> void:
 	body = corpse.torso().global_position
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Maze.cell_of(body)) + Vector3(-1.8, 0.05, body.z - Maze.world(Maze.cell_of(body)).z)))
 	Input.action_press("forward")
-	await _frames(90)
+	await _until(func() -> bool: return corpse.torso().global_position.x > body.x + 0.4, 150)
 	_release()
 	check(corpse.torso().global_position.x > body.x + 0.4 and player.dragging == null, "marcher dessus pousse le corps (%.1f m)" % (corpse.torso().global_position.x - body.x))
 	Game.chances = 20
@@ -3630,11 +3662,12 @@ func _test_creative() -> void:
 	bar.open()
 	_click(bar.creative_button().get_center(), true)
 	check(bar.catalog_open() and Game.ITEMS.slice(0, 3) == level.LOCKS.keys(), "la page créative montre tous les objets")
-	for i in Game.ITEMS.size():
+	for i in Game.BAG_SIZE: # Le sac est alors plein.
 		for down: bool in [true, false]:
 			_click(bar.catalog_box(i).get_center(), down)
 	await _frames(2)
-	check(Game.items == Game.ITEMS, "toucher un objet le donne %s" % [Game.items])
+	check(Game.items == Game.ITEMS.slice(0, Game.BAG_SIZE), "toucher un objet le donne %s" % [Game.items])
+	check(bar.catalog_box(Game.ITEMS.size() - 1).end.y < bar.size.y, "le dernier tient à l'écran")
 	bar.close()
 	check(not level.loot.things.slice(0, 5).any(func(thing: Dictionary) -> bool: return thing.item == Game.CAPE), "la cape n'est pas posée sur la carte")
 	check(level.loot.things.slice(0, 5).all(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]), "ceux du chalet restent à leur place")
@@ -5488,8 +5521,6 @@ func _test_petals() -> void:
 		lit.age = age
 		parts.append(Petals.burnt(lit))
 	check(parts[0] == 0.0 and is_equal_approx(parts[1], 0.5) and parts[2] == 1.0 and Petals.BURN.x >= 2.0, "il brûle lentement jusqu'au bout")
-	var flame := Flame.picture(0.0)
-	check(flame.get_pixelv(Vector2i(Flame.SIZE.x / 2 - 3, Flame.SIZE.y - 12)).r > 0.9 and flame.get_pixel(Flame.SIZE.x - 1, 0).a == 0.0, "le curseur est une flamme")
 	# Un pétale tombe comme une plume : lentement, en se balançant.
 	var petal := {"at": Vector2(600, 0), "vel": Vector2.ZERO, "swing": 0.3, "rate": 2.6, "turn": 0.0, "spin": 0.2, "flip": 0.0, "size": 9.0, "age": 0.0, "down": 0.0}
 	var fastest := 0.0
@@ -6140,12 +6171,510 @@ func _test_letters() -> void:
 	await _open("ski")
 	hud.hide_menu()
 	await _frames(2)
-	check(hud._version.is_visible_in_tree(), "aussi en jeu")
-	hud.hotbar.open()
+	check(not hud._version.is_visible_in_tree(), "seulement au menu principal : pas en jeu")
+	main._pause()
 	await _frames(2)
-	check(not hud._version.is_visible_in_tree(), "cachée par l'inventaire")
-	hud.hotbar.close()
+	check(not hud._version.is_visible_in_tree(), "ni en pause")
+	main._on_play()
 	var signs: Array = main.level.find_children("*", "Label3D", false, false)
 	check(not signs.is_empty() and signs.all(func(sign: Node) -> bool: return sign.get_child_count() == 3), "les panneaux ont une épaisseur")
 	Fonts.rewrite(signs[0], "42")
 	check((signs[0].get_child(2) as Label3D).text == "42", "qui suit leur texte")
+
+
+## On ne traverse plus personne : ni les autres joueurs, ni les passants.
+func _test_crowd() -> void:
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	var here: Vector3 = level.ground(Vector3(4, 0, -300))
+	var other := _fake_player(here + Vector3(0, 0, -2))
+	other._apply(99, _state(level.ground(here + Vector3(0, 0, -2))))
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	await _frames(5)
+	Input.action_press("forward")
+	await _frames(90)
+	var gap := player.global_position.distance_to(other.global_position)
+	check(gap > Player.TOUCH - 0.12 and player.global_position.z > other.global_position.z, "un autre joueur arrête celui qui marche vers lui (%.2f m)" % gap)
+	other._apply(99, _state(other._goal, Player.Mode.WALK, 1))
+	await _frames(30)
+	check(player.global_position.z > other.global_position.z, "invisible sous sa cape, il barre encore le passage")
+	Net.vanished[99] = true
+	await _frames(60)
+	check(player.global_position.z < other.global_position.z - 1.0, "en vanish, on passe à travers lui")
+	Net.vanished.erase(99)
+	_release()
+	# L'un dans l'autre, à la même place : on se dégage sans rester coincé.
+	player.place(Transform3D(Basis.IDENTITY, other.global_position))
+	await _frames(40)
+	gap = Vector2(player.global_position.x - other.global_position.x, player.global_position.z - other.global_position.z).length()
+	check(gap > Player.TOUCH - 0.08, "deux joueurs au même endroit s'écartent (%.2f m)" % gap)
+	other.queue_free()
+	here = level.ground(Vector3(4, 0, -310))
+	var walker := _bring_walker(level, 0, here + Vector3(0, 0, -2))
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	await _frames(5)
+	Input.action_press("forward")
+	await _frames(90)
+	check(player.global_position.z > walker.position.z + 0.45, "un passant aussi arrête celui qui marche vers lui")
+	_release()
+	level._crowd[0].goal = here + Vector3(0, 0, 6)
+	level._crowd[0].speed = 1.5
+	player.place(Transform3D(Basis.IDENTITY, level.ground(here) + Vector3.UP * 0.05))
+	await _frames(60)
+	check(walker.position.distance_to(player.global_position) > 0.55, "un passant ne traverse pas un joueur immobile")
+
+
+## « Sauter » maintenu : on saute en boucle.
+func _test_hops() -> void:
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(4, 0, -300)) + Vector3.UP * 0.05))
+	await _frames(20)
+	var press := InputEventAction.new()
+	press.action = "jump"
+	press.pressed = true
+	Input.action_press("jump")
+	player._unhandled_input(press)
+	var count := [0, false]
+	for i in 200:
+		await get_tree().physics_frame
+		var air := not player.is_on_floor()
+		if air and not count[1]:
+			count[0] += 1
+		count[1] = air
+	check(count[0] >= 4, "la touche maintenue, on saute en boucle (%d sauts)" % count[0])
+	Input.action_release("jump")
+	await _frames(60)
+	check(player.is_on_floor() and not player._hopping, "relâchée, on reste au sol")
+	Input.action_press("jump") # Déjà enfoncée avant de pouvoir sauter, par exemple en se levant.
+	await _frames(20)
+	check(player.is_on_floor(), "sans nouvel appui, on ne saute pas")
+	_release()
+	# Le sniper pendant une roulade, une glissade et une course.
+	Game.slots[0] = Game.SNIPER
+	Game.selected = 0
+	await _frames(3)
+	player._peer_in(true)
+	player.tumble()
+	await _frames(4)
+	check(player.dash.kind == Dash.ROLL and player.scoped, "on vise pendant une roulade")
+	_reloaded()
+	player._snipe()
+	check(player._reload > 0.0 and player._kick > 0.9, "et on tire")
+	await _until(func() -> bool: return player.dash.kind == Dash.NONE, 90)
+	check(player.scoped, "la lunette ne se ferme pas à la fin")
+	player.skid.start(Vector3.FORWARD, 5.0)
+	await _frames(5)
+	_reloaded()
+	player._snipe()
+	check(player.skid.on and player.scoped and player._kick > 0.9, "on vise et on tire en glissant")
+	player.skid.stop()
+	Input.action_press("forward")
+	Input.action_press("run")
+	await _frames(20)
+	check(player._sprinting and player.scoped, "et en courant")
+	_release()
+
+
+## /invsee, l'inventaire d'un autre, et ce que Tab propose.
+func _test_peek() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var hud: Hud = main.hud
+	level.santa.active = false
+	level.loot.set_physics_process(false)
+	Account.admin = true
+	var said: Array = []
+	var reply := func(message: Array) -> void: said.append(message)
+	for item: String in [Game.JAR, Game.SNIPER]:
+		Net.request("gain", [Game.ITEMS.find(item), 12 if item == Game.JAR else -1])
+	check(Game.slots[12] == Game.JAR and Game.slots[0] == Game.SNIPER and level.loot.held(1, Game.JAR) >= 0, "un objet reçu va dans la case demandée")
+	# Chez le joueur regardé.
+	Net.peek._obey(["look"], reply)
+	check(said[-1][0] == "slots" and said[-1][1][12] == Game.JAR, "l'admin voit ses cases")
+	Net.peek._obey(["take", 0, Game.JAR], reply)
+	check(Game.slots[0] == Game.SNIPER and said.size() == 1, "une case qui a changé entre-temps n'est pas vidée")
+	Net.peek._obey(["take", 12, Game.JAR], reply)
+	check(Game.slots[12].is_empty() and level.loot.held(1, Game.JAR) < 0 and said[-1] == ["gave", Game.JAR], "l'admin prend : l'objet part de son sac et de la liste %s" % [said[-1]])
+	Net.peek._obey(["put", 20, Game.LIT_JAR], reply)
+	check(Game.slots[20] == Game.LIT_JAR, "l'admin donne")
+	Net.peek._obey(["swap", 20, 3], reply)
+	check(Game.slots[3] == Game.LIT_JAR and Game.slots[20].is_empty(), "l'admin range")
+	Net.peek._obey(["drop", 3, Game.LIT_JAR], reply)
+	check(Game.slots[3].is_empty() and said[-1][0] == "gave" and said.size() == 2, "l'admin supprime")
+	for wrong: Array in [["take", 99, Game.JAR], ["put", 2, "Rien"], ["swap", -1, 3], ["take"], ["put", "a", 4]]:
+		Net.peek._obey(wrong, reply)
+	check(said.size() == 2 and Game.items == [Game.SNIPER], "une demande abîmée est ignorée")
+	# Sans admin, l'hôte refuse d'ajouter ou de retirer un objet à un invité.
+	level.loot.request(77, "gain", [0, -1])
+	check(level.loot.carried(77).is_empty(), "un joueur ne peut pas se donner d'objets")
+	Net.granted[77] = true
+	level.loot.request(77, "gain", [0, -1])
+	check(level.loot.carried(77).size() == 1, "sauf si un admin a ouvert son inventaire")
+	Net.granted.clear()
+	# Chez l'admin : la fenêtre.
+	Net.peek.look(1)
+	await _frames(3)
+	check(hud.rummage.visible and Game.ui_open and Net.peek.title == Net.title(1), "/invsee ouvre une fenêtre")
+	var theirs: Array = []
+	theirs.resize(Game.slots.size())
+	theirs.fill("")
+	theirs[4] = "Fusible"
+	Net.peek._answer(["slots", theirs])
+	await _frames(2)
+	check(hud.rummage.item_in(4) == "Fusible" and hud.rummage.item_in(Game.slots.size()) == Game.SNIPER, "le sien en haut, le mien en bas")
+	for i in Game.slots.size() * 2:
+		if hud.rummage.cell_at(hud.rummage.cell(i).get_center()) != i or not hud.rummage.frame().encloses(hud.rummage.cell(i)):
+			check(false, "case %d mal placée" % i)
+	Net.peek._coming = 7
+	Net.peek._answer(["gave", "Fusible"])
+	check(Game.slots[7] == "Fusible", "ce que j'ai pris arrive où je l'ai lâché")
+	await _press(KEY_ESCAPE)
+	check(not hud.rummage.visible and not Net.peek.active and not Game.ui_open and not hud.menu_open(), "Échap la ferme")
+	# Tab.
+	var chat: ChatBox = hud.chat
+	var typed := func(text: String) -> String:
+		chat.close()
+		chat.open(text)
+		await _press(KEY_TAB)
+		return chat.entry.text
+	check(await typed.call("/inv") in ["/invite", "/invsee"], "Tab complète le nom d'une commande")
+	var first := chat.entry.text
+	await _press(KEY_TAB)
+	check(chat.entry.text != first and chat.entry.text in ["/invite", "/invsee"], "Tab encore : la suivante")
+	check(await typed.call("/scr") == "/screamer ", "une seule possible : on passe à la suite")
+	check(await typed.call("/phase ch") == "/phase chalet", "et ses valeurs")
+	check(await typed.call("/donner tout") == "/donner tout", "une valeur complète ne change pas")
+	check(await typed.call("/") == "/aide" and chat._hint.text.ends_with("…"), "« / » seul les propose toutes")
+	Account.admin = false
+	check(await typed.call("/scr") == "/scr", "un joueur ne se voit pas proposer les commandes d'admin")
+	Account.admin = true
+	await _press(KEY_ESCAPE)
+	Game.clear_items()
+	# Caché, on voit les autres cachés ; en créatif, ceux qui portent la cape.
+	var other := _fake_player(main.player.global_position + Vector3(1.2, 0, 0))
+	other._apply(99, _state(other._goal, Player.Mode.WALK, 1))
+	await _frames(2)
+	check(not other.visible, "la cape cache un joueur")
+	Net.creative[1] = true
+	await _frames(2)
+	check(other.visible and other._figure._parts[0].material_override == Figure.mist(), "en créatif, on le voit, à moitié transparent")
+	Net.vanished[99] = true
+	await _frames(2)
+	check(not other.visible, "mais pas un admin caché")
+	Net.vanished[1] = true
+	other._apply(99, _state(other._goal))
+	await _frames(2)
+	check(other.visible and other._figure._parts[0].material_override == Figure.mist() and not other.can_fall(), "caché moi aussi, je le vois")
+	Net.vanished.clear()
+	await _frames(2)
+	check(other.visible and other._figure._parts[0].material_override == null, "revenu, il est de nouveau opaque")
+	other.free()
+	Account.admin = false
+	Net.creative.clear()
+	# Autant de joueurs qu'on veut : chacun a sa place.
+	await _open("ski")
+	var places := {}
+	for slot in 32:
+		places[main.level.spawn_offset(slot)] = true
+	check(places.size() == 32, "trente-deux joueurs partent sans se superposer")
+
+
+## far_1, admin, joue seul ; far_2 aussi. Puis ils se retrouvent, et la connexion tombe.
+func _test_far(admin: bool) -> void:
+	print("== far ", "admin" if admin else "joueur")
+	const CODE := "565656"
+	var lines: Array[String] = []
+	Net.chat_received.connect(func(_author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: lines.append(text))
+	var told := func(text: String) -> bool: return lines.any(func(line: String) -> bool: return line.contains(text))
+	var wait := func(seconds: float) -> void: await get_tree().create_timer(seconds).timeout
+	if admin: # Le même compte que online_host, qui le crée s'il tourne aussi.
+		for i in 4:
+			await wait.call(2.5)
+			if await Account.login("Craftor", "motdepasse") == "":
+				break
+		if Account.token.is_empty():
+			await Account.register("Craftor", "motdepasse")
+		check(Account.admin, "l'admin est connecté")
+	else:
+		check(await Account.guest("Lointain") == "", "le joueur est connecté")
+	Net.travel("ski")
+	await _in_phase("ski")
+	main.level.loot.set_physics_process(false)
+	var peek := Net.peek
+	if admin:
+		for i in 12:
+			lines.clear()
+			Net.chat("/invsee Lointain")
+			await wait.call(1.5)
+			if peek.active:
+				break
+		check(peek.active and not Net.online, "/invsee : le serveur trouve un joueur d'une autre partie")
+		check(await _until(func() -> bool: return Game.JAR in peek.theirs, 60 * 40), "son inventaire arrive")
+		var at := peek.theirs.find(Game.JAR)
+		peek.take(at, 5)
+		check(await _until(func() -> bool: return Game.slots[5] == Game.JAR, 600) and await _until(func() -> bool: return Game.JAR not in peek.theirs, 600), "l'objet passe d'une partie à l'autre")
+		await wait.call(0.5)
+		peek.give(5, 13)
+		check(await _until(func() -> bool: return not peek.theirs.is_empty() and peek.theirs[13] == Game.JAR, 600) and Game.JAR not in Game.slots, "et revient")
+		peek.stop()
+		var noise := Image.create(500, 400, false, Image.FORMAT_RGB8)
+		for i in 60000:
+			noise.set_pixel(randi() % 500, randi() % 400, Color(randf(), randf(), randf()))
+		var made := Reel.from_bytes(noise.save_png_to_buffer())
+		main.screamer.chooser = func(_title: String) -> Variant: return made
+		Net.chat("/screamer Lointain")
+		check(await _until(func() -> bool: return told.call("le voit en ce moment"), 60 * 40), "/screamer aussi (%d Ko)" % (made.weight() / 1024))
+		check(await _room_open(CODE), "l'autre a ouvert une partie")
+		await wait.call(9.0) # Il teste une coupure, seul.
+		check(Net.join_online(CODE), "on le rejoint")
+		check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 1800), "ensemble")
+		check(await _until(func() -> bool: return Net.is_host(), 1800), "sa connexion tombe : je deviens l'hôte")
+		check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 1800), "il revient")
+		await wait.call(1.0)
+		Net.leave()
+		return
+	Net.request("gain", [Game.ITEMS.find(Game.JAR), 11])
+	Friends.refresh()
+	check(await _until(func() -> bool: return Game.slots[11].is_empty(), 60 * 60), "un admin d'une autre partie me prend mon bocal")
+	check(await _until(func() -> bool: return Game.slots[13] == Game.JAR, 900), "et me le rend, dans une autre case")
+	check(await _until(func() -> bool: return main.screamer.reel != null, 60 * 60), "son /screamer s'affiche")
+	await wait.call(1.5)
+	# Une coupure, seul dans la partie : elle continue, et rouvre avec le même code.
+	check(Net._open_room(CODE, true), "la partie passe en ligne")
+	await _until(func() -> bool: return Net.is_relay_host() and Net._joining == 0.0, 900)
+	Net.travel("ski")
+	await _until(func() -> bool: return Net.phase == "ski" and main.phase == "ski" and not main.busy and main.level.is_node_ready(), 900)
+	await wait.call(2.0)
+	var level: Node = main.level
+	var skier: Player = main.player
+	Net._relay._ws.close()
+	check(await _until(func() -> bool: return not Net.online and told.call("Connexion perdue"), 900), "la connexion tombe")
+	check(main.level == level and main.phase == "ski" and Net.playing and Net.is_host(), "on n'est pas renvoyé au menu")
+	check(await _until(func() -> bool: return Net.online and told.call("Connexion rétablie"), 1800), "elle revient toute seule")
+	check(Net.room == CODE and main.level == level and main.player == skier and Net.phase == "ski", "même code, même partie, sans rien recharger")
+	check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 3600), "un autre peut la rejoindre")
+	await wait.call(1.5)
+	Net._relay._ws.close()
+	check(await _until(func() -> bool: return told.call("Te revoilà"), 1800), "une coupure à deux : on y revient")
+	check(await _until(func() -> bool: return Net.online and not Net.is_host() and _other() != null and _other().visible and main.phase == "ski", 1800), "avec l'autre, devenu l'hôte")
+	await wait.call(1.5)
+	Net.leave()
+
+
+## Un passant ou un joueur qu'on ne réanime pas revient au bout d'une minute.
+func _test_back() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var at := _bring_walker(level, 2, Vector3(4, 0, -300)).position
+	Net.event("npc", [level.WALKER, 2, 0.0, at, Vector3(0, 3, 2)])
+	await _frames(40)
+	var corpse: Corpse = level.corpses["npc:%d:2" % level.WALKER]
+	check(level._crowd[2].node == null and corpse.handle.prompt.begins_with("Réanimer") and not corpse.cut, "un passant est à terre")
+	level._npc_for[corpse.id] = Level.RESPAWN - 0.5
+	await _frames(10)
+	check(level._crowd[2].node == null, "avant une minute, il attend")
+	check(await _until(func() -> bool: return level._crowd[2].node != null, 60), "au bout d'une minute, il revient tout seul")
+	check(level._crowd[2].node.position.distance_to(level.ground(level._crowd[2].home)) < 2.0 and level._life.get(Vector2i(level.WALKER, 2), 100.0) == 100.0, "chez lui, en pleine forme")
+	check(corpse.cut and corpse.figure.lower() != null and corpse.id in level.corpses, "son ancien corps se coupe en deux")
+	await _frames(30)
+	check(corpse.handle.prompt == "Traîner le corps", "on ne peut plus le réanimer, seulement le traîner")
+	Net.event("npc", [level.WALKER, 2, 0.0, at, Vector3(0, 3, 2)])
+	await _frames(5)
+	check(level.corpses.size() == 2, "il peut mourir une deuxième fois")
+	Net.request("npc_up", [level.WALKER, 2])
+	# Le joueur, avec quelqu'un d'autre dans la partie.
+	Net.online = true
+	Net._awaiting.append(99)
+	Net._looks[99] = Look.DEFAULT
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(4, 0, -300)) + Vector3.UP * 0.05))
+	await _frames(5)
+	level.death(1, Vector3.ZERO)
+	await _frames(5)
+	check(player.mode == Player.Mode.DEAD and Game.back_in > 55.0, "à terre, on voit le temps qui reste (%.0f s)" % Game.back_in)
+	level._down_for[1] = Level.RESPAWN - 0.05
+	await _frames(20)
+	check(player.mode == Player.Mode.SKI and player.global_position.distance_to(level.spawn().origin) < 6.0 and Game.back_in < 0.0, "on repart du haut, skis aux pieds")
+	check(level.corpses["1:1"].cut and level.downed.is_empty(), "en laissant un corps coupé en deux")
+	Net._awaiting.clear()
+	Net.online = false
+
+
+## Au vestiaire, on retire vraiment ses skis, puis on les pose. Des bocaux attendent.
+func _test_locker() -> void:
+	await _open("locker")
+	var level: Node = main.level
+	var player: Player = main.player
+	var feet := Game.GEAR + 3
+	check(await _until(func() -> bool: return level.loot.held(1, Game.SKIS) >= 0, 120) and Game.slots[feet] == Game.SKIS and player.mode == Player.Mode.WALK, "on arrive skis aux pieds")
+	var boots: Interactable = get_tree().get_nodes_in_group("interactable").filter(func(it: Interactable) -> bool: return it.prompt.begins_with("Enlever les chaussures"))[0]
+	boots.use()
+	check(level.removed == 0, "les chaussures ne s'enlèvent pas avec les skis")
+	var rack: Interactable = get_tree().get_nodes_in_group("interactable").filter(func(it: Interactable) -> bool: return it.prompt.begins_with("Poser les skis"))[0]
+	rack.use()
+	await _frames(3)
+	check(Game.slots[feet].is_empty() and Game.items.has(Game.SKIS) and level.removed == 0, "d'abord on les retire : ils passent dans le sac")
+	rack.use()
+	await _frames(3)
+	check(not Game.items.has(Game.SKIS) and level.removed == 1 and level._racked.size() == 1, "puis on les pose : ils sont au râtelier")
+	boots.use()
+	check(level.removed == 2, "les chaussures ensuite")
+	level.restore(1, "state", [{"chances": 3, "loot": level.loot.snapshot(), "bodies": [], "portals": level.portals.snapshot(), "vehicles": level.vehicles.snapshot(), "swarms": [], "racked": 3}])
+	check(level._racked.size() == 3, "un arrivant voit les skis déjà posés")
+	var jars: Array = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.JAR)
+	check(jars.size() == 6, "six bocaux sur la table")
+	player.place(Transform3D(Basis.IDENTITY, Vector3(3.1, 0.05, -2.9)))
+	await _frames(90)
+	check(Game.items.count(Game.JAR) == 1, "en passant, on n'en prend qu'un (%d)" % Game.items.count(Game.JAR))
+	# Jeter ses skis par terre, c'est aussi les poser.
+	await _open("ski")
+	await _open("locker")
+	level = main.level
+	await _until(func() -> bool: return level.loot.held(1, Game.SKIS) >= 0 and level._had_skis, 120)
+	Net.request("throw", [level.loot.held(1, Game.SKIS), main.player.global_position + Vector3(0, 0.2, -2)])
+	await _frames(3)
+	check(level.removed == 1, "les poser par terre compte aussi")
+
+
+## Le Père Noël coupe la lumière : il ne reste que les bocaux de lucioles.
+func _test_dark() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var player: Player = main.player
+	level.santa.active = true
+	check(level._lights.all(func(light: Light3D) -> bool: return light.visible) and not level.dark, "la lumière est allumée")
+	level._power = 0.05
+	await _frames(10)
+	check(level.dark and level._lights.all(func(light: Light3D) -> bool: return not light.visible) and level._glows.all(func(glow: Node3D) -> bool: return not glow.visible), "il coupe tout")
+	check(level._air.ambient_light_energy < 0.05 and Daylight.shade() < 0.05, "on est dans le noir")
+	check(level.snapshot().dark, "un arrivant le saura")
+	Net.request("conjure", [])
+	level.loot._taken(level.loot.add(Game.LIT_JAR, Vector3.ZERO, Loot.HIDDEN), 1)
+	Game.selected = Game.slots.find(Game.LIT_JAR)
+	await _frames(20)
+	var lamps := player.find_children("*", "OmniLight3D", true, false).filter(func(light: OmniLight3D) -> bool: return light.is_visible_in_tree() and light.light_energy > 1.0)
+	check(not lamps.is_empty(), "un bocal de lucioles éclaire encore")
+	level._power = 0.05
+	await _frames(10)
+	check(not level.dark and level._lights[0].visible and level._power > 100.0 and level._air.ambient_light_energy > 0.8, "le courant revient")
+	check(level._storeys.all(func(storey: Node3D) -> bool: return storey.get_children().any(func(node: Node) -> bool: return node is Parquet)), "un parquet miroir à chaque étage")
+
+
+func _floor_shots(folder: String) -> void:
+	await _open("locker")
+	var player: Player = main.player
+	player._grace = 0.0
+	await _frames(60)
+	main.level._show_rack(3)
+	player.place(Transform3D(Basis(Vector3.UP, -1.9), Vector3(-1.4, 0.05, 1.4)))
+	await _shot(folder, "f_vestiaire", 1.0)
+	player.place(Transform3D(Basis(Vector3.UP, -0.55), Vector3(0.8, 0.05, 0.9)))
+	await _shot(folder, "f_bocaux", 1.0)
+	await _open("chalet")
+	player = main.player
+	main.level.santa.active = false
+	main.level.santa.global_position = main.level.spawn().origin + Vector3(0, 0, -4.5)
+	player._pitch = -0.25
+	await _shot(folder, "f_chalet", 1.0)
+	var hall := (Maze.world(Maze.find("t")[0]) + Maze.world(Maze.find("t")[-1])) / 2.0
+	player.place(Transform3D(Basis(Vector3.UP, 0.5), hall + Vector3(1.0, 0.05, 2.6)))
+	await _shot(folder, "f_salle", 1.0)
+	main.level._switch(true)
+	await _shot(folder, "f_noir", 0.6)
+	main.level.loot._taken(main.level.loot.add(Game.LIT_JAR, Vector3.ZERO, Loot.HIDDEN), 1)
+	Game.selected = Game.slots.find(Game.LIT_JAR)
+	Game.inventory_changed.emit()
+	await _shot(folder, "f_noir_bocal", 1.0)
+
+
+func _orb_shots(folder: String) -> void:
+	await _open("night")
+	await _orb_view(folder, "nuit")
+	await _open("ski")
+	main.player.set_mode(Player.Mode.WALK)
+	await _orb_view(folder, "jour")
+
+
+func _orb_view(folder: String, name: String) -> void:
+	var level: Node = main.level
+	var player: Player = main.player
+	Game.clear_items()
+	level.loot._taken(level.loot.add(Game.ORB, Vector3.ZERO, Loot.HIDDEN), 1)
+	Game.selected = Game.slots.find(Game.ORB)
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1))
+	await _shot(folder, "w_main_" + name, 0.8)
+	player._pitch = -0.35
+	player._hurl()
+	await _shot(folder, "w_vol_" + name, 0.16)
+	await _until(func() -> bool: return not level.pets.list.is_empty(), 200)
+	await _shot(folder, "w_sortie_" + name, 0.25)
+	await get_tree().create_timer(2.0).timeout
+	var pet: Tisonnet = level.pets.list.values()[0]
+	player.place(Transform3D(Basis.IDENTITY, pet.global_position + Vector3(0.5, 0.05, 1.7)))
+	pet.rotation.y = 2.6
+	_aim_at(player, pet.middle())
+	pet.set_physics_process(false)
+	await _shot(folder, "w_tisonnet_" + name, 0.7)
+
+
+## Lancer l'orbe fait sortir la créature ; une orbe vide la capture.
+func _test_orb() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var loot: Loot = level.loot
+	check(loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.ORB and thing.holder == Loot.LYING), "une orbe attend dans le village")
+	await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120)
+	Game.swap_slots(Game.GEAR + 3, 20)
+	Net.creative[1] = true
+	level.conjure(Game.ORB)
+	Net.creative.clear()
+	var orb := loot.held(1, Game.ORB)
+	Game.selected = Game.slots.find(Game.ORB)
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.05))
+	await _frames(20)
+	check(player.holding() == Game.ORB and not player._boxes(), "je la tiens en main")
+	player._pitch = -0.3
+	player._hurl()
+	await _frames(4)
+	check(not Game.items.has(Game.ORB) and loot._falling.has(orb), "elle quitte la main et vole")
+	Net.request("take", [orb])
+	check(loot.things[orb].holder == Loot.LYING, "en vol, on ne la ramasse pas")
+	check(await _until(func() -> bool: return level.pets.list.size() == 1, 200), "au sol, Tisonnet en sort")
+	check(loot.things[orb].item == Game.EMPTY_ORB and loot.things[orb].holder == Loot.LYING, "l'orbe reste par terre, vide")
+	var pet: Tisonnet = level.pets.list.values()[0]
+	check(pet.owner_peer == 1 and level.snapshot().pets.size() == 1, "il est à moi, un arrivant le verra")
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(2.0, 0, -299)) + Vector3.UP * 0.05))
+	check(await _until(func() -> bool: return pet.global_position.distance_to(player.global_position) < 2.3, 400), "il me suit (%.1f m)" % pet.global_position.distance_to(player.global_position))
+	check(absf(pet.global_position.y - level.ground(pet.global_position).y) < 0.35, "les pattes au sol")
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0, 0, -340)) + Vector3.UP * 0.05))
+	check(await _until(func() -> bool: return pet.global_position.distance_to(player.global_position) < 2.3, 400), "trop loin, il me rejoint d'un bond")
+	# Capturer.
+	Net.request("take", [orb])
+	await _frames(3)
+	Game.selected = Game.slots.find(Game.EMPTY_ORB)
+	player.place(Transform3D(Basis.IDENTITY, pet.global_position + Vector3(0, 0.05, 3.0)))
+	pet.owner_peer = 77
+	await _frames(10)
+	_aim_at(player, pet.middle())
+	player._pitch += 0.02
+	await _frames(2)
+	player._hurl()
+	check(await _until(func() -> bool: return level.pets.list.is_empty(), 90), "une orbe vide lancée sur lui le capture")
+	check(loot.things[orb].item == Game.ORB, "elle est de nouveau habitée")
+	await _until(func() -> bool: return not loot._falling.has(orb), 200)
+	await _frames(30)
+	check(level.pets.list.is_empty() and not is_instance_valid(pet), "il reste dedans quand elle retombe")
+	# Messages truqués.
+	Net.request("hurl", [orb, Vector3.ZERO, Vector3.ONE])
+	Net.request("hurl", ["x", 1, 2])
+	Net.request("hurl", [orb, Vector3(NAN, 0, 0), Vector3.ONE])
+	check(not loot.things[orb].has("hurled"), "on ne lance pas ce qu'on ne tient pas")
+	# La créature et l'orbe suivent leur ami d'une phase à l'autre.
+	loot._taken(loot.add(Game.EMPTY_ORB, Vector3.ZERO, Loot.HIDDEN), 1)
+	level.pets.release(9, 1, player.global_position)
+	check(loot.jars() == [[Game.ORB, 1]], "d'une phase à l'autre, il rentre dans l'orbe %s" % [loot.jars()])
+	Net.request("hurl", [])

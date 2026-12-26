@@ -19,7 +19,7 @@ const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
 const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER,
-	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR,
+	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, ORB, EMPTY_ORB,
 	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 ## À poser par terre, eux aussi réservés à l'inventaire créatif.
 const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
@@ -33,6 +33,9 @@ const SNIPER := "Sniper" ## Se trouve aussi dans la station et dans le chalet.
 const SKIS := "Skis" ## Se portent à la place des bottes.
 const JAR := "Bocal"
 const LIT_JAR := "Bocal de lucioles"
+const ORB := "Orbe de Tisonnet" ## Lancée, la créature en sort. Voir Orb et Pets.
+const EMPTY_ORB := "Orbe vide" ## Lancée sur une créature, elle la capture.
+const KEPT: Array[String] = [JAR, LIT_JAR, ORB, EMPTY_ORB] ## Nous suivent d'une phase à l'autre.
 const MAX_HEALTH := 100.0
 const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
 const REST := 10000 ## Millisecondes sans coup avant de récupérer.
@@ -413,6 +416,15 @@ func add_item(item: String) -> void:
 	inventory_changed.emit()
 
 
+## Range un objet dans cette case si elle est libre et lui convient.
+func put_item(item: String, slot: int) -> void:
+	if slot in range(slots.size()) and slots[slot].is_empty() and fits(item, slot):
+		slots[slot] = item
+		inventory_changed.emit()
+	else:
+		add_item(item)
+
+
 ## Un objet que je porte en devient un autre, à la même place. Celui que j'ai en
 ## main d'abord.
 func turn_into(item: String, other: String) -> void:
@@ -423,10 +435,11 @@ func turn_into(item: String, other: String) -> void:
 			return
 
 
-func use_item(item: String) -> bool:
+## Celui de cette case s'il y est, sinon le premier trouvé.
+func use_item(item: String, slot := -1) -> bool:
 	if not slots.has(item):
 		return false
-	slots[slots.find(item)] = ""
+	slots[slot if slot in range(slots.size()) and slots[slot] == item else slots.find(item)] = ""
 	inventory_changed.emit()
 	return true
 

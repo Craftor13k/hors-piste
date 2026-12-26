@@ -22,19 +22,19 @@ signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 
 const PORT := 24565
 const DISCOVERY_PORT := 24566
-const MAX_PLAYERS := 4
+const LINKS := 4095 ## Wi-Fi : le plus que Godot accepte. Le jeu, lui, ne limite rien.
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.14"
+const VERSION := "hors-piste-0.15"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
+const RETURN_TIME := 90.0 ## En ligne : temps passé à retrouver une partie après une coupure.
 const SHY_TIME := 8000 ## Millisecondes laissées à l'hôte pour vérifier un admin caché.
 const SYSTEM := Color("ffc25c")
 const REFUSALS := {
 	"none": "Aucune partie avec ce code.",
 	"version": "Les joueurs n'ont pas la même version du jeu.",
 	"playing": "Cette partie a déjà commencé, avec une ancienne version du jeu.",
-	"full": "Cette partie est complète.",
 	"identity": "Ton pseudo n'est plus reconnu. Reconnecte-toi dans Profil.",
 	"twin": "Tu es déjà dans cette partie, sur un autre appareil.",
 	"kicked": "Tu as été retiré de la partie.",
@@ -58,6 +58,9 @@ var _heirs: Array = [] ## Wi-Fi : [numéro, adresse] des prochains hôtes, dans 
 var _awaiting: Array[int] = [] ## Joueurs qui rejoignent le nouvel hôte.
 var _moving := 0.0
 var _retry := 0.0
+var _kept := {} ## Partie en ligne à retrouver après une coupure.
+var _back_left := 0.0
+var _back_in := 0.0
 var _heir: Array = []
 var _port := PORT
 var _greeted := false ## L'hôte nous a dit où en est la partie.
@@ -93,12 +96,17 @@ var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du 
 var _tiers: Dictionary[int, int] = {} ## Wi-Fi : leur rang, vérifié de même.
 var _chat_times: Dictionary[int, int] = {}
 var parcels := Parcels.new() ## Gros envois d'un joueur à un autre.
+var peek := Peek.new() ## /invsee.
+var granted: Dictionary[int, bool] = {} ## Joueurs dont un admin a ouvert l'inventaire.
+var hints: Callable ## hints.call(texte) -> ce que Tab propose pour le dernier mot d'une commande.
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	parcels.name = "Parcels" # Le même chemin chez tous, pour les appels à distance.
 	add_child(parcels)
+	peek.name = "Peek"
+	add_child(peek)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--relay="):
 			relay_url = arg.trim_prefix("--relay=")
@@ -195,11 +203,11 @@ func crew() -> Array[int]:
 	return ids if not ids.is_empty() else peers()
 
 
-## Ceux que je peux connaître : moi, et les joueurs présentés qui ne se cachent pas.
+## Ceux que je peux connaître : moi, et les joueurs présentés que je peux voir.
 func seen() -> Array[int]:
 	var ids: Array[int] = []
 	for id in peers():
-		if id == me() or (known(id) and not is_vanished(id)):
+		if id == me() or (known(id) and not is_hidden(id)):
 			ids.append(id)
 	return ids
 
@@ -209,9 +217,9 @@ func known(peer: int) -> bool:
 	return _looks.has(peer)
 
 
-## Numéro de joueur stable, de 0 à 3 (couleur et nom).
+## Numéro de joueur stable, à partir de 0 (place de départ et nom).
 func slot(peer: int) -> int:
-	return maxi(0, peers().find(peer)) % MAX_PLAYERS
+	return maxi(0, peers().find(peer))
 
 
 func title(peer: int) -> String:
@@ -292,6 +300,16 @@ func is_creative(peer: int) -> bool:
 ## Un admin caché : personne ne le voit, et rien ne doit parler de lui aux autres.
 func is_vanished(peer: int) -> bool:
 	return vanished.get(peer, false) or Time.get_ticks_msec() < _shy.get(peer, 0)
+
+
+## Caché pour moi. Les admins cachés se voient entre eux.
+func is_hidden(peer: int, from := 0) -> bool:
+	return is_vanished(peer) and not is_vanished(from if from != 0 else me())
+
+
+## Ce joueur peut-il perdre ou recevoir un objet sur simple demande ? Voir Peek.
+func may_edit(peer: int) -> bool:
+	return peer == host_id or is_admin(peer) or granted.get(peer, false)
 
 
 ## L'interrupteur des admins.
@@ -403,7 +421,7 @@ func _prove(ticket: String) -> void:
 func host(port := PORT) -> bool:
 	leave()
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(port, MAX_PLAYERS - 1) != OK:
+	if peer.create_server(port, LINKS) != OK:
 		return false
 	multiplayer.multiplayer_peer = peer
 	online = true
@@ -466,9 +484,12 @@ func _open_room(code: String, hosting: bool) -> bool:
 				_grant_vanish(id)
 		roster_changed.emit())
 	peer.host_changed.connect(_change_host)
+	peer.called.connect(peek.called, CONNECT_DEFERRED)
+	peer.granted.connect(func(id: int) -> void: granted[id] = true)
 	# Différé : pendant la lecture, Godot ne connaît pas encore les autres joueurs.
 	peer.joined.connect(func() -> void:
 		if _relay == peer:
+			_my_id = 0
 			host_id = peer.host
 			_on_connected(), CONNECT_DEFERRED)
 	online = true
@@ -482,6 +503,9 @@ func _on_refused() -> void:
 	if _moving > 0.0:
 		return # Le nouvel hôte n'est pas encore prêt : on réessaie.
 	var refusal := _relay.refusal if _relay else ""
+	if not _kept.is_empty():
+		_not_back.call_deferred(refusal)
+		return
 	if refusal == "taken" and _room_tries < 5:
 		_room_tries += 1
 		# Le pair actuel est en cours de lecture : on le remplace juste après.
@@ -492,6 +516,8 @@ func _on_refused() -> void:
 
 func leave() -> void:
 	stop_search()
+	_kept = {}
+	_back_left = 0.0
 	if online:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -522,13 +548,101 @@ func leave() -> void:
 	vanished.clear()
 	_wishes.clear()
 	_shy.clear()
+	granted.clear()
 	parcels.forget()
+	peek.forget()
 
 
 func _fail(reason: String) -> void:
 	if online:
 		leave()
 		lost.emit(reason)
+
+
+# --- Coupure en ligne ---------------------------------------------------------
+
+## Un onglet resté longtemps en arrière-plan, un tunnel : la connexion est tombée
+## sans que personne ne nous ait renvoyé. On continue seul, sans quitter la phase, et
+## on retrouve les autres dès que possible.
+func _drop_out() -> void:
+	if not online:
+		return
+	var kept := {"room": room, "me": me(), "host": is_host(), "playing": playing, "phase": phase, "epoch": epoch, "seed": level_seed, "listed": listed, "creative": is_creative(me())}
+	var others := peers().filter(func(id: int) -> bool: return id != me())
+	_go_on(kept)
+	for id: int in others:
+		_on_peer_left(id)
+	if not kept.host and _level and _level.has_method("take_over"):
+		_level.call("take_over")
+	_kept = kept
+	_back_left = RETURN_TIME
+	_back_in = 1.0
+	_notice_here("Connexion perdue. Je te reconnecte…")
+
+
+## Hors ligne, dans la même phase et sous le même numéro.
+func _go_on(kept: Dictionary) -> void:
+	leave()
+	_alias = {1: kept.me}
+	_remember(kept)
+
+
+func _remember(kept: Dictionary) -> void:
+	_my_id = kept.me
+	host_id = kept.me
+	_greeted = true
+	playing = kept.playing
+	phase = kept.phase
+	epoch = kept.epoch
+	level_seed = kept.seed
+	creative[kept.me] = kept.creative
+
+
+func _try_return() -> void:
+	_back_in = 5.0
+	var kept := _kept
+	if (await Account.ask({"op": "public", "token": Account.token})).get("error") == "offline" or kept != _kept or _kept.is_empty() or online:
+		return
+	_reopen(false)
+
+
+func _reopen(hosting: bool) -> void:
+	var kept := _kept
+	var left := _back_left
+	listed = kept.listed
+	if _open_room(kept.room, hosting):
+		_remember(kept)
+		_greeted = hosting
+	_kept = kept
+	_back_left = left
+
+
+## Le salon ne nous a pas repris. S'il n'existe plus, son ancien hôte le rouvre.
+func _not_back(refusal: String) -> void:
+	if _kept.is_empty():
+		return
+	if refusal == "none" and _kept.host and _kept.me == 1:
+		_reopen(true)
+		return
+	var kept := _kept
+	var left := _back_left
+	_go_on(kept)
+	if refusal in ["", "twin", "taken"]:
+		_kept = kept
+		_back_left = maxf(left, 0.1)
+		_back_in = 4.0
+	else:
+		_give_up("Les autres ne sont plus là." if refusal == "none" else REFUSALS.get(refusal, "Connexion impossible."))
+
+
+func _give_up(why: String) -> void:
+	_kept = {}
+	_back_left = 0.0
+	if playing:
+		_notice_here(why + " Tu continues seul.")
+	else:
+		leave()
+		lost.emit(why)
 
 
 func _on_connected() -> void:
@@ -650,6 +764,11 @@ func _welcome(now: Dictionary) -> void:
 		return
 	_joining = 0.0
 	_greeted = true
+	if not _kept.is_empty():
+		_kept = {}
+		_back_left = 0.0
+		playing = false # La phase est relue en entier.
+		_notice_here("Te revoilà dans la partie.")
 	banned = now.door[0]
 	whitelist = now.door[1]
 	_invited = now.door[2]
@@ -737,8 +856,10 @@ func _heirs_are(list: Array) -> void:
 
 func _on_server_lost() -> void:
 	if _relay:
-		# Expulsé pendant un chargement : le message de l'hôte n'a pas pu être lu.
-		_fail(REFUSALS.get(_relay.refusal, "Connexion perdue."))
+		if _relay.refusal.is_empty() and (_greeted or not _kept.is_empty()):
+			_drop_out.call_deferred()
+		else: # Expulsé pendant un chargement : le message de l'hôte n'a pas pu être lu.
+			_fail(REFUSALS.get(_relay.refusal, "Connexion perdue."))
 	elif _moving > 0.0:
 		return
 	elif _heirs.is_empty() or not _greeted:
@@ -774,7 +895,7 @@ func _try_move() -> void:
 			_retry = 4.0
 			multiplayer.multiplayer_peer = peer
 		return
-	if peer.create_server(_port, MAX_PLAYERS - 1) != OK:
+	if peer.create_server(_port, LINKS) != OK:
 		return
 	multiplayer.multiplayer_peer = peer
 	_alias = {1: _my_id}
@@ -851,7 +972,19 @@ func stop_search() -> void:
 func _process(dt: float) -> void:
 	if _joining > 0.0 and is_relay_host() and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_joining = 0.0
+		if not _kept.is_empty():
+			_kept = {}
+			_back_left = 0.0
+			_tell_relay()
+			_notice_here("Connexion rétablie : les autres peuvent revenir avec le même code.")
 		roster_changed.emit()
+	if _back_left > 0.0 and not online:
+		_back_left -= dt
+		_back_in -= dt
+		if _back_left <= 0.0:
+			_give_up("Connexion impossible.")
+		elif _back_in <= 0.0:
+			_try_return()
 	if _moving > 0.0:
 		_moving -= dt
 		_retry -= dt
@@ -861,7 +994,9 @@ func _process(dt: float) -> void:
 			_try_move()
 	if _joining > 0.0:
 		_joining -= dt
-		if _joining <= 0.0:
+		if _joining <= 0.0 and not _kept.is_empty():
+			_not_back("")
+		elif _joining <= 0.0:
 			_fail("Aucune réponse. Vérifiez que vous êtes sur le même Wi-Fi." if room.is_empty() else "Le serveur ne répond pas. Vérifiez votre connexion internet.")
 	if _udp == null:
 		return
@@ -869,12 +1004,12 @@ func _process(dt: float) -> void:
 	# laissent passer que l'un des deux.
 	_beat -= dt
 	if _announcing:
-		if _beat <= 0.0 and peers().size() < MAX_PLAYERS:
+		if _beat <= 0.0:
 			_beat = 1.0
 			_shout(_card(), DISCOVERY_PORT)
 		while _udp.get_available_packet_count() > 0:
 			var asked := _udp.get_packet().get_string_from_utf8()
-			if asked == VERSION + "?" and peers().size() < MAX_PLAYERS:
+			if asked == VERSION + "?":
 				_udp.set_dest_address(_udp.get_packet_ip(), DISCOVERY_PORT)
 				_udp.put_packet(_card().to_utf8_buffer())
 		return
@@ -889,7 +1024,7 @@ func _process(dt: float) -> void:
 		var card: Variant = JSON.parse_string(text.get_slice("\n", 1))
 		if not card is Dictionary:
 			continue
-		var entry := {"name": clean_text(str(card.get("name", ""))).left(16), "count": clampi(int(str(card.get("count", 1))), 1, MAX_PLAYERS), "playing": card.get("playing") == true}
+		var entry := {"name": clean_text(str(card.get("name", ""))).left(16), "count": clampi(int(str(card.get("count", 1))), 1, 9999), "playing": card.get("playing") == true}
 		var before: Dictionary = hosts.get(_udp.get_packet_ip(), {})
 		changed = changed or entry.keys().any(func(key: String) -> bool: return before.get(key) != entry[key])
 		entry.seen = Time.get_ticks_msec()
@@ -1055,9 +1190,14 @@ func chat(text: String) -> void:
 		return
 	if text.begins_with("/"):
 		if not own_commands.call(text) and _linked():
-			_command.rpc_id(_wire_of(host_id), text)
+			order(text)
 	elif _linked():
 		_chat.rpc(text)
+
+
+## Envoie une commande à l'hôte.
+func order(text: String) -> void:
+	_command.rpc_id(_wire_of(host_id), text)
 
 
 func _too_fast(sender: int) -> bool:

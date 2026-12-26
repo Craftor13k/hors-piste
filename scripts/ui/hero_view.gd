@@ -9,6 +9,8 @@ const SPIN := 0.011 ## Radians par pixel.
 const STILL := 8.0 ## En dessous, en pixels, c'est un clic et non un glissement.
 const FACE := PI + 0.35 ## Tourné vers nous, de trois quarts.
 
+const MIDDLE := 0.93 ## Hauteur de son milieu, du bas des chaussures au haut du bonnet.
+
 var figure: Figure
 var greeting := true ## Survolé, il salue et s'entoure de lumière.
 var turn := 0.0
@@ -44,7 +46,8 @@ func _ready() -> void:
 	_view.add_child(lamp)
 	var camera := Camera3D.new()
 	camera.fov = near
-	camera.position = Vector3(0, 1.08, 5.4)
+	# Dans l'inventaire, sa tête dépasse du cadre ; ailleurs, il est au milieu.
+	camera.position = Vector3(0, 1.08 if armored else MIDDLE, 5.4)
 	_view.add_child(camera)
 	visibility_changed.connect(func() -> void:
 		if is_visible_in_tree():

@@ -56,6 +56,7 @@ func _ready() -> void:
 	hud.wardrobe.look_changed.connect(_change_look)
 	Net.commands = _commands.run
 	Net.own_commands = _commands.run_own
+	Net.hints = _commands.hints
 	Game.item_wanted.connect(_on_item_wanted)
 	Game.item_thrown.connect(func(slot: int) -> void:
 		if level:
@@ -207,6 +208,12 @@ func _on_effect(what: String, args: Array) -> void:
 				Net.parcels.expect(args[0])
 			if args[0] == Net.me():
 				screamer.aim(args[1])
+		"invsee": # [admin, joueur regardé]
+			Net.granted[args[1]] = true
+			if args[1] == Net.me():
+				Net.peek.allow(args[0])
+			if args[0] == Net.me():
+				Net.peek.look(args[1])
 		"knock":
 			if player and level.body_of(args[0]):
 				_knock(level.body_of(args[0]), Vector3(randf_range(-2, 2), 4.5, randf_range(-2, 2)))
