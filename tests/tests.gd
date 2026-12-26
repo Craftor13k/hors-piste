@@ -2941,16 +2941,31 @@ func _test_net(hosting: bool, online: bool) -> void:
 	if not hosting:
 		level._try_exit()
 	check(await _in_phase("descent"), "évasion à deux")
-	check(await _until(func() -> bool: return main.level.others.size() == 1 and main.level.others.values()[0].visible, 600), "chacun voit la motoneige de l'autre")
+	# Sans pilote, une motoneige finit dans un sapin : on les retient au départ, le
+	# temps que le plus lent ait chargé.
+	var slope: Node = main.level
+	var start: Vector3 = slope.pos
+	var hold := func() -> void:
+		slope._safe = 999.0
+		slope.pos = start
+		slope.speed = 0.0
+	check(await _until(func() -> bool:
+		hold.call()
+		return slope.others.size() == 1 and slope.others.values()[0].visible, 1800), "chacun voit la motoneige de l'autre")
+	for i in 90 if hosting else 20:
+		hold.call()
+		await get_tree().physics_frame
 	# L'hôte percute l'invité : seul l'invité explose, et les deux le voient.
 	if hosting:
-		main.level._safe = 999.0
-		await get_tree().create_timer(0.3).timeout
-		Net.share("ram", [foe])
-		check(await _until(func() -> bool: return main.level._flying.size() > 0, 900), "je vois l'autre exploser")
-		check(main.level.blasts == 0, "pas moi")
+		check(await _until(func() -> bool:
+			hold.call()
+			if Engine.get_physics_frames() % 30 == 0: # Redit tant que l'autre n'est pas prêt.
+				Net.share("ram", [foe])
+			return slope._flying.size() > 0, 900), "je vois l'autre exploser")
+		check(slope.blasts == 0, "pas moi")
 	else:
-		main.level._safe = 0.0
+		hold.call()
+		slope._safe = 0.0
 		check(await _until(func() -> bool: return main.level.blasts > 0, 900), "percuté, j'explose")
 	await get_tree().create_timer(0.5).timeout
 	var reasons: Array[String] = []
