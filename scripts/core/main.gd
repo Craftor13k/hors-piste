@@ -11,12 +11,14 @@ const PHASES := {
 	"night": preload("res://scripts/world/resort.gd"),
 	"chalet": preload("res://scripts/world/chalet.gd"),
 	"descent": preload("res://scripts/world/descent.gd"),
+	"prison": preload("res://scripts/world/prison.gd"),
 }
 
 const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(0.7, 1.5, 11.5))
 
 var hud := Hud.new()
 var screamer := Screamer.new()
+var jukebox := Jukebox.new()
 var level: Level
 var player: Player
 var phase := ""
@@ -41,6 +43,8 @@ func _ready() -> void:
 	add_child(hud)
 	screamer.hud = hud
 	add_child(screamer)
+	jukebox.main = self
+	add_child(jukebox)
 	hud.play_pressed.connect(_on_play)
 	hud.quit_pressed.connect(_on_quit)
 
@@ -170,9 +174,6 @@ func _knock(victim: Node3D, impulse: Vector3) -> void:
 
 func _on_item_wanted(item: String) -> void:
 	if player == null or not Net.is_creative(Net.me()):
-		return
-	if not Game.has_room():
-		Game.say("Ton sac est plein.")
 		return
 	level.conjure(item)
 
@@ -515,7 +516,7 @@ func _load(next: String) -> void:
 		level.player = player
 		player.level = level
 		add_child(player)
-	hud.player_changed(player)
+	hud.player_changed(player, level.has_bag)
 	add_child(level)
 	if player:
 		var start := level.spawn()

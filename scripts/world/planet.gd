@@ -9,6 +9,10 @@ extends MeshInstance3D
 const FAR := 930.0 ## Derrière la lune et les sommets, devant le vide.
 const ROOM := 1.55 ## Place laissée autour d'elle, en rayons, pour l'air et le feu.
 const PRIORITY := -125 ## Avant l'encrage (Ink) et tout ce qui est transparent.
+## Elle est dessinée une seconde fois, à moitié, par-dessus tous les nuages : ils ne
+## peuvent donc jamais la cacher à plus de 50 %.
+const THROUGH := 0.5
+const OVER := Ink.PRIORITY + 2 ## Juste après les cumulus.
 
 const SHADER := "
 shader_type spatial;
@@ -19,6 +23,7 @@ uniform vec3 haze : source_color; // L'air de l'horizon, qui la voile par le bas
 uniform float room = 1.55;
 uniform float veil = 0.5;
 uniform float day = 0.0;
+//AFTER
 
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -88,10 +93,30 @@ void fragment() {
 	// Rien ne coupe net au bord du carré.
 	ALBEDO = seen;
 	ALPHA = solid * (1.0 - smoothstep(room * 0.82, room, far));
+	//LAST
 }
 "
 
+## Les cumulus écrivent leur profondeur : le test habituel la cacherait derrière eux.
+## On lit celle du décor, copiée avant eux : montagnes et maisons passent devant.
+const AFTER := "
+uniform float through = 0.5;
+uniform sampler2D depth_map : hint_depth_texture, filter_nearest, repeat_disable;
+"
+const LAST := "
+	float raw = texture(depth_map, SCREEN_UV).x;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	float near = (INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV, raw) * 2.0 - 1.0, 1.0)).w;
+#else
+	float near = (INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0)).w;
+#endif
+	ALPHA *= through * step(near, 0.00112);
+"
+
 static var _shader: Shader
+static var _ghost: Shader
+
+var _over: MeshInstance3D ## Son double, par-dessus les nuages.
 
 
 ## toward : où elle est dans le ciel. wide : son demi-angle, en degrés. sun : vers
@@ -103,6 +128,8 @@ static func create(parent: Node3D, toward: Vector3, wide: float, sun: Vector3, h
 	if _shader == null:
 		_shader = Shader.new()
 		_shader.code = SHADER
+		_ghost = Shader.new()
+		_ghost.code = SHADER.replace("//AFTER", AFTER).replace("//LAST", LAST).replace("depth_draw_never", "depth_draw_never, depth_test_disabled")
 	toward = toward.normalized()
 	var size := FAR * tan(deg_to_rad(wide)) * 2.0 * ROOM
 	var quad := QuadMesh.new()
@@ -120,6 +147,15 @@ static func create(parent: Node3D, toward: Vector3, wide: float, sun: Vector3, h
 	skin.set_shader_parameter("room", ROOM)
 	skin.set_shader_parameter("veil", veil)
 	planet.material_override = skin
+	var over := skin.duplicate() as ShaderMaterial
+	over.shader = _ghost
+	over.render_priority = OVER
+	over.set_shader_parameter("through", THROUGH)
+	planet._over = MeshInstance3D.new()
+	planet._over.mesh = quad
+	planet._over.material_override = over
+	planet._over.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	planet.add_child(planet._over)
 	planet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	planet.add_to_group("planets")
 	dome.add_child(planet)
@@ -128,12 +164,13 @@ static func create(parent: Node3D, toward: Vector3, wide: float, sun: Vector3, h
 
 ## La lumière tourne avec l'heure, et l'air de l'horizon change de couleur.
 func light_from(sun: Vector3, haze: Color) -> void:
-	var skin := material_override as ShaderMaterial
 	var local := basis.inverse() * sun.normalized()
-	skin.set_shader_parameter("light", Vector3(local.x, local.y, maxf(local.z, 0.35)))
-	skin.set_shader_parameter("haze", haze)
+	for skin: ShaderMaterial in [material_override, _over.material_override]:
+		skin.set_shader_parameter("light", Vector3(local.x, local.y, maxf(local.z, 0.35)))
+		skin.set_shader_parameter("haze", haze)
 
 
 ## En plein jour, le ciel clair noie son halo.
 func day() -> void:
-	(material_override as ShaderMaterial).set_shader_parameter("day", 1.0)
+	for skin: ShaderMaterial in [material_override, _over.material_override]:
+		skin.set_shader_parameter("day", 1.0)

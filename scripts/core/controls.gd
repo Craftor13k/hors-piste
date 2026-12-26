@@ -20,6 +20,7 @@ const LABELS := {
 	"view": "Changer de vue",
 	"inventory": "Inventaire",
 	"swap": "Échanger les mains",
+	"second_bag": "Inventaire créatif / sac de conversion",
 	"players": "Liste des joueurs",
 	"chat": "Chat",
 	"pause": "Pause",
@@ -47,6 +48,7 @@ const BASE := {
 	"view": [KEY_APOSTROPHE],
 	"inventory": [KEY_B],
 	"swap": [KEY_Z],
+	"second_bag": [KEY_TAB],
 	"players": [KEY_P],
 	"chat": [KEY_T],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
@@ -81,6 +83,9 @@ const FRENCH := {
 	KEY_SHIFT | RIGHT_SIDE: "Maj droite", KEY_CTRL | RIGHT_SIDE: "Ctrl droite", KEY_ALT | RIGHT_SIDE: "Alt Gr",
 	KEY_SECTION: "<",
 }
+
+## Ne sert que dans l'inventaire : sa touche peut servir à autre chose dehors.
+const INSIDE := ["second_bag"]
 
 static var keys: Dictionary = DEFAULTS.duplicate(true)
 
@@ -170,7 +175,7 @@ static func assign(action: String, code: int) -> void:
 	for other: String in keys:
 		var list: Array = keys[other]
 		var at := list.find(code)
-		if other == action or at < 0:
+		if other == action or at < 0 or (other in INSIDE) != (action in INSIDE):
 			continue
 		if at == 0 and old != 0:
 			list[0] = old
@@ -234,10 +239,11 @@ static func load_from(settings: ConfigFile) -> void:
 			keys[action] = []
 		if keys[action].is_empty():
 			fresh.append(action)
-		used.append_array(keys[action])
+		if action not in INSIDE:
+			used.append_array(keys[action])
 	# Une action ajoutée par une mise à jour ne vole pas une touche déjà choisie.
 	for action in fresh:
-		keys[action] = DEFAULTS[action].filter(func(code: int) -> bool: return code not in used)
+		keys[action] = DEFAULTS[action].filter(func(code: int) -> bool: return code not in used or action in INSIDE)
 	if keys.crouch.is_empty() and KEY_SHIFT | RIGHT_SIDE not in used:
 		keys.crouch = [KEY_SHIFT | RIGHT_SIDE] # Maj gauche sert déjà à autre chose.
 	if keys.swap.is_empty() and KEY_H not in used:

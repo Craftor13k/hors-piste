@@ -32,11 +32,13 @@ var admin := false ## Confirmé par le serveur depuis le lancement, jamais enreg
 var tier := Tiers.LOWEST ## Rang au classement, décidé par le serveur.
 var token := ""
 var confirmed := false ## Le serveur a répondu depuis le lancement : admin est sûr.
+var pouch := Pouch.new() ## Le sac de conversion du joueur.
 var renew := false ## Un admin a enlevé le mot de passe : il faut en choisir un autre.
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child.call_deferred(pouch)
 	var saved := ConfigFile.new()
 	# Les tests et leurs captures d'écran ne se servent jamais du compte du joueur.
 	var testing := Array(OS.get_cmdline_user_args()).any(func(arg: String) -> bool: return arg.begins_with("--shots="))

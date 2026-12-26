@@ -53,6 +53,7 @@ var winded: bool:
 var stamina := 1.0
 var ski_speed := 0.0
 var crouching := false
+var cramped := false ## Dans un conduit : on y rampe, qu'on le veuille ou non.
 ## Mode créatif seulement. En vol, on passe à travers les murs.
 var flying := false:
 	set(value):
@@ -1508,7 +1509,7 @@ func _walk(dt: float) -> void:
 		_skid(dt)
 		return
 	var input := Game.move_vector()
-	crouching = Game.held("crouch")
+	crouching = Game.held("crouch") or cramped
 	if stamina <= 0.0:
 		_winded = true
 	elif stamina > 0.35:
@@ -1523,7 +1524,7 @@ func _walk(dt: float) -> void:
 	_advance()
 	_widen = Game.fov * 0.15 if _sprinting else 0.0
 	_tilt = lerpf(_tilt, 0.0, 8.0 * dt)
-	camera.position.y = lerpf(camera.position.y, 0.95 if crouching else 1.6, 10.0 * dt)
+	camera.position.y = lerpf(camera.position.y, 0.8 if cramped else 0.95 if crouching else 1.6, 10.0 * dt)
 	_footsteps(dt, _sprinting)
 
 

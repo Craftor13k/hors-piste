@@ -13,6 +13,7 @@ signal changed
 signal closed
 
 var theirs: Array[String] = [] ## Ses cases, vides tant qu'il n'a pas répondu.
+var counts: Array[int] = [] ## Combien il y en a dans chacune.
 var title := ""
 var active := false
 var _to_peer := 0 ## Joueur regardé, s'il est dans ma partie…
@@ -49,6 +50,7 @@ func look_far(name: String, line: String) -> void:
 
 func _start(name: String) -> void:
 	theirs.clear()
+	counts.clear()
 	title = name
 	active = true
 	opened.emit(name)
@@ -77,7 +79,7 @@ func _say(message: Array) -> void:
 
 ## Son objet vient dans ma case.
 func take(slot: int, to: int) -> void:
-	if theirs[slot].is_empty() or not Game.has_room():
+	if theirs[slot].is_empty() or not Game.has_room(theirs[slot]):
 		return
 	_coming = to
 	_say(["take", slot, theirs[slot]])
@@ -85,7 +87,7 @@ func take(slot: int, to: int) -> void:
 
 ## Mon objet va dans la sienne.
 func give(slot: int, to: int) -> void:
-	if Game.slots[slot].is_empty() or not theirs[to].is_empty() or not Game.fits(Game.slots[slot], to):
+	if Game.slots[slot].is_empty() or (not theirs[to].is_empty() and (theirs[to] != Game.slots[slot] or Game.most(theirs[to]) == 1)) or not Game.fits(Game.slots[slot], to):
 		return
 	_sending = {"item": Game.slots[slot], "slot": to}
 	Net.request("lose", [slot, Game.ITEMS.find(Game.slots[slot])])
@@ -102,7 +104,8 @@ func destroy(slot: int) -> void:
 func _answer(message: Array) -> void:
 	match message[0]:
 		"slots":
-			if message.size() == 2 and message[1] is Array and message[1].size() == Game.slots.size():
+			if message.size() == 3 and message[1] is Array and message[1].size() == Game.slots.size() and message[2] is Array and message[2].size() == Game.slots.size():
+				counts.assign(message[2].map(func(many: Variant) -> int: return clampi(many, 0, Game.STACK) if many is int else 0))
 				theirs.assign(message[1].map(func(item: Variant) -> String: return item if item is String and item in Game.ITEMS else ""))
 				changed.emit()
 		"gave", "back":
@@ -140,7 +143,7 @@ func called(line: String, what: String) -> void:
 				link.hang_up())
 		return
 	_lines.append(link)
-	link.linked.connect(func() -> void: link.say(["slots", Game.slots]))
+	link.linked.connect(func() -> void: link.say(["slots", Game.slots, Game.counts]))
 	link.heard.connect(func(message: Array) -> void: _obey(message, link.say))
 	link.closed.connect(func() -> void: _lines.erase(link))
 
@@ -167,9 +170,9 @@ func _reply(message: Array, peer: int) -> void:
 
 func _tell_all() -> void:
 	for link in _lines:
-		link.say(["slots", Game.slots])
+		link.say(["slots", Game.slots, Game.counts])
 	for peer in _guests:
-		_reply(["slots", Game.slots], peer)
+		_reply(["slots", Game.slots, Game.counts], peer)
 
 
 func _is_slot(value: Variant) -> bool:
@@ -179,7 +182,7 @@ func _is_slot(value: Variant) -> bool:
 func _obey(message: Array, reply: Callable) -> void:
 	match message[0]:
 		"look":
-			reply.call(["slots", Game.slots])
+			reply.call(["slots", Game.slots, Game.counts])
 		"swap":
 			if message.size() == 3 and _is_slot(message[1]) and _is_slot(message[2]):
 				Game.swap_slots(message[1], message[2])

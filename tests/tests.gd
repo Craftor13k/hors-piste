@@ -10,7 +10,7 @@ extends Node
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
 const MainScene := preload("res://scenes/main.tscn")
-const IN_CHALET := 6 ## Objets posés ou enfermés dans le chalet : trois, deux clés et le sniper.
+const IN_CHALET := 20 ## Objets posés ou enfermés dans le chalet.
 
 var failures := 0
 var main: Node
@@ -48,11 +48,19 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
 		print("ECHECS : %d" % failures)
+	# Un son en cours à la sortie serait compté comme une fuite de mémoire.
+	for voice: AudioStreamPlayer in [main.jukebox._now, main.jukebox._before, main.jukebox._click, main.jukebox._tap]:
+		voice.stop()
+		voice.stream = null
+	main.jukebox.set_process(false)
+	for i in 10:
+		OS.delay_msec(20)
+		await get_tree().process_frame
 	get_tree().quit(1 if failures > 0 else 0)
 
 
@@ -88,9 +96,9 @@ func _release() -> void:
 
 func _test_maze() -> void:
 	var maze := Maze.new()
-	for plan in Maze.PLANS:
-		check(plan.size() == Maze.PLAN.size() and plan.all(func(row: String) -> bool: return row.length() == Maze.PLAN[0].length()), "étage aux bonnes dimensions")
-	for stair in Maze.STAIRS:
+	for plan in Maze.plans:
+		check(plan.size() == Maze.plans[0].size() and plan.all(func(row: String) -> bool: return row.length() == Maze.plans[0][0].length()), "étage aux bonnes dimensions")
+	for stair in Maze.stairs:
 		var up: Vector2i = stair[0] + Vector2i(Maze.SHIFT, 0)
 		check(Maze.symbol(stair[0]) == "/" and Maze.symbol(stair[0] + stair[1]) == "/" and Maze.symbol(up) == "_" and Maze.symbol(up + stair[1]) == "_" and maze.walkable(Maze.top_of(stair)), "escalier %s sous sa trémie" % stair[0])
 	for cell in maze.floors:
@@ -112,43 +120,61 @@ func _test_maze() -> void:
 	check(not maze.linked(start, Maze.world(Maze.find("3")[0])), "le grenier est fermé au début")
 
 
-## Un joueur idéal, qui n'utilise que ce qu'il peut atteindre, doit pouvoir finir.
+## Un joueur idéal, qui n'utilise que ce qu'il peut atteindre, doit pouvoir finir, et
+## par chacune des deux sorties.
 func _test_puzzles() -> void:
 	var places := {}
-	for seed_value in 12:
+	var hidden := {}
+	for seed_value in 8:
 		Net.level_seed = seed_value * 7919
 		await _open("chalet")
 		var level: Node = main.level
 		level.santa.active = false
 		var loot: Loot = level.loot
+		loot.set_physics_process(false)
 		var maze: Maze = level.maze
 		var start: Vector3 = level.spawn().origin
-		var near := func(at: Vector3) -> bool: return maze.linked(start, at)
+		var near := func(at: Vector3) -> bool: return maze.linked(start, at) or maze.linked(start, Maze.world(maze.beside(Maze.cell_of(at))))
 		var spot := func(symbol: String) -> Vector3: return Maze.world(Maze.find(symbol)[0])
-		var order: Array[String] = []
-		for turn in 12:
+		var trips := 0
+		for turn in 14:
+			var before: int = Game.items.size() + level.opened.size()
 			for i in loot.things.size():
 				if loot.things[i].holder == Loot.LYING and near.call(loot.things[i].node.global_position):
 					Net.request("take", [i])
-					order.append(loot.things[i].item)
-			if Game.items.has("Clé du grenier") and near.call(spot.call("g") + Vector3.RIGHT * Maze.CELL):
-				level._try_open("attic")
-			if Game.items.has("Clé du coffre") and near.call(spot.call("c")):
-				level._try_open("chest")
+			for what: String in level.NEEDS:
+				var home: Vector3 = spot.call("g") + Vector3.RIGHT * Maze.CELL if what == "attic" else spot.call(level.HIDEAWAYS[what][0])
+				if near.call(home) and not level.opened.has(what):
+					level._try_open(what)
 			if near.call(spot.call("o")) and near.call(spot.call("l")) and not level.opened.has("levers"):
 				for i: int in level.order:
 					Net.request("lever", [i])
+			if near.call(spot.call("L")) and near.call(spot.call("q")):
+				while not level.opened.has("clock"):
+					Net.request("wind", [])
 			if near.call(spot.call("k")) and ["1", "2", "3"].all(func(n: String) -> bool: return near.call(spot.call(n))) and not level.opened.has("safe"):
 				for i in 3:
 					while level.dials[i] != level.code[i] and not level.opened.has("safe"):
 						Net.request("dial", [i])
 			await _frames(1)
-		check(order.size() == level.LOCKS.size() + 3 and near.call(spot.call("X")), "graine %d : tout s'obtient %s" % [seed_value, order])
-		for i in 3:
+			if Game.items.size() + level.opened.size() != before:
+				trips += 1
+		var lost: Array = loot.things.filter(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]).map(func(thing: Dictionary) -> String: return thing.item)
+		check(lost.is_empty() and level.opened.size() == 12 and trips >= 3, "graine %d : tout s'obtient, en %d tours %s" % [seed_value, trips, lost])
+		for i in 8:
 			level._try_exit()
-		check(level.remaining.is_empty(), "graine %d : la sortie s'ouvre" % seed_value)
+		check(level.remaining.is_empty(), "graine %d : le garage et la voiture sont prêts" % seed_value)
+		for i in 5:
+			level._try_front()
+		check(level.barred.is_empty(), "graine %d : la porte d'entrée est libre" % seed_value)
+		if seed_value % 2 == 0:
+			level._try_front()
+		else:
+			level._try_exit()
+		check(await _in_phase("descent"), "graine %d : on sort par %s" % [seed_value, "la porte" if seed_value % 2 == 0 else "le garage"])
 		places[loot.things[3].home] = true
-	check(places.size() > 2, "les clés changent de place (%d)" % places.size())
+		hidden[level.inside.safe] = true
+	check(places.size() > 2 and hidden.size() > 2, "les objets changent de place (%d, %d)" % [places.size(), hidden.size()])
 	# Un mauvais ordre de leviers remonte tout et prévient le Père Noël.
 	await _open("chalet")
 	var level: Node = main.level
@@ -157,11 +183,179 @@ func _test_puzzles() -> void:
 	check(level.pulled.is_empty() and level.santa.state == Santa.State.INVESTIGATE, "mauvais levier : remise à zéro et bruit")
 	level._try_open("chest")
 	check(not level.opened.has("chest"), "sans clé, le coffre reste fermé")
+	Net.event("packed", ["Engrenage", 1])
+	level._try_open("machine")
+	check(not level.opened.has("machine"), "un seul engrenage ne suffit pas")
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 6, 4)))
+	Net.event("thrown", [level.loot.held(1, "Engrenage"), level.santa.global_position + Vector3(3, 0, 0), Vector3.ZERO])
+	check(level.santa.state == Santa.State.INVESTIGATE, "un objet jeté l'attire")
+	Net.request("unlock", ["n'importe où"])
 	main._on_shared(1, "x", [])
 	Net.request("open", ["n'importe quoi"])
 	Net.request("dial", [9])
 	Net.request("lever", ["x"])
 	check(level.opened.is_empty(), "les demandes absurdes sont ignorées")
+
+
+## Ce qu'un joueur peut ramasser ou ouvrir, prison comprise, sans jamais tricher sur les portes.
+func _sweep_prison(level: Prison) -> void:
+	var loot := level.loot
+	var reach := func(at: Vector3) -> bool:
+		var way := Prison._behind(Maze.cell_of(at))
+		return way.is_empty() or level.opened.has(way)
+	for i in loot.things.size():
+		if loot.things[i].holder == Loot.LYING and reach.call(loot.things[i].node.global_position) and (level.opened.has("toilet") or level.in_cell(loot.things[i].node.global_position)):
+			Net.request("take", [i])
+	if not level.opened.has("brick"):
+		for i in 3:
+			Net.request("work", ["brick"])
+		return
+	if not level.opened.has("toilet"):
+		for i in 4:
+			Net.request("work", ["toilet"])
+		return
+	for what: String in Prison.NEEDS:
+		if not level.opened.has(what) and (not Prison.HIDEAWAYS.has(what) or reach.call(Maze.world(Maze.find(Prison.HIDEAWAYS[what][0])[0]))):
+			level._try_open(what)
+	for i in 3:
+		Net.request("work", ["bin"])
+	if level.opened.has("office"):
+		Net.request("work", ["drawer"])
+	Net.request("wash", [])
+	level._spin = minf(level._spin, 0.02)
+	Net.request("locker", [level.mine])
+	for i in Prison.SWITCHES:
+		if (level.bits ^ level.wanted) >> i & 1:
+			Net.request("switch", [i])
+	for i in 3:
+		for turn in 10:
+			if level.dials[i] != level.code[i]:
+				Net.request("dial", [i])
+
+
+func _test_prison() -> void:
+	var places := {}
+	for seed_value in 6:
+		Net.level_seed = seed_value * 7919 + 5
+		await _open("prison")
+		var level: Prison = main.level
+		level.santa.active = false
+		level.loot.set_physics_process(false)
+		var before := -1
+		var trips := 0
+		while before != Game.items.size() + level.opened.size() and trips < 20:
+			before = Game.items.size() + level.opened.size()
+			_sweep_prison(level)
+			await _frames(4)
+			trips += 1
+		var lost: Array = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]).map(func(thing: Dictionary) -> String: return thing.item)
+		check(lost.is_empty() and trips > 4, "graine %d : tout s'obtient, en %d tours %s" % [seed_value, trips, lost])
+		places[level.loot.things[5].home] = true
+		level._stuff()
+		check(level.dummy() and not Game.items.has("Drap"), "graine %d : le mannequin est complet" % seed_value)
+		var way: String = ["gate", "roof"][seed_value % 2]
+		for i in 5:
+			level._try_out(way, level.gated if way == "gate" else level.roofed)
+		check(await _in_phase("menu"), "graine %d : on s'évade par %s" % [seed_value, way])
+	check(places.size() > 2, "les objets changent de place")
+
+
+func _test_cell() -> void:
+	Net.level_seed = 4
+	await _open("prison")
+	var level: Prison = main.level
+	level.santa.active = false
+	level.loot.set_physics_process(false)
+	check(level.in_cell(main.player.feet()) and level.missing().is_empty(), "on se réveille en cellule")
+	check(not level.maze.linked(level.spawn().origin, Maze.world(Maze.find("S")[0])), "la cellule est fermée au gardien")
+	level._unscrew()
+	Net.request("work", ["toilet"])
+	check(not level.opened.has("toilet") and level.done.is_empty(), "sans cuillère, les toilettes ne bougent pas")
+	for asked: Array in [["work", ["x"]], ["work", []], ["open", ["x"]], ["open", ["cell"]], ["switch", [9]], ["locker", ["x"]], ["dial", [7]], ["unlock", ["x"]], ["unlock", ["gate"]], ["stuff", []], ["wash", []]]:
+		Net.request(asked[0], asked[1])
+	check(level.opened.is_empty() and level.bits == 0 and level.stuffed.is_empty(), "les demandes absurdes sont ignorées")
+	for i in 3:
+		Net.request("work", ["brick"])
+	Net.request("take", [0])
+	check(Game.items.has("Cuillère"), "la brique cachait la cuillère")
+	for i in 4:
+		level._unscrew()
+	check(level.opened.has("toilet"), "quatre boulons, et les toilettes glissent")
+	level._unscrew()
+	await _frames(20)
+	check(Maze.storey_at(main.player.global_position.y) == 0 and main.player.crouching, "on rampe dans le conduit")
+	Input.action_press("jump")
+	await _frames(12)
+	Input.action_release("jump")
+	check(main.player.global_position.y < 0.3, "sans pouvoir s'y redresser")
+	# Jusqu'à la laverie, pour de vrai.
+	var goal := Maze.world(Vector2i(3, 8))
+	for tick in 1600:
+		var way := level.maze.path(main.player.global_position, goal)
+		var at: Vector3 = main.player.global_position
+		if Vector2(at.x - goal.x, at.z - goal.z).length() < 0.6:
+			break
+		var next: Vector3 = way[0] if not way.is_empty() else goal
+		main.player.rotation.y = atan2(at.x - next.x, at.z - next.z)
+		Game.joystick = Vector2(0, -1)
+		await _frames(2)
+	Game.joystick = Vector2.ZERO
+	check(main.player.global_position.distance_to(goal) < 1.0, "le conduit mène sous la laverie %s" % main.player.global_position)
+	check(level.missing() == [Net.me()], "à l'appel, on nous cherchera")
+	level._crawl(Vector2i(Maze.SHIFT + 3, 8))
+	await _frames(20)
+	check(Maze.storey_at(main.player.global_position.y) == 1 and not main.player.crouching, "on sort par la grille, debout")
+	# L'appel.
+	level.santa.active = true
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 21, 4)))
+	level.roll = 0.02
+	await _frames(4)
+	check(level.alarm > 25.0 and level.santa.state != Santa.State.PATROL, "absent à l'appel : alerte")
+	check(level._beacons.all(func(light: Light3D) -> bool: return light.visible) and level.santa.haste > 1.0, "les lumières rouges clignotent, le gardien presse le pas")
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 21, 4)))
+	level.alarm = 0.0
+	level._crawl(Vector2i(Maze.SHIFT + 2, 2))
+	level.roll = 0.02
+	await _frames(4)
+	check(level.alarm == 0.0 and level.roll > 100.0, "présent à l'appel : rien")
+	check(not level._beacons[0].visible, "les lumières rouges s'éteignent")
+	level._crawl(Vector2i(Maze.SHIFT + 3, 8))
+	for item in Prison.DUMMY:
+		Net.event("packed", [item, 1])
+	level._stuff()
+	level.roll = 0.02
+	await _frames(4)
+	check(level.dummy() and level.alarm == 0.0 and level.roll > 100.0, "le mannequin répond à notre place")
+	# Les caméras.
+	level.santa.active = true
+	level.santa.reset_to(Maze.world(Vector2i(2 * Maze.SHIFT + 20, 9)))
+	level.santa.process_mode = Node.PROCESS_MODE_DISABLED
+	main.player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(Maze.SHIFT + 8, 5)) + Vector3.UP * 0.05))
+	check(await _until(func() -> bool: return level.alarm > 0.0, 700), "une caméra nous filme : alerte")
+	level.alarm = 0.0
+	for i in Prison.SWITCHES:
+		if level.wanted >> i & 1:
+			Net.request("switch", [i])
+	check(level.opened.has("panel"), "les bons interrupteurs coupent les caméras")
+	await _frames(500)
+	check(level.alarm == 0.0, "elles ne filment plus")
+	Net.request("locker", [(level.mine + 1) % 6])
+	check(not level.opened.has("lockers"), "le casier d'un autre reste vide")
+	# Celui qui arrive en cours de route.
+	Net.request("dial", [1])
+	var now := level.snapshot()
+	await _open("prison")
+	level = main.level
+	level.santa.active = false
+	level.restore(1, "state", [now])
+	check(level.opened.has("toilet") and level.opened.has("panel") and level.dummy() and level.dials[1] == 1, "un nouveau venu retrouve la prison telle quelle")
+	# Le gardien.
+	level._crawl(Vector2i(Maze.SHIFT + 12, 5))
+	level.santa.active = true
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 14, 5)))
+	check(await _until(func() -> bool: return level.downed.has(Net.me()) or level.in_cell(main.player.feet()), 300), "le gardien nous attrape")
+	check(await _until(func() -> bool: return level.in_cell(main.player.feet()), 900), "et nous ramène en cellule")
+	check(level.tune().is_empty(), "sans musique : personne n'en a demandé")
 
 
 func _test_story() -> void:
@@ -280,9 +474,9 @@ func _test_chalet() -> void:
 	check(await _until(func() -> bool: return absf(santa.global_position.y) < 0.2, 60 * 25), "il descend un escalier (y=%.1f)" % santa.global_position.y)
 	santa.active = false
 	level._wake_all(3)
-	for item: String in level.LOCKS:
-		level.loot.reveal(Game.ITEMS.find(item))
-		Net.request("take", [Game.ITEMS.find(item)])
+	for i in 3:
+		level.loot.reveal(i)
+		Net.request("take", [i])
 	check(Game.items.size() == 3, "les trois objets sont ramassés")
 	# Ouïe : un bruit proche attire, un bruit lointain non.
 	santa.reset_to(Maze.world(Vector2i(8, 7)))
@@ -312,10 +506,9 @@ func _test_chalet() -> void:
 	await _frames(3)
 	check(player.global_position.distance_to(level.spawn().origin) < 1.5, "retour à l'entrée après capture")
 	santa.active = false
-	for i in 3:
-		Net.request("take", [i])
+	_take_all()
 	check(await _walk_to(Maze.world(Maze.find("X")[0])), "la porte du garage est accessible")
-	for i in 4:
+	for i in 9:
 		level._try_exit()
 	await _frames(3)
 	check(main.phase == "descent", "l'évasion mène à la descente")
@@ -343,29 +536,33 @@ func _steer(level: Node, obstacles: Array[Vector3], margin: float, look: float, 
 
 
 ## Pilote attentif : compare les trajectoires possibles sur deux secondes, avec
-## ce qu'un joueur voit (sapins, boules, ligne rouge), et garde la plus dégagée.
+## ce qu'un joueur voit (sapins, rochers, boules, ligne rouge), et garde la plus dégagée.
 func _drive(level: Node) -> void:
 	var from: Vector3 = level.pos
-	var near: Array = level.trees.filter(func(tree: Vector3) -> bool: return tree.z < from.z + 3.0 and tree.z > from.z - 62.0)
+	var near: Array = []
+	for list: Array in [level.trees, level.rocks]:
+		for spot: Vector3 in list:
+			if spot.z < from.z + 3.0 and spot.z > from.z - 85.0:
+				near.append([Vector2(spot.x, spot.z), 1.35 if list == level.trees else 2.3])
 	var best := -INF
 	var want := from.x
-	for i in 17:
-		var goal := (i - 8) * 2.6
+	for i in 19:
+		var goal := (i - 9) * 2.6
 		var x := from.x
 		var santa: Vector2 = level._santa_at
 		var score := 20.0 - absf(goal) * 0.02 - absf(goal - from.x) * 0.03
 		for step in 20:
 			var time := (step + 1) * 0.1
-			x = move_toward(x, goal, 1.5)
+			x = move_toward(x, goal, 1.8)
 			var here := Vector2(x, from.z - level.speed * time)
 			var room := 9.0
-			for tree: Vector3 in near:
-				room = minf(room, here.distance_to(Vector2(tree.x, tree.z)) - 1.35)
+			for spot: Array in near:
+				room = minf(room, here.distance_to(spot[0]) - spot[1])
 			for ball: Dictionary in level.balls:
 				var at: Vector3 = ball.node.position + ball.vel * time
 				room = minf(room, here.distance_to(Vector2(at.x, at.z)) - ball.radius - 0.7)
-			if level.charging:
-				santa = Vector2(move_toward(santa.x, x, 0.5) if santa.y - here.y > level.SANTA_COMMIT else santa.x, santa.y - 3.5)
+			if level.charging and level.gap < level.LANE:
+				santa = Vector2(move_toward(santa.x, x, 0.6) if santa.y - here.y > level.SANTA_COMMIT else santa.x, santa.y - 4.8)
 				if absf(santa.y - here.y) < 4.5:
 					room = minf(room, absf(santa.x - x) - 1.9)
 			if room < 0.0:
@@ -376,41 +573,54 @@ func _drive(level: Node) -> void:
 			best = score
 			want = goal
 	var delta: float = want - from.x
-	Game.joystick = Vector2(clampf(delta, -1.0, 1.0) if absf(delta) > 0.2 else 0.0, -1.0)
+	Game.joystick = Vector2(clampf(delta, -1.0, 1.0) if absf(delta) > 0.2 else 0.0, 0.0)
 
 
-## Même idée en vol : piliers, traîneau et rennes, en largeur comme en hauteur.
+## Même idée en vol : aiguilles, traîneau, rennes et oiseaux, en largeur comme en hauteur.
+## Au bout, vise une motoneige garée et lâche l'aile au bon moment.
 func _fly(level: Node) -> void:
 	var from: Vector3 = level.pos
+	var end: float = Slope.ZONES[level.zone][2]
+	if from.z < end + 150.0 and level.zone > 1:
+		var there: Vector3 = level.landing()
+		var seat := _nearest_seat(level, there)
+		var side := seat.x - from.x
+		Game.joystick = Vector2(clampf(side, -1.0, 1.0) if absf(side) > 0.3 else 0.0, 1.0 if from.y - Slope.height(from.x, from.z) < 16.0 else 0.0)
+		if there.z < seat.z + 1.5 and absf(side) < 2.5:
+			level._let_go()
+			Game.joystick = Vector2.ZERO
+		return
 	var best := -INF
 	var want := Vector2.ZERO
 	for i in 13:
 		for climb: float in [-1.0, 0.0, 1.0]:
-			var goal := from.x + (i - 6) * 5.0
+			var goal := clampf(from.x + (i - 6) * 5.0, -50.0, 50.0)
 			var x := from.x
-			var santa := Vector3(level._santa_at.x, level._santa_y, level._santa_at.y)
+			var over := from.y - Slope.line(from.z) # Hauteur au-dessus de la ligne de vol.
+			var chase := Vector3(level._santa_at.x, level._santa_y - Slope.line(level._santa_at.y), level._santa_at.y)
 			var score := 30.0 - absf(goal) * 0.05 - absf(goal - from.x) * 0.02 - absf(climb) * 0.3
-			var low: float = from.y - level.height(from.x, from.z - 60.0)
-			if low < 60.0:
-				score += climb * 2.0
-			for draft: Vector3 in level.drafts:
-				if draft.z < from.z and draft.z > from.z - 60.0 and low < 120.0:
-					score -= absf(goal - draft.x) * 0.1
-			for step in 30:
+			score -= absf(over + climb * 6.0 - 16.0) * 0.12
+			for step in 26:
 				var time := (step + 1) * 0.1
-				x = move_toward(x, goal, 1.7)
-				var here := Vector3(x, from.y + (-3.2 + climb * (2.0 if climb > 0.0 else 7.0)) * time, from.z - level.speed * time)
+				x = move_toward(x, goal, 2.1)
+				over += (-level.SINK + climb * (6.0 if climb > 0.0 else 11.0)) * 0.1
+				var here := Vector3(x, 0, from.z - level.speed * time)
+				here.y = Slope.line(here.z) + over
 				var room := 9.0
-				for pillar: Vector3 in level.pillars:
-					room = minf(room, Vector2(x - pillar.x, here.z - pillar.z).length() - 10.5)
+				for needle: Array in level.needles:
+					if here.y < needle[2] + 1.0:
+						room = minf(room, Vector2(x - needle[0].x, here.z - needle[0].z).length() - needle[1] - 2.6)
 				for one: Dictionary in level.deer:
-					room = minf(room, (one.node.position + one.vel * time + Vector3.UP * 1.1).distance_to(here + Vector3.UP * 1.4) - 2.6)
-				if level.charging:
-					var side := 0.6 if santa.z - here.z > level.AIR_COMMIT else 0.0
-					santa = Vector3(move_toward(santa.x, x, side), move_toward(santa.y, here.y, side) - 0.32, santa.z - 3.0)
-					if absf(santa.z - here.z) < 6.0:
-						room = minf(room, Vector2(santa.x - x, santa.y - here.y).length() - 3.0)
-				if room < 0.0 or here.y < level.height(x, here.z) + 3.0:
+					room = minf(room, (one.node.position + one.vel * time + Vector3.UP * 1.1).distance_to(here + Vector3.UP * 1.4) - 2.8)
+				for flock: Dictionary in level.flocks:
+					for k in [0, 3, 4, 7, 8]:
+						room = minf(room, (level._bird(flock, k) + flock.vel * time).distance_to(here + Vector3.UP * 1.8) - 2.6)
+				if not level.herding and level.gap < level.LANE:
+					var side := 0.7 if chase.z - here.z > level.AIR_COMMIT else 0.0
+					chase = Vector3(move_toward(chase.x, x, side), move_toward(chase.y, over, side), chase.z - maxf(level.AIR_SPEED, level.speed + 8.0) * 0.1)
+					if absf(chase.z - here.z) < 6.0:
+						room = minf(room, Vector2(chase.x - x, chase.y - over).length() - 3.2)
+				if room < 0.0 or here.y < Slope.height(x, here.z) + 3.0:
 					score -= 30.0 - step * 0.8
 					break
 				score -= maxf(0.0, 1.0 - room) * 0.4
@@ -421,15 +631,63 @@ func _fly(level: Node) -> void:
 	Game.joystick = Vector2(clampf(delta, -1.0, 1.0) if absf(delta) > 0.3 else 0.0, want.y)
 
 
-## Le vol : fusée, charge du traîneau, rennes.
+## La motoneige garée la plus facile à viser : le repère de chute ne l'a pas encore passée.
+func _nearest_seat(level: Node, there: Vector3) -> Vector3:
+	var best := level.parked[-1] as Vector3
+	var least := INF
+	for seat: Vector3 in level.parked:
+		var ahead := there.z - seat.z
+		var cost := absf(seat.x - level.pos.x) + ahead * 0.2
+		if ahead > -1.0 and ahead < 330.0 and cost < least:
+			least = cost
+			best = seat
+	return best
+
+
+## Fait toute la descente comme un joueur : sauts, ailes, voile à changer.
+func _pilot(level: Node) -> void:
+	# Un appui ne compte pas dans l'image où l'on relâche.
+	var free := not Input.is_action_pressed("jump")
+	Input.action_release("jump")
+	var end: float = Slope.ZONES[level.zone][2]
+	match level.stage:
+		level.Stage.SLED:
+			_drive(level)
+			if end > Slope.BOTTOM and level.pos.z < end + 45.0 and free:
+				Input.action_press("jump")
+		level.Stage.GLIDE:
+			_fly(level)
+		level.Stage.LEAP:
+			if not Slope.ZONES[level.zone][0] and not level._torn and free:
+				Input.action_press("jump")
+		level.Stage.FOOT:
+			if Game.slots[Game.GEAR + 1] != Game.GLIDER:
+				Game.equip(Game.slots.find(Game.GLIDER))
+			var to := Vector3.INF
+			for seat: Vector3 in level.parked:
+				if seat.distance_to(level.pos) < to.distance_to(level.pos):
+					to = seat
+			var way: Vector3 = to - level.pos
+			Game.joystick = Vector2(way.x, way.z).limit_length()
+
+
+## Le vol : fusée, charge du traîneau, rennes, oiseaux, nuages.
 func _test_glide() -> void:
 	await _open("descent")
 	var level: Node = main.level
-	check(not level._summits.visible, "aucune montagne autour de la motoneige")
-	check(level.CLIFF <= -1300.0 and level.trees.size() > 130, "piste plus longue (%d m, %d sapins)" % [-level.CLIFF, level.trees.size()])
-	level._start_glide()
-	level._deer_in = 999.0
-	level._santa_at.y = level.pos.z + 70.0
+	check(Slope.BOTTOM <= -3900.0 and level.trees.size() > 140 and level.rocks.size() > 25, "une longue montagne (%d m, %d sapins, %d rochers)" % [-Slope.BOTTOM, level.trees.size(), level.rocks.size()])
+	check(Slope.line(-1000.0) / -1000.0 >= 0.45, "une pente bien plus raide")
+	var kinds := Slope.ZONES.map(func(zone: Array) -> bool: return zone[0])
+	check(kinds == [false, true, false, true, false, true, false], "motoneige et deltaplane s'enchaînent")
+	var quiet := func() -> void:
+		level.pos.x = 0.0
+		level._start_zone(3)
+		level.needles.clear()
+		level._safe = 0.0
+		level.herding = false
+		level._flock_in = 999.0
+		level._santa_at.y = level.pos.z + 200.0
+	await quiet.call()
 	await _frames(5)
 	check(level._team.visible and main.hud._rocket.visible and level.stamina == 1.0, "des rennes tirent le traîneau, la réserve s'affiche")
 	Input.action_press("run")
@@ -440,103 +698,208 @@ func _test_glide() -> void:
 		top = maxf(top, level.speed)
 		burning += int(level._rig.get_node("Glider/Flames").visible)
 	_release()
-	check(top > 28.0, "la fusée propulse (%.0f m/s)" % top)
+	check(top > 42.0, "la fusée propulse (%.0f m/s)" % top)
 	check(burning > 24 and burning < 32, "réserve vide en 0,45 s, dix fois plus vite qu'à pied (%d images)" % burning)
 	var wind: Array = level._rig.get_meta("wind")
 	check(wind.size() == 4 and wind.all(func(ribbon: Ribbon) -> bool: return ribbon.is_visible_in_tree() and ribbon.length() > 20), "le vent laisse des traînées derrière l'aile")
 	# La fusée fait monter ; c'est l'aile qui choisit entre la hauteur et la vitesse.
 	var flights := {}
 	for wing: Array in [["cabré", "back"], ["à plat", ""], ["en piqué", "forward"]]:
-		level.pillars.clear()
-		level.drafts.clear()
-		level._start_glide()
-		level._deer_in = 999.0
-		level._santa_at.y = level.pos.z + 70.0
-		var start: float = level.pos.y
+		await quiet.call()
+		var start: float = level.pos.y - Slope.line(level.pos.z)
 		flights[wing[0]] = [0.0, 0.0]
 		if wing[1]:
 			Input.action_press(wing[1])
 		Input.action_press("run")
-		for i in 150:
+		for i in 90:
 			await _frames(1)
-			flights[wing[0]][0] = maxf(flights[wing[0]][0], level.pos.y - start)
+			flights[wing[0]][0] = maxf(flights[wing[0]][0], level.pos.y - Slope.line(level.pos.z) - start)
 			flights[wing[0]][1] = maxf(flights[wing[0]][1], level.speed)
 		_release()
-	check(flights["cabré"][0] > 20.0 and flights["cabré"][1] < 24.0, "cabré, elle fait gagner %.0f m sans prendre de vitesse (%.0f m/s)" % flights["cabré"])
-	check(flights["à plat"][0] > 8.0 and flights["à plat"][0] < flights["cabré"][0] and flights["à plat"][1] < 36.0, "à plat, un peu des deux (%.0f m, %.0f m/s)" % flights["à plat"])
-	check(flights["en piqué"][0] < 3.0 and flights["en piqué"][1] > 50.0, "en piqué, elle fonce (%.0f m, %.0f m/s)" % flights["en piqué"])
-	level._start_glide()
-	level._deer_in = 999.0
-	level._santa_at.y = level.pos.z + 70.0
+	check(flights["cabré"][0] > 15.0 and flights["cabré"][1] < 37.0, "cabré, elle fait gagner %.0f m sans prendre de vitesse (%.0f m/s)" % flights["cabré"])
+	check(flights["à plat"][0] > 5.0 and flights["à plat"][0] < flights["cabré"][0] and flights["à plat"][1] < 50.0, "à plat, un peu des deux (%.0f m, %.0f m/s)" % flights["à plat"])
+	check(flights["en piqué"][0] < 5.0 and flights["en piqué"][1] > 60.0, "en piqué, elle fonce (%.0f m, %.0f m/s)" % flights["en piqué"])
+	await quiet.call()
 	level.stamina = 0.0
-	var left: float = level.stamina
-	level.pos.x = 85.0
 	await _frames(60)
-	check(absf(level.stamina - left - 0.053) < 0.006, "elle se recharge trois fois moins vite (%.3f par seconde)" % (level.stamina - left))
-	# Sans bouger, le traîneau nous rattrape.
-	level.pillars.clear()
-	level._start_glide()
-	level._deer_in = 999.0
-	var z: float = level.pos.z
-	level.pos.z -= 60.0
-	level.pos.x = 80.0
-	level._place_santa(40.0)
-	level._santa_at.x = 80.0
-	level._santa_y = level.pos.y
-	check(await _until(func() -> bool: return level.pos.z > z - 10.0, 60 * 8), "le traîneau rattrape qui n'esquive pas")
-	level._deer_in = 999.0
-	level.pos = Vector3(80, level.pos.y, z - 60.0)
-	level._place_santa(22.0)
-	level._santa_at.x = 80.0
-	level._santa_y = level.pos.y
+	check(absf(level.stamina - 0.053) < 0.006, "elle se recharge trois fois moins vite (%.3f par seconde)" % level.stamina)
+	# La charge commence pile derrière nous, même si l'on s'est décalé entre-temps.
+	await quiet.call()
+	level._place_santa(50.0)
+	Game.joystick = Vector2(1, 0)
+	check(await _until(func() -> bool: return level._lane[0].visible or level._lane[1].visible, 200) and Vector2(level._santa_at.x - level.pos.x, 0).length() < 1.5 and level.gap > 24.0, "la ligne rouge apparaît pile derrière nous (%.1f m d'écart)" % absf(level._santa_at.x - level.pos.x))
 	Game.joystick = Vector2(-1, 0)
-	check(await _until(func() -> bool: return not level.charging, 60 * 6) and level.pos.z < z - 60.0, "s'écarter l'évite")
+	check(await _until(func() -> bool: return level.herding, 400) and level.stage == level.Stage.GLIDE, "s'écarter l'évite")
 	Game.joystick = Vector2.ZERO
+	# Puis c'est aux rennes, sans lui.
+	var both := false
+	var charges := 0
+	for i in 200:
+		await _frames(1)
+		level._safe = 1.0
+		level.pos.z = maxf(level.pos.z, Slope.ZONES[3][2] + 230.0)
+		charges = maxi(charges, level.deer.size())
+		both = both or (level._santa.visible and not level.deer.is_empty())
+	check(charges >= 2 and not both, "les rennes chargent à leur tour, jamais en même temps que lui (%d à la fois)" % charges)
+	await quiet.call()
+	level._place_santa(29.0)
+	level._warned = true
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 300), "le traîneau rattrape qui n'esquive pas")
+	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 200) and level.pos.z > Slope.ZONES[3][1] - 40.0, "et le vol recommence")
 	# Un renne fait exploser, puis on repart de là.
-	level._add_deer(level.pos + Vector3(0, 0, -12), Vector3(0, 0, 10))
+	await quiet.call()
+	level.pos.z -= 120.0
+	level.pos.y = Slope.line(level.pos.z) + 15.0
+	level._santa_at.y = level.pos.z + 200.0
+	level._add_deer(level.pos + Vector3(0, -5, -14), Vector3(0, 5, 10))
 	var far: float = level.pos.z
 	var booms: int = level.blasts
 	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 40), "percuter un renne fait exploser")
-	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() == 1 and level.deer.is_empty(), "l'aile disparaît, le pilote est projeté")
+	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() >= 1 and level.deer.is_empty(), "l'aile disparaît, le pilote est projeté")
 	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 150) and level._rig.visible, "puis on repart en vol")
-	check(level.pos.z < far and level.pos.y > level.height(level.pos.x, level.pos.z) + 20.0 and level.gap > 40.0, "au même endroit, bien au-dessus du sol, le traîneau loin derrière")
-	level.deer.clear()
-	level._deer_in = 0.0
+	check(absf(level.pos.z - far) < 40.0 and level.pos.y > Slope.height(level.pos.x, level.pos.z) + 20.0 and level.gap > 40.0, "au même endroit, bien au-dessus du sol, le traîneau loin derrière")
+	# Une bande d'oiseaux fait perdre le contrôle.
+	await quiet.call()
+	level._send_flock()
+	check(level.flocks.size() == 1 and level.flocks[0].at.z < level.pos.z - 80.0, "des oiseaux arrivent en bande")
+	level.flocks[0].at = level.pos + Vector3(0, 0, -20)
+	level.flocks[0].vel = Vector3(0, -11, 10)
+	check(await _until(func() -> bool: return level._stun > 0.0, 60) and level.stage == level.Stage.GLIDE, "les heurter fait perdre le contrôle un instant")
+	# À travers un nuage, on traîne de la brume.
+	await quiet.call()
+	var cloud: Vector3 = level._clouds[1]._clouds[1].at
+	level.pos = cloud + Vector3(0, 8, 0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _frames(2)
+	check(level._soak() > 0.5, "on passe à travers les nuages (%.2f)" % level._soak())
+	level.pos = cloud + Vector3(60, 0, -60)
+	level.pos.y = Slope.line(level.pos.z) + 15.0
+	level._santa_at.y = level.pos.z + 200.0
+	await _frames(12)
+	var mist: Array = level._rig.get_meta("mist")
+	check(mist[0].strength > 0.5 and mist[0].length() > 3 and level._rig.get_meta("puffs").emitting, "on en sort avec des traînées de nuage")
+	await _frames(130)
+	check(mist[0].strength == 0.0, "qui s'effacent")
+	check(level.tune() == "chasse", "la musique de poursuite joue")
+
+
+## Les passages d'un engin à l'autre, et la voile à changer soi-même.
+func _test_swaps() -> void:
+	await _open("descent")
+	var level: Node = main.level
+	var body := Game.GEAR + 1
+	check(Game.slots[body] == Game.GLIDER and main.hud.hotbar.visible, "le deltaplane est porté à la place du plastron, l'inventaire est là")
+	var end: float = Slope.ZONES[0][2]
+	var ride := func(before: float) -> void:
+		level.zone = 0
+		level.trees.clear()
+		level.rocks.clear()
+		level.pos = Vector3(0, 0, end + before)
+		level._ride(32.0)
+		level._ball_in = 999.0
+		level._safe = 99.0
+		level._santa_at.y = level.pos.z + 200.0
+	var tap := func(action: String) -> void:
+		Input.action_press(action)
+		await _frames(2)
+		Input.action_release(action)
+		await _frames(2)
+	await ride.call(300.0)
+	await tap.call("jump")
+	check(level.stage == level.Stage.SLED, "loin des rochers, on reste sur la motoneige")
+	await ride.call(20.0)
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 90), "sans sauter, on se fracasse sur les rochers")
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > end + 150.0, "et l'on repart avec de l'élan")
+	await ride.call(45.0)
+	await tap.call("jump")
+	check(level.stage == level.Stage.LEAP and level._empty.size() == 1, "sauter quitte la motoneige, qui continue seule")
+	check(await _until(func() -> bool: return level._empty.is_empty(), 120) and level.stage == level.Stage.LEAP and level.pos.y > Slope.height(level.pos.x, level.pos.z) + 3.0, "elle explose sur les rochers, pas nous")
+	await tap.call("jump")
+	check(level.stage == level.Stage.GLIDE and level.zone == 1, "un second saut ouvre le deltaplane")
+	await ride.call(45.0)
+	Game.fill(body, "", 0)
+	await tap.call("jump")
+	await tap.call("jump")
+	check(level.stage == level.Stage.LEAP, "sans deltaplane sur le dos, rien ne s'ouvre")
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 400), "et l'on s'écrase")
+	# Le renne, au bout du premier vol.
+	level._start_zone(1)
+	level.needles.clear()
+	await tap.call("crouch")
+	await tap.call("crouch")
+	check(level.stage == level.Stage.GLIDE, "au premier vol, on ne peut pas lâcher l'aile")
+	level.pos = Vector3(0, Slope.line(-1216.0) + 12.0, -1216.0)
+	level._santa_at.y = level.pos.z + 200.0
+	Game.joystick = Vector2(0.4, -0.9) # Même en piquant à fond pour lui échapper.
+	check(await _until(func() -> bool: return level._torn, 240), "un renne qu'on ne peut pas éviter déchire la voile")
+	Game.joystick = Vector2.ZERO
+	check(Game.slots[body] == Game.TORN and level._rig.get_node("Torn").visible, "le deltaplane porté est déchiré")
+	check(await _until(func() -> bool: return level.stage == level.Stage.FOOT, 240) and level.blasts > 0 and absf(level.pos.z - Slope.ZONES[2][1] + 50.0) < 2.0, "on tombe dans la neige, près des motoneiges")
+	check(Game.slots.find(Game.GLIDER) in range(36), "un deltaplane neuf est dans le sac")
+	level.pos = level.parked[2] + Vector3(1.0, 0, 0)
+	level._nagged = -9.0
+	await _frames(3)
+	check(level.stage == level.Stage.FOOT, "voile déchirée sur le dos, on ne peut pas repartir")
+	await _press(KEY_B)
+	check(main.hud.hotbar.opened, "l'inventaire s'ouvre dans la descente")
+	Game.quick(body)
+	check(Game.slots[body].is_empty(), "on enlève la voile déchirée soi-même")
+	Game.quick(Game.slots.find(Game.GLIDER))
+	check(Game.slots[body] == Game.GLIDER, "et l'on enfile la neuve")
+	await _press(KEY_B)
+	level._nagged = -9.0
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 20) and level.zone == 2, "alors on monte sur la motoneige")
+	# Lâcher l'aile au-dessus d'une motoneige.
+	level._start_zone(3)
+	level.needles.clear()
+	var seat: Vector3 = level.parked[Slope.PARKED.size() + 2]
+	level.pos = Vector3(seat.x, Slope.line(seat.z + 90.0) + 12.0, seat.z + 90.0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _frames(2)
+	check(level._target.visible, "un repère montre où l'on tomberait")
+	check(await _until(func() -> bool: return level.landing().z < seat.z + 1.5, 300), "le repère arrive sur la motoneige")
+	Input.action_press("crouch")
 	await _frames(1)
-	check(level.deer.size() == 1 and level.deer[0].node.position.z < level.pos.z - 80.0, "d'autres arrivent de face")
-	level._on_shared(1, "deer", [Vector3(NAN, 0, 0), Vector3.ZERO])
-	check(level.deer.size() == 1, "un renne truqué est ignoré")
+	Input.action_release("crouch")
+	await _frames(1)
+	check(level.stage == level.Stage.GLIDE, "un seul appui ne lâche rien")
+	Input.action_press("crouch")
+	await _frames(1)
+	Input.action_release("crouch")
+	await _frames(1)
+	check(level.stage == level.Stage.LEAP, "deux appuis lâchent l'aile")
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 240) and level.zone == 4, "on tombe sur la motoneige")
+	level._start_zone(3)
+	level.pos = Vector3(4, Slope.line(seat.z + 60.0) + 30.0, seat.z + 60.0)
+	level._let_go()
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 300), "tomber à côté fait mal")
+	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 200) and level.pos.z > Slope.ZONES[3][2] + 200.0, "on reprend le vol avec de quoi viser")
+	level.pos.z = Slope.ZONES[3][2] - 108.0
+	level.pos.y = Slope.line(level.pos.z) + 25.0
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "impossible de continuer en volant au-dessus de la neige")
+	level._wreck = 99.0
 
 
+## Toute la montagne d'une traite, jusqu'à la police.
 func _test_descent() -> void:
 	await _open("descent")
 	var level: Node = main.level
-	var counts := {"passes": 0, "frames": 0}
-
-	var was := [true]
-	var flying := await _until(func() -> bool:
+	var counts := {"frames": 0, "last": -1}
+	var seen: Array[int] = []
+	var down := await _until(func() -> bool:
 		counts.frames += 1
-		_drive(level)
-		if was[0] and not level.charging:
-			counts.passes += 1
-		was[0] = level.charging
-		return level.stage == level.Stage.GLIDE, 60 * 240)
-
-	check(flying, "la motoneige atteint la falaise en %d s (%d explosions)" % [counts.frames / 60, level.blasts])
-	check(counts.passes >= 1, "le Père Noël double et se fait esquiver (%d fois)" % counts.passes)
+		if level.zone not in seen:
+			seen.append(level.zone)
+		_pilot(level)
+		return level.stage == level.Stage.ARREST, 60 * 600)
 	Game.joystick = Vector2.ZERO
-	var falls := [0, 0]
-	var last := [0.0]
-	var landed := await _until(func() -> bool:
-		if main.phase == "menu":
-			return true
-		falls[1] += 1
-		falls[0] += int(main.level.pos.z > last[0] + 20.0 and falls[1] > 2)
-		last[0] = main.level.pos.z
-		_fly(main.level)
-		return false, 60 * 240)
-	Game.joystick = Vector2.ZERO
-	check(landed, "le deltaplane atteint la vallée et la fin en %d s (%d captures ou crashs)" % [falls[1] / 60, falls[0]])
+	_release()
+	check(down, "la vallée est atteinte en %d s (%d chutes)" % [counts.frames / 60, level.blasts])
+	check(seen == [0, 1, 2, 3, 4, 5, 6], "par toutes les zones %s" % [seen])
+	check(level.arrest.at_line == 0 and level.arrest._us.size() == 1, "la police attend")
+	check(await _until(func() -> bool: return level.arrest.at_line == 2, 60 * 12) and level.arrest._cuffed == [level.arrest._santa], "elle menotte d'abord le Père Noël")
+	check(await _until(func() -> bool: return level.arrest.at_line == 5, 60 * 20) and level.arrest._cuffed == level.arrest._us, "puis nous, à sa place")
+	check(await _until(func() -> bool: return main.phase == "prison", 60 * 20), "et l'on finit en prison")
 
 
 ## Chocs, explosions, boules de neige et charge du Père Noël.
@@ -544,31 +907,43 @@ func _test_sleds() -> void:
 	await _open("descent")
 	var level: Node = main.level
 	var clear := func() -> void:
-		level._start_sled()
+		level._start_zone(0)
 		level._safe = 0.0
 		level._ball_in = 999.0
-		level.stage = level.Stage.SLED
 		level.blasts = 0
 	Game.joystick = Vector2(0, -1)
 	await clear.call()
 	var gap: float = level.gap
 	await _frames(100)
-	check(level.gap < gap - 5.0 and level.speed > 27.0, "à fond, il va encore plus vite que nous (%.0f m puis %.0f m)" % [gap, level.gap])
-	var lane: float = level._santa_at.x
-	level.pos.x = lane + 20.0
-	await _frames(60)
-	check(absf(level._santa_at.x - lane) < 6.0, "mais il tourne lentement")
-	Game.joystick = Vector2.ZERO
-	# Sapin.
+	check(level.gap < gap - 5.0 and level.speed > 38.0, "à fond, il va encore plus vite que nous (%.0f m puis %.0f m)" % [gap, level.gap])
+	# Il se place exactement derrière nous avant de charger, même si l'on bouge.
 	await clear.call()
-	var tree: Vector3 = level.trees[3]
-	level.pos = Vector3(tree.x, 0, tree.z + 6.0)
-	level._place_santa(60.0)
-	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "un sapin fait exploser la motoneige")
-	check(not level._rig.visible and level._flying.size() == 1, "l'engin disparaît, le pilote est projeté")
+	level.trees.clear()
+	level.rocks.clear()
+	level.pos.x = -15.0
+	level._place_santa(46.0)
+	Game.joystick = Vector2(1, 0)
+	check(await _until(func() -> bool: return level.gap < level.LANE, 200) and absf(level._santa_at.x - level.pos.x) < 1.0, "la ligne rouge apparaît sous nos pieds, même en mouvement (%.1f m)" % absf(level._santa_at.x - level.pos.x))
+	Game.joystick = Vector2(0, -1)
+	var lane: float = level._santa_at.x
+	level.pos.x = lane - 20.0
+	await _frames(40)
+	check(absf(level._santa_at.x - lane) < 6.0, "lancé, il tourne lentement")
+	Game.joystick = Vector2.ZERO
+	# Sapin et rochers.
+	for kind: String in ["trees", "rocks"]:
+		await clear.call()
+		var spot := Vector3(3.0, 0, -90.0)
+		level.get(kind).append(spot)
+		level.pos = spot + Vector3(0, 0, 8.0)
+		level._place_santa(60.0)
+		check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "%s : la motoneige explose" % ("un sapin" if kind == "trees" else "un rocher"))
+	check(not level._rig.visible and level._flying.size() >= 1, "l'engin disparaît, le pilote est projeté")
 	var z: float = level.pos.z
 	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > z and level.pos.z < z + 20.0, "on repart presque au même endroit")
 	check(level._safe > 1.0, "avec un court répit")
+	level.trees.clear()
+	level.rocks.clear()
 	# Boule de neige.
 	await clear.call()
 	level.pos = Vector3(-20, 0, -30)
@@ -579,14 +954,15 @@ func _test_sleds() -> void:
 	level._ball_in = 0.0
 	level.stage = level.Stage.SLED
 	level.pos = Vector3(0, 0, -30)
+	level.speed = 32.0
 	level._roll(0.01)
-	check(level.balls.size() == 1 and absf(level.balls[0].node.position.x) > level.HALF_WIDTH + 10.0 and level.balls[0].node.position.y > level.snow(0, -60) + 5.0, "elles descendent des pentes")
+	check(level.balls.size() == 1 and absf(level.balls[0].node.position.x) > level.HALF_WIDTH + 10.0 and level.balls[0].node.position.y > Slope.snow(0, level.balls[0].node.position.z) + 5.0, "elles descendent des pentes")
 	# Père Noël : on recommence.
 	await clear.call()
-	level.pos = Vector3(-20, 0, -40)
-	level._santa_at = Vector2(-20, -36)
+	level.pos = Vector3(-20, 0, -140)
+	level._santa_at = Vector2(-20, -136)
 	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 30), "rattrapé, on explose")
-	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > -5.0, "et la descente recommence")
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > -5.0, "et le champ de neige recommence")
 	# Chocs entre joueurs.
 	var rig: Node3D = level._make_rig(Look.DEFAULT)
 	level.others[99] = rig
@@ -595,7 +971,7 @@ func _test_sleds() -> void:
 		if what == "ram":
 			rams.append(args))
 	await clear.call()
-	level.pos = Vector3(-20, level.snow(-20, -30), -30)
+	level.pos = Vector3(-20, Slope.snow(-20, -30), -30)
 	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false])
 	level.speed = 14.0
 	level._drift = 0.0
@@ -612,6 +988,8 @@ func _test_sleds() -> void:
 	check(level.stage == level.Stage.WRECK, "la motoneige percutée explose")
 	level._on_shared(99, "boom", [rig.position])
 	check(not rig.visible and level._flying.size() >= 1, "l'explosion de l'autre se voit")
+	level._on_state(99, [level.pos, Vector3.ZERO, level.Stage.GLIDE, Vector3.ZERO, true])
+	check(rig.get_node("Glider").visible and not rig.get_node("Sled").visible, "on voit l'autre en deltaplane")
 	var count: int = level.balls.size()
 	level._on_shared(99, "ball", [Vector3(NAN, 0, 0), Vector3.ZERO, 1.0])
 	check(level.balls.size() == count, "une boule truquée est ignorée")
@@ -671,6 +1049,51 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "u_pause", 0.8)
 		main.hud.hide_menu()
 		get_tree().paused = false
+	elif only == "prison":
+		await _prison_shots(folder)
+	elif only == "enigmes":
+		await _open("chalet")
+		main.level.santa.visible = false
+		main.level.santa.process_mode = Node.PROCESS_MODE_DISABLED
+		main.level.loot.set_physics_process(false)
+		for done: bool in [false, true]:
+			for spot: Array in [["V", "e_grille"], ["n", "e_caisse"], ["w", "e_puits"], ["m", "e_machine"], ["r", "e_renne"], ["u", "e_armoire"], ["a", "e_sapin"], ["q", "e_horloge"], ["L", "e_lettre"]]:
+				var cell: Vector2i = Maze.find(spot[0])[0]
+				var side := Maze.wall_side(cell)
+				var from := Maze.world(main.level.maze.beside(cell)) if spot[0] == "a" else Maze.world(cell) - Vector3(side.x, 0, side.y) * 1.3
+				if spot[0] == "a":
+					side = Vector2i(cell - main.level.maze.beside(cell))
+					from -= Vector3(side.x, 0, side.y) * 0.8
+				main.player.place(Transform3D(Basis(Vector3.UP, atan2(-side.x, -side.y)), from + Vector3.UP * 0.05))
+				main.player._pitch = -0.12
+				await _shot(folder, spot[1] + ("_ouvert" if done else ""))
+			if not done:
+				for what: String in main.level.HIDEAWAYS:
+					Net.event("opened", [what])
+				await _frames(4)
+		main.player.place(Transform3D(Basis(Vector3.UP, PI), main.level.spawn().origin + Vector3(0, 0.05, -1.6)))
+		await _shot(folder, "e_entree")
+		main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2 - 0.35), Maze.world(Vector2i(16, 5)) + Vector3(0, 0.05, 0.4)))
+		await _shot(folder, "e_garage")
+		main.level._drive_off()
+		await get_tree().create_timer(1.0).timeout
+		await _shot(folder, "e_depart")
+	elif only == "sacs":
+		await _open("ski")
+		for spec: Array in [["Pile", 7], ["Marteau", 1], [Game.JAR, 3], ["Clé du garage", 1], ["Casque", 1]]:
+			for i in spec[1]:
+				Net.event("packed", [spec[0], 1])
+		Account.pouch._put(4, "Bougie", 12)
+		Account.pouch._put(20, "Tank", 1)
+		main.hud.hotbar.open()
+		await _shot(folder, "x_survie")
+		main.hud.hotbar.turn_page()
+		await _shot(folder, "x_conversion")
+		Net.creative[1] = true
+		main.hud.hotbar.turn_page()
+		main.hud.hotbar.catalog = true
+		await _shot(folder, "x_creatif")
+		Net.creative.clear()
 	elif only == "orbe":
 		await _orb_shots(folder)
 	elif only == "parquet":
@@ -1398,7 +1821,7 @@ func _sniper_shots(folder: String) -> void:
 		player.set_mode(Player.Mode.WALK)
 		Game.clear_items()
 		await _frames(2)
-		var gun: Node3D = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)[0].node
+		var gun: Node3D = _lay_rifle(level.ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16)
 		player.place(Transform3D(Basis.IDENTITY, level.ground(gun.position + Vector3(1.5, 0, 1.6)) + Vector3.UP * 0.1))
 		await _frames(10)
 		_aim_at(player, gun.global_position)
@@ -1439,7 +1862,7 @@ func _sniper_shots(folder: String) -> void:
 	await _open("chalet")
 	main.level.santa.active = false
 	Game.clear_items()
-	var spot: Vector3 = main.level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)[0].node.position
+	var spot: Vector3 = _lay_rifle(Maze.world(Maze.find("i")[2]) + Vector3.UP * 0.82).position
 	main.player.place(Transform3D(Basis.IDENTITY, Maze.world(main.level.maze.beside(Maze.cell_of(spot))) + Vector3.UP * 0.05))
 	await _frames(8)
 	_aim_at(main.player, spot)
@@ -1451,6 +1874,64 @@ func _sniper_shots(folder: String) -> void:
 	await _frames(50)
 	_aim_at(main.player, main.level.santa.global_position + Vector3.UP * 1.1)
 	await _shot(folder, "s_noel")
+
+
+func _prison_shots(folder: String) -> void:
+	Net.level_seed = 4
+	await _open("prison")
+	var level: Prison = main.level
+	level.santa.active = false
+	level.loot.set_physics_process(false)
+	await _frames(20)
+	await _shot(folder, "1_cellule")
+	var look := func(name: String, at: Vector3, to: Vector3) -> void:
+		main.player.place(Transform3D(Basis.IDENTITY, at + Vector3.UP * 0.05))
+		level._show_storeys()
+		await _frames(25)
+		_aim_at(main.player, to)
+		await _shot(folder, name)
+	var face := func(name: String, symbol: String, high := 1.3) -> void:
+		var cell: Vector2i = Maze.find(symbol)[0]
+		var side := Maze.wall_side(cell)
+		var wall := Vector3(side.x, 0, side.y)
+		await look.call(name, Maze.world(cell) - wall * 1.4, Maze.world(cell) + wall * 1.2 + Vector3.UP * high)
+	await look.call("1_toilettes", Maze.world(Vector2i(101, 2)), Maze.world(Vector2i(101, 1)))
+	await face.call("1_brique", "r")
+	for i in 3:
+		Net.request("work", ["brick"])
+	Net.request("take", [0])
+	for i in 4:
+		level._unscrew()
+	for item in Prison.DUMMY:
+		Net.event("packed", [item, 1])
+	level._stuff()
+	await look.call("1_trou", Maze.world(Vector2i(101, 2)) + Vector3(0.4, 0, 0.4), Maze.world(Vector2i(101, 1)))
+	await look.call("1_mannequin", Maze.world(Vector2i(102, 2)), Maze.world(Vector2i(103, 1)) + Vector3.UP * 0.7)
+	await look.call("2_conduit", Maze.world(Vector2i(5, 5)), Maze.world(Vector2i(9, 5)) + Vector3.UP * 0.8)
+	await look.call("2_vapeur", Maze.world(Vector2i(14, 5)) + Vector3.LEFT, Maze.world(Vector2i(16, 5)) + Vector3.UP * 0.8)
+	await look.call("2_grille", Maze.world(Vector2i(3, 9)), Maze.world(Vector2i(3, 8)) + Vector3.UP * 1.3)
+	await look.call("3_couloir", Maze.world(Vector2i(103, 4)), Maze.world(Vector2i(112, 5)) + Vector3.UP * 1.3)
+	level.santa.global_position = Maze.world(Vector2i(109, 4))
+	level.santa.rotation.y = PI / 2
+	level.alarm = 1000.0
+	await look.call("3_alerte", Maze.world(Vector2i(105, 5)), Maze.world(Vector2i(112, 4)) + Vector3.UP * 1.3)
+	level.alarm = 0.0
+	await face.call("4_laverie", "w", 0.8)
+	await face.call("4_casiers", "y")
+	await face.call("4_registre", "q", 1.6)
+	await face.call("4_telephone", "p")
+	await face.call("4_tableau", "e")
+	await face.call("4_poubelle", "f", 0.6)
+	await look.call("4_refectoire", Maze.world(Vector2i(110, 9)), Maze.world(Vector2i(106, 7)) + Vector3.UP * 0.6)
+	await face.call("4_outils", "m", 0.4)
+	await face.call("5_affiche", "o", 1.5)
+	await face.call("5_grille", "X")
+	await look.call("5_toit", Maze.world(Vector2i(220, 3)) + Vector3(0.4, 0, 0.6), Maze.world(Vector2i(220, 2)) + Vector3.UP * 1.9)
+	await look.call("5_etage", Maze.world(Vector2i(202, 6)), Maze.world(Vector2i(212, 5)) + Vector3.UP * 1.2)
+	await look.call("5_bureau_porte", Maze.world(Vector2i(208, 6)), Maze.world(Vector2i(208, 4)) + Vector3.UP * 1.4)
+	level._open("office")
+	await face.call("5_bureau", "d", 0.8)
+	await look.call("5_escalier", Maze.world(Vector2i(109, 9)), Maze.world(Vector2i(106, 10)) + Vector3.UP * 1.5)
 
 
 func _phase_shots(folder: String, only: String) -> void:
@@ -1585,27 +2066,81 @@ func _phase_shots(folder: String, only: String) -> void:
 			main.level.santa.visible = true
 			main.level.santa.process_mode = Node.PROCESS_MODE_INHERIT
 		if phase == "descent":
-			main.level._place_santa(18.0)
-			main.level._add_ball(main.level.pos + Vector3(-9, 0, -20), Vector3(3, 0, -20), 1.5)
-			await _shot(folder, "3_charge")
-			main.level._santa_at.y = main.level.pos.z - 8.0
-			main.level.charging = false
-			main.level._safe = 0.0
-			main.level.stage = main.level.Stage.SLED
-			main.level.explode("En plein dans le sapin !")
-			await _shot(folder, "3_explosion")
-			main.level._start_glide()
-			main.level._place_santa(26.0)
-			main.level._santa_at.x = main.level.pos.x + 6.0
-			Input.action_press("run")
-			await _shot(folder, "2_glide")
-			_release()
-			main.level._add_deer(main.level.pos + Vector3(-3, 1, -22), Vector3(0, 0, 6))
-			main.level._add_deer(main.level.pos + Vector3(5, 0, -26), Vector3(0, 0, 6))
-			main.level._santa_at = Vector2(main.level.pos.x + 9.0, main.level.pos.z - 14.0)
-			main.level._santa_y = main.level.pos.y + 2.0
-			main.level.charging = false
-			await _shot(folder, "2_rennes")
+			await _descent_shots(folder)
+
+
+func _descent_shots(folder: String) -> void:
+	var level: Node = main.level
+	var hold := func(z: float, over: float) -> void:
+		level.pos = Vector3(level.pos.x, Slope.line(z) + over, z)
+		level._camera.position = level.pos + Vector3(0, 6, 9)
+	level._start_zone(0)
+	level._safe = 0.0
+	level.pos.z = -330.0
+	level._place_santa(21.0)
+	level._warned = true
+	level._add_ball(level.pos + Vector3(-9, 0, -24), Vector3(3, 0, -20), 1.5)
+	await _shot(folder, "3_charge", 0.4)
+	level._start_zone(0)
+	level.pos.z = -640.0
+	level._santa_at.y = level.pos.z + 200.0
+	level.speed = 32.0
+	await _shot(folder, "3_rochers", 0.8)
+	level._jump_off()
+	await _shot(folder, "3_saut", 1.1)
+	level._take_off()
+	await _shot(folder, "3_vol", 0.7)
+	level._start_zone(1)
+	hold.call(-960.0, 15.0)
+	level._place_santa(29.0)
+	level._santa_at.x += 5.0
+	await _shot(folder, "3_traineau", 0.7)
+	level._start_zone(1)
+	hold.call(-960.0, 15.0)
+	level.herding = true
+	level._herd_left = 9.0
+	level._flock_in = 99.0
+	for i in 3:
+		level._add_deer(level.pos + Vector3(-7 + i * 6, 0, -48 - i * 5), Vector3(0, 0, 4))
+	await _shot(folder, "3_rennes", 0.5)
+	level._start_zone(3)
+	hold.call(-2130.0, 15.0)
+	level._santa_at.y = level.pos.z + 200.0
+	level._flock_in = 99.0
+	level._send_flock()
+	level.flocks[0].at = level.pos + Vector3(-3, 1, -42)
+	level.flocks[0].vel = Vector3(3, -8, 6)
+	await _shot(folder, "3_oiseaux", 0.5)
+	for part: Array in [["3_nuage", 60.0, 1.0], ["3_sortie", 60.0, 2.6]]:
+		level._start_zone(3)
+		var cloud: Vector3 = level._clouds[1]._clouds[0].at
+		level.pos = cloud + Vector3(0, 32, part[1] - 15.0)
+		level.pos.y = Slope.line(level.pos.z) + 8.0
+		level._santa_at.y = level.pos.z + 200.0
+		level._flock_in = 99.0
+		await _shot(folder, part[0], part[2])
+	level._start_zone(1)
+	hold.call(-1216.0, 12.0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _shot(folder, "3_dechire", 1.6)
+	Game.joystick = Vector2.ZERO
+	await _until(func() -> bool: return level.stage == level.Stage.FOOT, 400)
+	await _shot(folder, "3_pied", 1.2)
+	level._start_zone(3)
+	hold.call(-2330.0, 14.0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _shot(folder, "3_viser", 0.5)
+	level._start_zone(6)
+	level.pos.z = -3850.0
+	level._santa_at.y = level.pos.z + 200.0
+	await _shot(folder, "3_bas", 0.8)
+	level.pos.z = Slope.BOTTOM
+	level._arrive()
+	for i in 7:
+		await _shot(folder, "4_scene_%d" % i, 2.9)
+		Input.action_press("jump")
+		await _frames(2)
+		Input.action_release("jump")
 
 
 func _finger(index: int, at: Vector2, pressed: bool) -> void:
@@ -1974,8 +2509,9 @@ func _test_new_keys() -> void:
 	check(french.forward == [KEY_Z, KEY_UP] and french.swap == [KEY_W] and french.view == [KEY_4] and not french.slot_4.has(KEY_4), "clavier français : W avance, Z change de main, ' change la vue")
 	for table: Dictionary in [french, Controls._defaults(false)]:
 		var all := []
-		for list: Array in table.values():
-			all.append_array(list)
+		for action: String in table:
+			if action not in Controls.INSIDE:
+				all.append_array(table[action])
 		check(all.all(func(code: int) -> bool: return all.count(code) == 1), "aucune touche pour deux actions")
 	# Un joueur de la 0.6 : ses choix restent, les touches d'origine changent.
 	var old := ConfigFile.new()
@@ -2356,9 +2892,9 @@ func _test_net(hosting: bool, online: bool) -> void:
 	else:
 		_take_all()
 		await _until(func() -> bool: return Game.items.size() == IN_CHALET, 600)
-		for i in 3:
+		for i in 8:
 			level._try_exit()
-			await get_tree().create_timer(0.3).timeout
+			await get_tree().create_timer(0.2).timeout
 	check(await _until(func() -> bool: return level.remaining.is_empty(), 900), "les serrures s'ouvrent chez les deux")
 	if not hosting:
 		level._try_exit()
@@ -2379,13 +2915,38 @@ func _test_net(hosting: bool, online: bool) -> void:
 	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
 	if hosting:
 		main.level.stage = main.level.Stage.DONE
-		Net.ready_for("win")
+		Net.ready_for("prison")
 		await get_tree().create_timer(0.6).timeout
-		check(main.phase == "descent", "la fin attend le dernier joueur")
+		check(main.phase == "descent", "la prison attend le dernier joueur")
 	else:
 		await get_tree().create_timer(1.6).timeout
 		main.level.stage = main.level.Stage.DONE
-		Net.ready_for("win")
+		Net.ready_for("prison")
+	check(await _in_phase("prison"), "en prison ensemble")
+	var jail: Prison = main.level
+	if hosting:
+		jail.santa.active = false
+	check(await _until(func() -> bool: return get_tree().get_nodes_in_group("avatars").size() == 1, 900), "dans la même cellule")
+	await get_tree().create_timer(1.0).timeout
+	if hosting:
+		check(await _until(func() -> bool: return jail.missing().is_empty(), 60), "personne ne manque à l'appel")
+	else:
+		await get_tree().create_timer(2.5).timeout
+		for i in 3:
+			Net.request("work", ["brick"])
+	check(await _until(func() -> bool: return jail.opened.has("brick") and jail.loot.things[0].holder != Loot.HIDDEN, 900), "la brique tombe chez les deux")
+	if hosting:
+		check(await _until(func() -> bool: return jail.missing() == [foe], 900), "l'autre a quitté la cellule")
+		jail.santa.active = true
+		jail.roll = 0.05
+	else:
+		await get_tree().create_timer(0.5).timeout
+		jail._crawl(Vector2i(1, 5))
+	check(await _until(func() -> bool: return jail.alarm > 0.0, 900), "l'alerte sonne chez les deux")
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		jail.santa.active = false
+		Net.travel("win")
 	check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
 	if online and hosting:
 		await get_tree().create_timer(0.5).timeout
@@ -2666,16 +3227,17 @@ func _test_screamer() -> void:
 	await _open("ski")
 	var voices := func() -> int: return get_tree().root.find_children("*", "AudioStreamPlayer", true, false).size() + get_tree().root.find_children("*", "AudioStreamPlayer3D", true, false).size()
 	var screamer: Screamer = main.screamer
-	check(voices.call() == 0, "aucun lecteur de son dans le jeu")
+	var music: int = voices.call() # Les musiques et les bruitages, voir Jukebox.
+	check(main.screamer.find_children("*", "AudioStreamPlayer", true, false).is_empty(), "aucun lecteur de son hors de l'écran")
 	screamer.play(film)
 	await get_tree().process_frame
-	check(screamer._root.visible and screamer._front.texture != null and screamer._night.visible and voices.call() == 1, "la vidéo s'affiche, avec son son")
+	check(screamer._root.visible and screamer._front.texture != null and screamer._night.visible and voices.call() == music + 1, "la vidéo s'affiche, avec son son")
 	screamer._began -= 1500
 	await get_tree().process_frame
 	check(screamer._index == 1, "les images défilent")
 	screamer._began -= 1600
-	await _until(func() -> bool: return voices.call() == 0, 60)
-	check(screamer.reel == null and not screamer._root.visible and voices.call() == 0, "puis tout disparaît")
+	await _until(func() -> bool: return voices.call() == music, 60)
+	check(screamer.reel == null and not screamer._root.visible and voices.call() == music, "puis tout disparaît")
 	screamer.play(ghost)
 	check(not screamer._night.visible, "derrière une image à trous, on voit le jeu")
 	screamer.play(tone)
@@ -2768,10 +3330,11 @@ func _take_all() -> void:
 		Net.request("take", [i])
 
 
-func _click(at: Vector2, pressed: bool) -> void:
+func _click(at: Vector2, pressed: bool, shift := false, button := MOUSE_BUTTON_LEFT) -> void:
 	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_index = button
 	event.pressed = pressed
+	event.shift_pressed = shift
 	event.position = at
 	main.hud.hotbar._gui_input(event)
 
@@ -2781,7 +3344,12 @@ func _test_hotbar() -> void:
 	main.level.santa.active = false
 	var bar: Hotbar = main.hud.hotbar
 	check(bar.visible and bar.cell(0).position.x > 0 and absf(bar.cell(0).position.x + bar.cell(8).end.x - bar.size.x) < 1.0, "neuf cases centrées en bas")
-	_take_all()
+	for i in 6:
+		main.level.loot.reveal(i)
+		Net.request("take", [i])
+	for i in range(6, IN_CHALET): # Le reste ne doit pas être ramassé en passant.
+		main.level.loot.things[i].holder = Loot.USED
+		main.level.loot._refresh(i)
 	await _frames(2)
 	check(Game.slots[0] == "Pied-de-biche" and Game.slots[2] == "Clé du garage", "les objets remplissent la barre")
 	Input.action_press("players")
@@ -2837,7 +3405,7 @@ func _test_hotbar() -> void:
 	bar.open()
 	main._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	check(not bar.opened and not main.hud.menu_open(), "le bouton Retour d'Android aussi")
-	check(Game.items.size() == IN_CHALET and Game.use_item("Pied-de-biche") and Game.items.size() == IN_CHALET - 1, "un objet rangé dans le sac reste utilisable")
+	check(Game.items.size() == 6 and Game.use_item("Pied-de-biche") and Game.items.size() == 5, "un objet rangé dans le sac reste utilisable")
 	var player: Player = main.player
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
 	Input.action_press("forward")
@@ -2900,6 +3468,138 @@ func _test_hotbar() -> void:
 	check(loot.things[1].holder == Loot.LYING, "tombé à ses pieds, il n'est pas repris aussitôt")
 	Game.item_thrown.emit(20)
 	check(loot.things.size() == IN_CHALET, "une case vide ne jette rien")
+
+
+## Les gestes de l'inventaire : piles, Maj + clic, balayage, touches, sac de conversion.
+func _test_bags() -> void:
+	await _open("ski")
+	var level: Level = main.level
+	var bar: Hotbar = main.hud.hotbar
+	await _until(func() -> bool: return level.loot.held(1, Game.SKIS) >= 0, 60)
+	for i in 5:
+		Net.event("packed", [Game.JAR, 1])
+	Net.event("packed", ["Casque", 1])
+	Net.event("packed", ["Fusible", 1])
+	check(Game.slots[0] == Game.JAR and Game.count_in(0) == 5 and Game.slots[1] == "Casque", "cinq bocaux tiennent dans une case")
+	bar.open()
+	_click(bar.cell(0).get_center(), true, false, MOUSE_BUTTON_RIGHT)
+	check(Game.count_in(0) == 2 and Game.count_in(Game.CURSOR) == 3, "clic droit : la pile est coupée en deux")
+	_click(bar.cell(10).get_center(), true, false, MOUSE_BUTTON_RIGHT)
+	check(Game.count_in(10) == 1 and Game.count_in(Game.CURSOR) == 2, "puis un seul à la fois")
+	for down: bool in [true, false]:
+		_click(bar.cell(0).get_center(), down)
+	check(Game.count_in(0) == 4 and bar.held().is_empty(), "les piles se rejoignent")
+	Game.use_item(Game.JAR)
+	Game.turn_into(Game.JAR, Game.LIT_JAR)
+	check(Game.items.count(Game.JAR) == 3 and Game.items.count(Game.LIT_JAR) == 1, "un seul de la pile se remplit")
+	_click(bar.cell(1).get_center(), true, true)
+	_click(bar.cell(1).get_center(), false)
+	check(Game.slots[Game.GEAR] == "Casque" and Game.slots[1].is_empty(), "Maj + clic enfile le casque")
+	Game.swap_slots(2, 30)
+	_click(bar.cell(30).get_center(), true, true)
+	_click(bar.cell(30).get_center(), false)
+	check(Game.slots.slice(0, 9).has("Fusible") and Game.slots[30].is_empty(), "ou l'envoie dans la barre")
+	for i in 9:
+		if Game.slots[i].is_empty():
+			Game.fill(i, "Pile", 16)
+	Game.fill(31, "Marteau", 1)
+	_click(bar.cell(31).get_center(), true, true)
+	_click(bar.cell(31).get_center(), false)
+	check(Game.slots[9] == "Marteau", "barre pleine : la case la plus en haut à gauche du sac (%s)" % Game.slots[9])
+	bar.send_to(3, bar.cell(9).get_center())
+	check(Game.slots[3] == "Marteau" and not Game.slots[9].is_empty(), "une touche de case échange la case visée et celle de la barre")
+	# Balayer avec Maj : comme un Maj + clic sur chaque case.
+	Game.clear_items()
+	for i in 4:
+		Game.fill(20 + i, ["Marteau", "Pile", "Bougie", "Tournevis"][i], 1)
+	_click(bar.cell(20).get_center(), true, true)
+	for i in [21, 22, 23]:
+		var move := InputEventMouseMotion.new()
+		move.position = bar.cell(i).get_center()
+		move.shift_pressed = true
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		bar._gui_input(move)
+	_click(bar.cell(23).get_center(), false)
+	check(Game.slots.slice(0, 4) == ["Marteau", "Pile", "Bougie", "Tournevis"], "balayer avec Maj range tout %s" % [Game.slots.slice(0, 5)])
+	# Le sac de conversion garde son contenu d'une partie à l'autre.
+	Game.clear_items()
+	for index in level.loot.carried(1):
+		level.loot.things[index].holder = Loot.USED
+	for i in 3:
+		Net.event("packed", ["Pile", 1])
+	var pouch: Pouch = Account.pouch
+	await _press(KEY_TAB)
+	check(bar.pouch_open(), "Tab ouvre le sac de conversion")
+	_click(bar.cell(0).get_center(), true, true)
+	_click(bar.cell(0).get_center(), false)
+	check(pouch.slots[0] == "Pile" and pouch.count_in(0) == 3 and Game.items.is_empty() and level.loot.held(1, "Pile") < 0, "les objets quittent la partie")
+	await _press(KEY_TAB)
+	check(bar.opened and not bar.pouch_open(), "Tab le referme, sans fermer l'inventaire")
+	await _open("chalet")
+	main.level.santa.active = false
+	check(pouch.count_in(0) == 3 and Game.items.is_empty(), "le sac est encore plein dans une autre partie")
+	bar.open()
+	bar.turn_page()
+	_click(bar.pouch_box(0).get_center(), true, false, MOUSE_BUTTON_RIGHT)
+	check(pouch.count_in(0) == 1 and Game.count_in(Game.CURSOR) == 2, "on en sort la moitié")
+	bar.close()
+	check(Game.items == ["Pile", "Pile"] and main.level.loot.carried(1).size() == 2, "fermer range ce que tenait la souris, et l'hôte est au courant")
+	bar.open()
+	bar.turn_page()
+	_click(bar.pouch_box(0).get_center(), true, true)
+	check(Game.items.count("Pile") == 3 and pouch.empty(), "Maj + clic le vide")
+	bar.close()
+
+
+func _test_music() -> void:
+	var box: Jukebox = main.jukebox
+	await _frames(3)
+	check(box.mood == "calme" and box.track in Jukebox.CALM and box._now.playing, "une musique calme au menu")
+	var heard: Array[String] = [box.track]
+	for i in 5:
+		box._now.finished.emit()
+		heard.append(box.track)
+	heard.sort()
+	check(heard == Jukebox.CALM, "les six s'enchaînent sans se répéter %s" % [heard])
+	await _open("chalet")
+	await _frames(3)
+	var santa: Santa = main.level.santa
+	santa.active = false
+	check(box.track == "horreur" and box._now.stream.loop, "l'horreur dans la maison du Père Noël, en boucle")
+	santa.state = Santa.State.CHASE
+	await _frames(3)
+	check(box.track == "chasse", "la poursuite a sa musique")
+	santa.state = Santa.State.PATROL
+	await _frames(3)
+	check(box.track == "chasse", "qui dure un peu quand il nous perd")
+	box._chased_at = -9999
+	await _frames(3)
+	check(box.track == "horreur", "puis s'arrête")
+	var before := [box.clicks, box.taps]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	Input.parse_input_event(click)
+	await _frames(2)
+	check(box.clicks == before[0] + 1, "un clic s'entend")
+	await _press(KEY_K)
+	check(box.taps == before[1], "une touche du jeu, non")
+	main.hud.chat.open("")
+	await _frames(2)
+	await _write(KEY_K, "k")
+	check(box.taps == before[1] + 1, "un caractère écrit dans le chat, oui")
+	main.hud.chat.close()
+
+
+## Une touche qui écrit ce caractère.
+func _write(key: Key, letter: String) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.keycode = key
+	event.unicode = letter.unicode_at(0)
+	event.pressed = true
+	Input.parse_input_event(event)
+	await _frames(2)
 
 
 func _fake_player(at: Vector3) -> Avatar:
@@ -3620,7 +4320,7 @@ func _test_creative() -> void:
 	check(not Net.is_creative(1), "/gm est réservée aux admins")
 	bar.open()
 	_click(bar.creative_button().get_center(), true)
-	check(not bar.catalog_open(), "en survie, pas de page créative")
+	check(not bar.catalog_open() and bar.pouch_open(), "en survie, pas de page créative, mais le sac de conversion")
 	bar.close()
 	Account.admin = true
 	await _type("/gm 2")
@@ -3661,17 +4361,26 @@ func _test_creative() -> void:
 	check(not level.santa.touches(player) and not level.santa.sees(player), "le Père Noël ignore un joueur créatif")
 	bar.open()
 	_click(bar.creative_button().get_center(), true)
-	check(bar.catalog_open() and Game.ITEMS.slice(0, 3) == level.LOCKS.keys(), "la page créative montre tous les objets")
-	for i in Game.BAG_SIZE: # Le sac est alors plein.
+	check(bar.catalog_open(), "la page créative montre tous les objets")
+	for down: bool in [true, false]:
+		_click(bar.catalog_box(3).get_center(), down)
+	check(bar.held() == Game.ITEMS[3] and Game.slots.slice(0, Game.BAG_SIZE).all(func(item: String) -> bool: return item.is_empty()), "cliquer un objet le met au bout de la souris, pas dans la barre")
+	for down: bool in [true, false]:
+		_click(bar.cell(4).get_center(), down)
+	check(bar.held().is_empty() and Game.slots[4] == Game.ITEMS[3] and level.loot.held(1, Game.ITEMS[3]) >= 0, "un second clic le pose dans la case choisie")
+	_click(bar.cell(4).get_center(), true, true)
+	_click(bar.cell(4).get_center(), false)
+	check(Game.items.is_empty() and level.loot.held(1, Game.ITEMS[3]) < 0, "Maj + clic, page créative ouverte : supprimé")
+	for i in 27:
 		for down: bool in [true, false]:
 			_click(bar.catalog_box(i).get_center(), down)
-	await _frames(2)
-	check(Game.items == Game.ITEMS.slice(0, Game.BAG_SIZE), "toucher un objet le donne %s" % [Game.items])
+		Game.pour(Game.CURSOR, i)
+	check(Game.items == Game.ITEMS.slice(0, 27), "tous se prennent %s" % [Game.items])
 	check(bar.catalog_box(Game.ITEMS.size() - 1).end.y < bar.size.y, "le dernier tient à l'écran")
 	bar.close()
 	check(not level.loot.things.slice(0, 5).any(func(thing: Dictionary) -> bool: return thing.item == Game.CAPE), "la cape n'est pas posée sur la carte")
 	check(level.loot.things.slice(0, 5).all(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]), "ceux du chalet restent à leur place")
-	check(Game.slots.size() == 32, "neuf cases, le sac, l'armure et la seconde main")
+	check(Game.slots.size() == 42 and Game.BAG_SIZE == 36, "neuf cases, vingt-sept de sac, l'armure, la seconde main et la souris")
 	await _type("/gm 0")
 	check(not Net.is_creative(1) and not player.flying, "/gm 0 revient en survie")
 	check(level.santa.touches(player), "le Père Noël redevient dangereux")
@@ -3742,7 +4451,7 @@ func _test_creative() -> void:
 	for i in 3:
 		level._try_exit()
 		await _frames(2)
-	check(level.remaining.is_empty() and Game.items.has("Clé du grenier") and not Game.items.has("Pied-de-biche") and not Game.items.has("Clé du garage"), "les objets reçus ouvrent la sortie")
+	check(level.remaining.size() == 5 and Game.items.has("Clé du grenier") and Game.items.has("Pied-de-biche") and not Game.items.has("Clé du garage"), "les objets reçus ouvrent la sortie")
 	# Sans clé, en créatif seulement ; réanimation immédiate.
 	Game.clear_items()
 	level._try_open("attic")
@@ -3808,7 +4517,7 @@ func _test_portals() -> void:
 	await _frames(3)
 	click.button_index = MOUSE_BUTTON_LEFT
 	player._unhandled_input(click)
-	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(11, 7)) + Vector3.UP * 0.05))
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(11, 6)) + Vector3.UP * 0.05))
 	await _frames(20)
 	player.target = null
 	click.button_index = MOUSE_BUTTON_RIGHT
@@ -4633,22 +5342,19 @@ func _test_gates() -> void:
 	level._try_open("attic")
 	level._try_open("chest")
 	check(["safe", "levers", "attic", "chest"].all(func(what: String) -> bool: return level.opened.has(what)), "en créatif, un geste ouvre le coffre-fort, les leviers, le grenier et le coffre")
-	check(level.remaining.size() == level.LOCKS.size(), "la porte du garage a encore ses planches, son fusible et sa serrure")
+	check(level.remaining.size() + level.barred.size() == level.LOCKS.size(), "la porte du garage a encore ses planches, son fusible et sa serrure")
 	level._try_exit()
 	check(await _in_phase("descent"), "elle s'ouvre quand même")
 	await _open("chalet")
 	main.level.santa.active = false
-	var front: Interactable
-	for node in get_tree().get_nodes_in_group("interactable"):
-		if (node as Interactable).prompt == "Ouvrir la porte" and main.level.is_ancestor_of(node):
-			front = node
+	var front: Interactable = main.level.front_door
 	Net.creative.clear()
 	front.use()
 	await _frames(3)
 	check(main.phase == "chalet", "en survie, la porte d'entrée reste verrouillée")
 	Net.creative[1] = true
 	front.use()
-	check(await _in_phase("night"), "en créatif, elle ramène dehors")
+	check(await _in_phase("descent"), "en créatif, elle s'ouvre malgré ses cinq verrous")
 	Net.creative.clear()
 
 
@@ -5122,19 +5828,23 @@ func _test_gravity() -> void:
 	Net.creative.clear()
 
 
+## Il ne se trouve plus dans le jeu : seul un joueur créatif le fait apparaître.
+func _lay_rifle(at: Vector3) -> Interactable:
+	return main.level.loot.things[main.level.loot.add(Game.SNIPER, at)].node
+
+
 func _test_sniper() -> void:
 	for phase: String in ["ski", "night", "chalet"]:
 		await _open(phase)
-		var found: Array = main.level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)
-		check(found.size() == 1 and found[0].holder == Loot.LYING and found[0].node.visible, "%s : un sniper à trouver" % phase)
-		var gleams: Array = found[0].node.find_children("*", "Gleam", true, false)
+		check(not main.level.loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER), "%s : aucun sniper ne traîne" % phase)
+		var gleams: Array = _lay_rifle(main.level.spawn().origin + Vector3(0, 0.2, 9)).find_children("*", "Gleam", true, false)
 		check(gleams.size() == 1 and gleams[0].find_children("*", "CPUParticles3D", true, false)[0].emitting, "%s : au sol, il a un contour et scintille" % phase)
 	check(Gleam.EDGE.contains("cull_front") and Rifle.LOOKS.metal[1] == 1.0 and Rifle.CODE.contains("reflect(") and Rifle.shape("Corps").get_surface_count() >= 5, "un métal miroir, et un contour jaune et orange")
 	await _on_foot()
 	var level: Node = main.level
 	var player: Player = main.player
 	var hud: Hud = main.hud
-	var lying: Interactable = level.loot.things[0].node
+	var lying := _lay_rifle(level.ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16)
 	player.place(Transform3D(Basis.IDENTITY, level.ground(lying.position + Vector3(0.5, 0, 0.6)) + Vector3.UP * 0.05))
 	check(await _until(func() -> bool: return player.holding() == Game.SNIPER, 90) and not lying.visible, "on le ramasse en passant")
 	await _frames(3)
@@ -5795,7 +6505,8 @@ func _test_trio(who: int, online: bool) -> void:
 			await wait.call(0.5)
 			Net.event("opened", ["levers"])
 			Net.event("dials", [[4, 2, 7]])
-			Net.event("dropped", [1, Vector3.ZERO])
+			if main.level.loot.things[0].holder == Loot.HIDDEN: # Selon le tirage, il est enfermé.
+				main.level.loot.reveal(0)
 		else:
 			await _until(func() -> bool: return main.level.loot.things[0].holder == Loot.LYING, 600)
 			Net.request("take", [0])
@@ -5860,7 +6571,8 @@ func _test_trio(who: int, online: bool) -> void:
 		Net.travel("descent")
 	check(await _in_phase("descent"), "le nouvel hôte change la phase")
 	check(await _until(func() -> bool: return main.level.others.size() == 2, 600), "trois motoneiges")
-	await wait.call(1.5)
+	# Le 2 ne part que quand les autres, peut-être plus lents à charger, l'ont vu.
+	await wait.call(7.0 if who == 2 else 1.5)
 	if who == 2:
 		main._on_quit()
 		check(not Net.online and Net.is_host() and Net.me() == 1, "parti, on redevient son propre hôte")
@@ -6322,10 +7034,10 @@ func _test_peek() -> void:
 	theirs.resize(Game.slots.size())
 	theirs.fill("")
 	theirs[4] = "Fusible"
-	Net.peek._answer(["slots", theirs])
+	Net.peek._answer(["slots", theirs, theirs.map(func(item: String) -> int: return int(not item.is_empty()))])
 	await _frames(2)
-	check(hud.rummage.item_in(4) == "Fusible" and hud.rummage.item_in(Game.slots.size()) == Game.SNIPER, "le sien en haut, le mien en bas")
-	for i in Game.slots.size() * 2:
+	check(hud.rummage.item_in(4) == "Fusible" and hud.rummage.item_in(Rummage.SEEN) == Game.SNIPER, "le sien en haut, le mien en bas")
+	for i in Rummage.SEEN * 2:
 		if hud.rummage.cell_at(hud.rummage.cell(i).get_center()) != i or not hud.rummage.frame().encloses(hud.rummage.cell(i)):
 			check(false, "case %d mal placée" % i)
 	Net.peek._coming = 7
@@ -6432,8 +7144,10 @@ func _test_far(admin: bool) -> void:
 		check(Net.join_online(CODE), "on le rejoint")
 		check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 1800), "ensemble")
 		check(await _until(func() -> bool: return Net.is_host(), 1800), "sa connexion tombe : je deviens l'hôte")
+		# Le relais annonce le nouvel hôte avant le départ de l'ancien : attendre qu'il soit parti.
+		await _until(func() -> bool: return Net.peers().size() == 1, 300)
 		check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 1800), "il revient")
-		await wait.call(1.0)
+		await wait.call(5.0) # Le temps qu'il me voie aussi.
 		Net.leave()
 		return
 	Net.request("gain", [Game.ITEMS.find(Game.JAR), 11])
@@ -6629,9 +7343,7 @@ func _test_orb() -> void:
 	check(loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.ORB and thing.holder == Loot.LYING), "une orbe attend dans le village")
 	await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120)
 	Game.swap_slots(Game.GEAR + 3, 20)
-	Net.creative[1] = true
-	level.conjure(Game.ORB)
-	Net.creative.clear()
+	Net.event("packed", [Game.ORB, 1])
 	var orb := loot.held(1, Game.ORB)
 	Game.selected = Game.slots.find(Game.ORB)
 	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.05))

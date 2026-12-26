@@ -181,6 +181,22 @@ static func spray(parent: Node3D, amount := 22, power := 1.0) -> CPUParticles3D:
 	return p
 
 
+## Lambeaux de nuage arrachés par une aile.
+static func wisps(parent: Node3D) -> CPUParticles3D:
+	var p := _particles(parent, 26, 1.3, 2.4, Color("dbe6ff"), true)
+	p.position = Vector3(0, 2.2, 1.5)
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(4.6, 0.3, 0.4)
+	p.direction = Vector3.BACK
+	p.spread = 12
+	p.initial_velocity_min = 0.5
+	p.initial_velocity_max = 2.0
+	p.gravity = Vector3.ZERO
+	p.color_ramp = _fade(0.5)
+	p.emitting = false
+	return p
+
+
 ## Explosion de neige unique, qui se supprime toute seule.
 static func burst(parent: Node3D, pos: Vector3) -> void:
 	var p := _particles(parent, 30, 0.9, 0.11, Color("f4faff"))

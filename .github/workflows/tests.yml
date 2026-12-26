@@ -111,6 +111,7 @@ jobs:
           test -s build/windows/HorsPiste.exe
           "$RUNNER_TEMP/godot" --headless --path . --export-release "Web" build/web/index.html
           test -s build/web/index.wasm
+          mkdir -p build/web/musique && cp assets/musique/*.mp3 build/web/musique/
           cat web/mise_a_jour.js >> build/web/index.service.worker.js
           (cd build/windows && zip -q ../hors-piste-windows.zip HorsPiste.exe)
       - name: Vérifier les APK
@@ -151,7 +152,7 @@ jobs:
           Get-Content jeu.log
           if ($p.ExitCode -ne 0) { throw "Code de sortie $($p.ExitCode)" }
           if (Select-String -Path jeu.log -Pattern "ERROR") { throw "Erreurs pendant le chargement." }
-          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 5) { throw "Toutes les phases n'ont pas été chargées." }
+          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 6) { throw "Toutes les phases n'ont pas été chargées." }
 
   # Même vérification dans un vrai navigateur.
   smoke-web:
@@ -171,11 +172,11 @@ jobs:
           sleep 1
           timeout 240 google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging=stderr --user-data-dir="$RUNNER_TEMP/chrome" http://localhost:8000/ > jeu.log 2>&1 &
           for i in $(seq 230); do
-            [ "$(grep -c 'smoke ok' jeu.log)" -ge 5 ] && break
+            [ "$(grep -c 'smoke ok' jeu.log)" -ge 6 ] && break
             sleep 1
           done
           grep CONSOLE jeu.log
-          [ "$(grep -c 'smoke ok' jeu.log)" -ge 5 ]
+          [ "$(grep -c 'smoke ok' jeu.log)" -ge 6 ]
           ! grep CONSOLE jeu.log | grep -E 'ERROR:|SCRIPT ERROR'
 
   pages:

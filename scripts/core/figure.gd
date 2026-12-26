@@ -158,6 +158,59 @@ static func santa() -> Figure:
 	return f
 
 
+## Un policier : uniforme bleu nuit, casquette, gilet et ceinturon. Le chef a des galons.
+static func police(chief := false) -> Figure:
+	var f := Figure.new()
+	var navy := Color("22335c")
+	f.headwear = 2
+	f._body(navy, Color("171d2e"), Color("18233f"), 1.06 if chief else 1.03)
+	var lp := f._build[TORSO]
+	var black := Color("14171f")
+	lp.turned([[0.04, 0.236], [0.06, 0.262], [0.3, 0.268], [0.46, 0.268], [0.5, 0.24]], Vector3.ZERO, black, 0.8)
+	for side: float in [-1.0, 1.0]:
+		lp.slab(Vector3(0.11, 0.05, 0.3), 0.02, Vector3(side * 0.13, 0.55, 0), black)
+		lp.slab(Vector3(0.1, 0.11, 0.05), 0.02, Vector3(side * 0.11, 0.18, -0.215), Color("23283a"))
+	lp.turned([[-0.05, 0.215], [-0.04, 0.24], [0.02, 0.24], [0.03, 0.215]], Vector3.ZERO, Color("0d0f14"), 0.8)
+	lp.slab(Vector3(0.08, 0.06, 0.03), 0.01, Vector3(0, -0.01, -0.2), Color("c9ced6"))
+	lp.slab(Vector3(0.2, 0.06, 0.02), 0.008, Vector3(0, 0.4, 0.222), Color("eef2f8"))
+	lp.egg(Vector3(0.035, 0.045, 0.014), Vector3(0.1, 0.4, -0.215), Color("e8b93c"))
+	var head := f._build[HEAD]
+	head.egg(Vector3(0.026, 0.032, 0.012), Vector3(0, 0.2, -0.185), Color("e8b93c"))
+	if chief:
+		for side: float in [-1.0, 1.0]:
+			lp.slab(Vector3(0.1, 0.03, 0.12), 0.01, Vector3(side * 0.2, 0.6, 0), Color("e8b93c"))
+			head.tube([[Vector3(0, -0.05, -0.18), 0.022], [Vector3(side * 0.05, -0.055, -0.175), 0.02], [Vector3(side * 0.1, -0.085, -0.15), 0.006]], Color("6b5a4a"))
+	f._finish()
+	return f
+
+
+## Un objet serré dans la main droite, le canon dans l'axe du bras.
+func grip(prop: Node3D) -> void:
+	prop.position.y = ELBOW - 0.62
+	_shins[3].add_child(prop)
+
+
+## Les poignets joints, menottés devant soi.
+func cuff() -> void:
+	for i in 2:
+		_parts[ARM_L + i].rotation.x = 0.75
+		_parts[ARM_L + i].rotation.z = 0.42 if i == 0 else -0.42
+		_shins[2 + i].rotation.x = 0.5
+	if not has_node("Cuffs"):
+		var lp := Sculpt.new()
+		for side: float in [-1.0, 1.0]:
+			lp.ring(0.055, 0.016, Vector3(side * 0.06, 0, 0), Color("c9ced6"), 1.0, Vector3(0.9, 0, 0))
+		var ring := lp.node(self, Vector3(0, 0.98, -0.42) * _scale, "lit")
+		ring.name = "Cuffs"
+
+
+func uncuff() -> void:
+	for i in 2:
+		_parts[ARM_L + i].rotation.z = 0.0
+	if has_node("Cuffs"):
+		get_node("Cuffs").free()
+
+
 func _body(coat: Color, pants: Color, hat: Color, s: float) -> void:
 	_scale = s
 	for i in 11:

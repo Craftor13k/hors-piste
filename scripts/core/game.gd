@@ -20,7 +20,10 @@ const SETTINGS := "user://settings.cfg"
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
 const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER,
 	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, ORB, EMPTY_ORB,
-	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
+	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
+	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
+	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
+	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
 ## À poser par terre, eux aussi réservés à l'inventaire créatif.
 const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
@@ -36,22 +39,31 @@ const LIT_JAR := "Bocal de lucioles"
 const ORB := "Orbe de Tisonnet" ## Lancée, la créature en sort. Voir Orb et Pets.
 const EMPTY_ORB := "Orbe vide" ## Lancée sur une créature, elle la capture.
 const KEPT: Array[String] = [JAR, LIT_JAR, ORB, EMPTY_ORB] ## Nous suivent d'une phase à l'autre.
+const GLIDER := "Deltaplane" ## Se porte à la place du plastron.
+const TORN := "Deltaplane déchiré"
 const MAX_HEALTH := 100.0
 const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
 const REST := 10000 ## Millisecondes sans coup avant de récupérer.
-const BAG_SIZE := 27 ## 9 cases de barre + 18 de sac.
-const GEAR := 27 ## Puis quatre cases d'armure, de la tête aux pieds…
-const OFFHAND := 31 ## … et la seconde main.
+const BAG_SIZE := 36 ## 9 cases de barre + 27 de sac.
+const GEAR := 36 ## Puis quatre cases d'armure, de la tête aux pieds…
+const OFFHAND := 40 ## … la seconde main…
+const CURSOR := 41 ## … et ce qui est au bout de la souris, inventaire ouvert.
+const STACK := 16 ## Exemplaires d'un même objet dans une case.
 const ARMOR: Array[String] = ["Casque", "Plastron", "Pantalon", "Bottes"]
 const GUARD := 0.1 ## Part des dégâts arrêtée par chaque pièce d'armure.
 
 ## Une case vide contient "".
 var slots: Array[String] = []
+var counts: Array[int] = [] ## Combien il y en a dans chaque case, voir count_in().
 var selected := 0
-## Les objets portés, dans l'ordre des cases (copie en lecture).
+## Les objets portés, dans l'ordre des cases, un par exemplaire (copie en lecture).
 var items: Array[String]:
 	get:
-		return slots.filter(func(item: String) -> bool: return not item.is_empty())
+		var all: Array[String] = []
+		for slot in slots.size():
+			for i in count_in(slot):
+				all.append(slots[slot])
+		return all
 var look: Array[int] = Look.DEFAULT.duplicate()
 var view := 0 ## 0 première personne, 1 de dos, 2 de face.
 var ui_open := false ## Chat ou inventaire ouvert : le personnage n'obéit plus.
@@ -113,7 +125,8 @@ func _ready() -> void:
 	_gamepad("hit", -1, 0.0, JOY_BUTTON_X)
 	_gamepad("view", -1, 0.0, JOY_BUTTON_RIGHT_STICK)
 	_gamepad("inventory", -1, 0.0, JOY_BUTTON_BACK)
-	slots.resize(OFFHAND + 1)
+	slots.resize(CURSOR + 1)
+	counts.resize(CURSOR + 1)
 	if on_web:
 		# Un PC à écran tactile a aussi une souris : on regarde l'usage principal.
 		touch = _page("matchMedia('(pointer: coarse)').matches")
@@ -338,17 +351,33 @@ func held(action: String) -> bool:
 
 func clear_items() -> void:
 	slots.fill("")
+	counts.fill(0)
 	inventory_changed.emit()
 
 
 ## La place d'une pièce d'armure, 0 à 3, -1 pour un autre objet. La cape se met
 ## à la place du plastron, et les skis à celle des bottes.
-func piece_of(item: String) -> int:
-	return {CAPE: 1, SKIS: 3}.get(item, ARMOR.find(item))
+static func piece_of(item: String) -> int:
+	return {CAPE: 1, GLIDER: 1, TORN: 1, SKIS: 3}.get(item, ARMOR.find(item))
+
+
+## Combien tiennent dans une case : ce qui se porte, les armes et les clés restent seuls.
+static func most(item: String) -> int:
+	return 1 if piece_of(item) >= 0 or item in Loot.GUNS or item.begins_with("Clé") or item == "Badge" else STACK
+
+
+func count_in(slot: int) -> int:
+	return 0 if slots[slot].is_empty() else maxi(1, counts[slot])
+
+
+## Remplit une case, ou la vide avec 0. À annoncer ensuite par inventory_changed.
+func fill(slot: int, item: String, many: int) -> void:
+	slots[slot] = item if many > 0 else ""
+	counts[slot] = many if not item.is_empty() else 0
 
 
 func fits(item: String, slot: int) -> bool:
-	return item.is_empty() or slot < GEAR or slot == OFFHAND or piece_of(item) == slot - GEAR
+	return item.is_empty() or slot < GEAR or slot >= OFFHAND or piece_of(item) == slot - GEAR
 
 
 ## Enfile l'objet de cette case ; ce qui était porté prend sa place.
@@ -376,17 +405,80 @@ func worn() -> int:
 	return mask
 
 
-func has_room() -> bool:
-	return slots.find("") in range(BAG_SIZE)
+func has_room(item := "") -> bool:
+	return slots.find("") in range(BAG_SIZE) or _pile(item) >= 0
+
+
+## Une case du sac où cet objet peut encore s'empiler, -1 sinon.
+func _pile(item: String, among: Array = range(BAG_SIZE)) -> int:
+	if not item.is_empty() and most(item) > 1:
+		for slot: int in among:
+			if slots[slot] == item and count_in(slot) < STACK:
+				return slot
+	return -1
 
 
 func swap_slots(a: int, b: int) -> void:
 	if not fits(slots[a], b) or not fits(slots[b], a):
 		return
 	var item := slots[a]
-	slots[a] = slots[b]
-	slots[b] = item
+	var many := count_in(a)
+	fill(a, slots[b], count_in(b))
+	fill(b, item, many)
 	inventory_changed.emit()
+
+
+## Pose tout ou partie d'une case sur une autre : s'empile, sinon échange les deux.
+func pour(from: int, to: int, many := STACK) -> void:
+	var item := slots[from]
+	var some := mini(many, count_in(from))
+	if from == to or some == 0 or not fits(item, to):
+		return
+	if slots[to].is_empty() or (slots[to] == item and most(item) > 1):
+		some = mini(some, most(item) - count_in(to))
+		if some > 0:
+			fill(to, item, count_in(to) + some)
+			fill(from, item, count_in(from) - some)
+			inventory_changed.emit()
+	elif some == count_in(from):
+		swap_slots(from, to)
+
+
+## Verse une case dans celles-ci : sur les piles commencées, puis dans la première vide.
+func stow(from: int, among: Array) -> void:
+	var item := slots[from]
+	while count_in(from) > 0:
+		var to := _pile(item, among.filter(func(slot: int) -> bool: return slot != from))
+		if to < 0:
+			break
+		pour(from, to)
+	for slot: int in among:
+		if slots[slot].is_empty():
+			pour(from, slot)
+			return
+
+
+## Maj + clic : enfile l'objet s'il se porte, sinon l'envoie dans la barre, sinon le plus
+## en haut à gauche du sac.
+func quick(slot: int) -> void:
+	var piece := piece_of(slots[slot])
+	if slots[slot].is_empty():
+		return
+	if slot < GEAR and piece >= 0 and slots[GEAR + piece] != slots[slot]:
+		equip(slot)
+	elif slot >= GEAR:
+		stow(slot, range(9, GEAR) + range(9))
+	elif slot < 9:
+		stow(slot, range(9, GEAR))
+	else:
+		stow(slot, range(9))
+		stow(slot, range(9, slot))
+
+
+## L'inventaire se ferme : ce que tenait la souris revient dans le sac. Faux s'il est plein.
+func let_go() -> bool:
+	stow(CURSOR, range(9) + range(9, GEAR))
+	return slots[CURSOR].is_empty()
 
 
 func hurt(amount: float) -> void:
@@ -404,22 +496,25 @@ func rest(dt: float) -> void:
 
 func reset() -> void:
 	slots.fill("")
+	counts.fill(0)
 	chances = MAX_CHANCES
 	inventory_changed.emit()
 
 
 func add_item(item: String) -> void:
-	if not has_room():
+	if not has_room(item):
 		return
-	var free := slots.find("")
-	slots[free] = item
+	var slot := _pile(item)
+	if slot < 0:
+		slot = slots.find("")
+	fill(slot, item, count_in(slot) + 1)
 	inventory_changed.emit()
 
 
 ## Range un objet dans cette case si elle est libre et lui convient.
 func put_item(item: String, slot: int) -> void:
-	if slot in range(slots.size()) and slots[slot].is_empty() and fits(item, slot):
-		slots[slot] = item
+	if slot in range(slots.size()) and (slots[slot].is_empty() or (slots[slot] == item and count_in(slot) < most(item))) and fits(item, slot):
+		fill(slot, item, count_in(slot) + 1)
 		inventory_changed.emit()
 	else:
 		add_item(item)
@@ -430,16 +525,22 @@ func put_item(item: String, slot: int) -> void:
 func turn_into(item: String, other: String) -> void:
 	for slot: int in [selected, OFFHAND, slots.find(item)]:
 		if slot >= 0 and slots[slot] == item:
+			if count_in(slot) > 1: # Un seul de la pile change.
+				fill(slot, item, count_in(slot) - 1)
+				add_item(other)
+				return
 			slots[slot] = other
 			inventory_changed.emit()
 			return
 
 
-## Celui de cette case s'il y est, sinon le premier trouvé.
+## Celui de cette case s'il y est, sinon celui que tient la souris, sinon le premier trouvé.
 func use_item(item: String, slot := -1) -> bool:
 	if not slots.has(item):
 		return false
-	slots[slot if slot in range(slots.size()) and slots[slot] == item else slots.find(item)] = ""
+	if slot not in range(slots.size()) or slots[slot] != item:
+		slot = CURSOR if slots[CURSOR] == item else slots.find(item)
+	fill(slot, item, count_in(slot) - 1)
 	inventory_changed.emit()
 	return true
 

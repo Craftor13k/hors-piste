@@ -1,18 +1,21 @@
 class_name Rummage
 extends Control
 ## La fenêtre de /invsee : en haut les cases de l'autre joueur, en bas les miennes.
-## On glisse un objet de l'une à l'autre ; clic droit pour l'envoyer directement, et
+## On glisse un objet de l'une à l'autre ; clic droit ou Maj + clic pour l'envoyer directement, et
 ## lâché hors du cadre, un objet de l'autre joueur est supprimé.
 
-const CELL := 50.0
+const CELL := 46.0
 const GAP := 5.0
 const WIDE := 900.0
-const TALL := 640.0
+const TALL := 650.0
 const EDGE := 10.0
+const SEEN := Game.CURSOR ## Cases montrées pour chacun.
 
 var opened := false
 var _held := -1 ## Case prise ; à partir de slots.size(), les miennes.
 var _fresh := false
+var _swept: Array[int] = []
+var _then: Array = [] ## Deuxième moitié d'un échange, une fois l'objet de l'autre arrivé.
 
 
 func _ready() -> void:
@@ -49,30 +52,30 @@ func frame() -> Rect2:
 
 ## Les deux inventaires ont la même disposition : armure, sac et barre, seconde main.
 func cell(index: int) -> Rect2:
-	var count := Game.slots.size()
+	var count := SEEN
 	var slot := index % count
-	var top := frame().position + Vector2((WIDE - 9 * CELL - 8 * GAP) / 2.0, 74.0 + (290.0 if index >= count else 0.0))
+	var top := frame().position + Vector2((WIDE - 9 * CELL - 8 * GAP) / 2.0, 64.0 + (272.0 if index >= count else 0.0))
 	var at := Vector2.ZERO
 	if slot == Game.OFFHAND:
 		at = Vector2(9 * (CELL + GAP) + 24.0, 3 * (CELL + GAP) + 10.0)
 	elif slot >= Game.GEAR:
 		at = Vector2(-CELL - 24.0, (slot - Game.GEAR) * (CELL + GAP) + (10.0 if slot == Game.GEAR + 3 else 0.0))
 	elif slot < 9: # La barre, sous le sac.
-		at = Vector2(slot * (CELL + GAP), 2 * (CELL + GAP) + 10.0)
+		at = Vector2(slot * (CELL + GAP), 3 * (CELL + GAP) + 10.0)
 	else:
 		at = Vector2((slot % 9) * (CELL + GAP), (slot / 9 - 1) * (CELL + GAP))
 	return Rect2(top + at, Vector2.ONE * CELL)
 
 
 func cell_at(point: Vector2) -> int:
-	for i in Game.slots.size() * 2:
+	for i in SEEN * 2:
 		if cell(i).grow(GAP / 2).has_point(point):
 			return i
 	return -1
 
 
 func item_in(index: int) -> String:
-	var count := Game.slots.size()
+	var count := SEEN
 	if index >= count:
 		return Game.slots[index - count]
 	return Net.peek.theirs[index] if index >= 0 and index < Net.peek.theirs.size() else ""
@@ -80,13 +83,13 @@ func item_in(index: int) -> String:
 
 func _free(mine: bool, item: String) -> int:
 	for slot in range(9, Game.GEAR) + range(9):
-		if item_in(slot + (Game.slots.size() if mine else 0)).is_empty() and Game.fits(item, slot):
+		if item_in(slot + (SEEN if mine else 0)).is_empty() and Game.fits(item, slot):
 			return slot
 	return -1
 
 
 func put(from: int, to: int) -> void:
-	var count := Game.slots.size()
+	var count := SEEN
 	if from == to or item_in(from).is_empty():
 		return
 	if from >= count and to >= count:
@@ -99,17 +102,44 @@ func put(from: int, to: int) -> void:
 		Net.peek.give(from - count, to)
 
 
+## Une touche de case : échange la case visée et celle de ma barre.
+func send_to(slot: int) -> void:
+	var index := cell_at(get_local_mouse_position())
+	if index >= SEEN:
+		Game.swap_slots(index - SEEN, slot)
+	elif index >= 0 and item_in(index).is_empty():
+		put(slot + SEEN, index)
+	elif index >= 0 and Game.slots[slot].is_empty():
+		put(index, slot + SEEN)
+	elif index >= 0 and _free(true, item_in(index)) >= 0:
+		var spot := _free(true, item_in(index))
+		_then = [spot, slot, index, Time.get_ticks_msec() + 4000]
+		put(index, spot + SEEN)
+
+
+func _send(index: int) -> void:
+	if index < 0 or index in _swept or item_in(index).is_empty():
+		return
+	_swept.append(index)
+	var to := _free(index < SEEN, item_in(index))
+	if to >= 0:
+		put(index, to + (SEEN if index < SEEN else 0))
+
+
 func _gui_input(event: InputEvent) -> void:
+	var move := event as InputEventMouseMotion
+	if move and opened and move.shift_pressed and move.button_mask & MOUSE_BUTTON_MASK_LEFT and _held < 0:
+		_send(cell_at(move.position))
+		return
 	var click := event as InputEventMouseButton
 	if click == null or not opened:
 		return
 	accept_event()
 	var index := cell_at(click.position)
-	var count := Game.slots.size()
-	if click.button_index == MOUSE_BUTTON_RIGHT and click.pressed and _held < 0 and index >= 0:
-		var to := _free(index < count, item_in(index))
-		if to >= 0:
-			put(index, to + (count if index < count else 0))
+	var count := SEEN
+	if click.pressed and _held < 0 and (click.button_index == MOUSE_BUTTON_RIGHT or (click.button_index == MOUSE_BUTTON_LEFT and click.shift_pressed)):
+		_swept.clear()
+		_send(index)
 		return
 	if click.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -133,6 +163,15 @@ func _process(_dt: float) -> void:
 	if opened:
 		if _held >= 0 and item_in(_held).is_empty():
 			_held = -1
+		if not _then.is_empty():
+			if Time.get_ticks_msec() > _then[3]:
+				_then = []
+			elif not Game.slots[_then[0]].is_empty() and item_in(_then[2]).is_empty():
+				put(_then[1] + SEEN, _then[2])
+				_then[2] = -1
+			elif _then[2] == -1 and Game.slots[_then[1]].is_empty():
+				Game.swap_slots(_then[0], _then[1])
+				_then = []
 		queue_redraw()
 
 
@@ -146,7 +185,7 @@ func _draw() -> void:
 	style.set_border_width_all(int(EDGE))
 	style.set_corner_radius_all(14)
 	draw_style_box(style, box)
-	var count := Game.slots.size()
+	var count := SEEN
 	var waiting := Net.peek.theirs.is_empty()
 	for block: Array in [[0, "Inventaire de " + Net.peek.title], [count, "Le tien"]]:
 		var at := cell(block[0] + 9).position + Vector2(0, -16)
@@ -162,6 +201,9 @@ func _draw() -> void:
 		var slot := i % count
 		if i != _held and not item_in(i).is_empty():
 			_icon(item_in(i), spot)
+			var many: int = Game.count_in(slot) if i >= count else (Net.peek.counts[slot] if slot < Net.peek.counts.size() else 1)
+			if many > 1:
+				Fonts.write(self, font, Vector2(spot.position.x, spot.end.y - 5), str(many), HORIZONTAL_ALIGNMENT_RIGHT, CELL - 4, 15, Color.WHITE)
 		elif slot >= Game.GEAR and slot < Game.OFFHAND:
 			_icon(Game.ARMOR[slot - Game.GEAR], spot)
 			draw_rect(spot.grow(-2), Color(0.09, 0.08, 0.14, 0.82))
