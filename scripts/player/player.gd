@@ -223,6 +223,9 @@ func unseen() -> bool:
 func set_mode(value: Mode) -> void:
 	if flying and value not in [Mode.WALK, Mode.SKI]:
 		land(true)
+	if value != Mode.RIDE:
+		figure.leave()
+		figure.headless(false)
 	if vehicle and value != Mode.RIDE:
 		_let_go()
 	if value != Mode.SIT:
@@ -670,6 +673,8 @@ func ride(what: Vehicle, place_index: int) -> void:
 
 ## Se séparer du véhicule, sans changer de mode : les autres sont prévenus.
 func _let_go() -> void:
+	if vehicle:
+		vehicle.from_inside(false)
 	var left := vehicle
 	vehicle = null
 	_tilt = 0.0
@@ -731,7 +736,7 @@ func _ride(dt: float) -> void:
 		rotation.y = lerp_angle(rotation.y, _heading, minf(1.0, 2.5 * dt))
 		_pitch = lerpf(_pitch, -0.12, minf(1.0, 2.0 * dt))
 		camera.rotation.x = _pitch
-	camera.position.y = 1.55
+	camera.position.y = 1.68 * vehicle.fit() if vehicle.spec.has("car") else 1.55
 	_widen = absf(vehicle.speed) * 0.5
 	_shaker.rumble(minf(1.0, absf(vehicle.speed) / 28.0) * (1.0 if vehicle.spec.has("loud") else 0.45))
 	if _fast_before - absf(vehicle.speed) > 4.0: # Freiné net : on a percuté quelque chose.
@@ -1333,7 +1338,13 @@ func _place_outer(dt: float) -> void:
 	if not figure.down:
 		if _worn != Net.look(Net.me()):
 			change_clothes()
-		figure.visible = third and mode != Mode.DEAD
+		# Au volant, on voit ses propres mains.
+		var driving := mode == Mode.RIDE and vehicle != null and vehicle.spec.has("car")
+		figure.visible = (third or driving) and mode != Mode.DEAD
+		if vehicle:
+			vehicle.welcome(figure, seat)
+			figure.headless(driving and not third)
+			vehicle.from_inside(not third)
 		if mode == Mode.SKI:
 			figure.pose(0.0, -0.5)
 		elif mode == Mode.RIDE:
@@ -1346,7 +1357,7 @@ func _place_outer(dt: float) -> void:
 			figure.walk(dt, _pace())
 		if vehicle:
 			figure.transform = Transform3D.IDENTITY
-			figure.global_basis = vehicle.global_basis
+			figure.global_basis = vehicle.global_basis.scaled_local(Vector3.ONE * vehicle.fit())
 		elif mode == Mode.SIT and is_instance_valid(bench):
 			figure.global_basis = Basis(Vector3.UP, bench.global_rotation.y)
 		elif dash.kind == Dash.NONE:

@@ -14,7 +14,7 @@ static func paint(on: Control, item: String, box: Rect2) -> void:
 			on.draw_rect(Rect2(c + Vector2(-13, -6), Vector2(26, 12)), Color("dfe8ea"))
 			on.draw_rect(Rect2(c + Vector2(-19, -8), Vector2(8, 16)), Color("e0ad45"))
 			on.draw_rect(Rect2(c + Vector2(11, -8), Vector2(8, 16)), Color("e0ad45"))
-		"Clé du garage", "Clé du grenier", "Clé du coffre", "Clé principale", "Clé de voiture":
+		"Clé du garage", "Clé du grenier", "Clé du coffre", "Clé principale", "Clé de voiture", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur":
 			var metal := Loot.key_color(item)
 			on.draw_arc(c + Vector2(-10, 0), 7, 0, TAU, 20, metal, 4.0, true)
 			on.draw_line(c + Vector2(-3, 0), c + Vector2(18, 0), metal, 4.0)
@@ -123,10 +123,17 @@ static func _vehicle(on: Control, item: String, c: Vector2) -> void:
 				on.draw_circle(c + Vector2(x, 9), 7, Color("1a1d24"))
 			for x: float in [-13.0, -4.5, 4.5, 13.0]:
 				on.draw_circle(c + Vector2(x, 9), 3, Color("b8c0ca"))
-		"Voiture":
-			on.draw_colored_polygon([c + Vector2(-20, 8), c + Vector2(-19, -2), c + Vector2(-9, -4), c + Vector2(-4, -13), c + Vector2(8, -13), c + Vector2(13, -3), c + Vector2(20, 0), c + Vector2(20, 8)], Color("d8342c"))
-			on.draw_colored_polygon([c + Vector2(-5, -4), c + Vector2(-2, -10), c + Vector2(6, -10), c + Vector2(9, -4)], Color("a9d9e8"))
-			rims.call([-11.0, 11.0], 5.5)
+		"Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911":
+			var paint: Color = CarBody.PAINTS[item]
+			var low := 0.0 if item in ["Ancienne Porsche", "Porsche 911"] else 3.0
+			# Le nez à gauche ; les Porsche ont le toit rond, les autres sont plates.
+			on.draw_colored_polygon([c + Vector2(-21, 9), c + Vector2(-21, 3), c + Vector2(-17, -1), c + Vector2(-8, -3 + low * 0.3), c + Vector2(-1, -11 + low), c + Vector2(7, -11 + low), c + Vector2(15, -5 + low * 0.7), c + Vector2(20, -2), c + Vector2(21, 9)], paint)
+			on.draw_colored_polygon([c + Vector2(-5, -3 + low * 0.3), c + Vector2(0, -9 + low), c + Vector2(6, -9 + low), c + Vector2(11, -4 + low * 0.5)], Color("a9d9e8"))
+			on.draw_line(c + Vector2(-20, 4), c + Vector2(20, 4), paint.lightened(0.25), 1.5)
+			if item == "Ferrari F40": # Son aileron.
+				on.draw_line(c + Vector2(13, -9), c + Vector2(21, -9), paint, 3.0)
+				on.draw_line(c + Vector2(19, -9), c + Vector2(19, -1), paint, 2.5)
+			rims.call([-12.0, 12.0], 5.5)
 		"Car":
 			on.draw_rect(Rect2(c + Vector2(-21, -13), Vector2(42, 22)), Color("e8b52e"))
 			for i in 4:

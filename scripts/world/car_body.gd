@@ -1,0 +1,156 @@
+class_name CarBody
+extends Node3D
+## Une des voitures du propriétaire du projet (assets/*.glb) : ses roues roulent, celles
+## de devant pivotent avec le volant. Vehicle la fait avancer ; le garage du chalet s'en
+## sert aussi.
+
+const OLD := "Ancienne Porsche"
+const FILES := {OLD: "porsche_ancienne", "Ferrari 458 Italia": "ferrari_458", "Ferrari F40": "ferrari_f40", "Lamborghini Huracan": "huracan", "Porsche 911": "porsche_911"}
+const PAINTS := {OLD: Color("d8231c"), "Ferrari 458 Italia": Color("d8342c"), "Ferrari F40": Color("c8202a"), "Lamborghini Huracan": Color("f2c414"), "Porsche 911": Color("26406e")}
+const LOCK := 0.5 ## Angle des roues avant, volant à fond, en radians…
+const WHEEL := 1.9 ## … et du volant.
+const GRIP := 0.6 ## Au-delà, les mains glissent sur le volant.
+const GLASS := Color(0.41, 0.52, 0.6, 0.2)
+
+static var _shapes: Dictionary[String, Mesh] = {}
+static var _glass: StandardMaterial3D
+
+var steer := 0.0 ## De -1, à gauche, à 1, à droite.
+var _wheels: Array[Array] = [] ## [nœud, rayon, vrai si elle pivote]
+var _roll := 0.0
+var _hoop: Node3D
+var _rest: Basis
+var _size := Vector3.ONE
+var _inside: MeshInstance3D ## Le toit et les portières, vus du siège.
+var _loose: Node3D
+var _loose_at: Vector3
+
+
+static func create(what: String) -> CarBody:
+	var car := CarBody.new()
+	var file: String = FILES[what]
+	var model := (load("res://assets/%s.glb" % file) as PackedScene).instantiate() as Node3D
+	car.add_child(model)
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var name := str(part.name)
+		part.visibility_range_end = 90.0 if Game.low_quality else 200.0
+		if name == "Vitres":
+			part.material_override = glass()
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		var from := part.mesh
+		part.mesh = _plain(file + name, from)
+		part.set_surface_override_material(0, LowPoly.material())
+		if name == "Corps":
+			for i in from.get_surface_count():
+				if from.surface_get_material(i).resource_name.begins_with("Carrosserie"):
+					var shell := MeshInstance3D.new()
+					shell.mesh = _paintwork(file, from, i)
+					shell.material_override = LowPoly.cloth("res://assets/%s.jpg" % file)
+					shell.visibility_range_end = part.visibility_range_end
+					part.add_child(shell)
+					car._inside = MeshInstance3D.new()
+					car._inside.mesh = _lining(file, from, i)
+					car._inside.material_override = LowPoly.material()
+					car._inside.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					car._inside.visible = false
+					part.add_child(car._inside)
+		elif name == "Volant":
+			car._hoop = part
+			car._rest = part.basis
+			car._size = part.mesh.get_aabb().size
+		elif name.begins_with("Roue"):
+			car._wheels.append([part, part.position.y, name.begins_with("Roue_AV")])
+	return car
+
+
+static func _plain(key: String, from: Mesh) -> Mesh:
+	if not _shapes.has(key):
+		_shapes[key] = LowPoly.repaint(from, "Carrosserie")
+	return _shapes[key]
+
+
+static func _paintwork(file: String, from: Mesh, surface: int) -> Mesh:
+	var key := file + "peinture"
+	if not _shapes.has(key):
+		var one := ArrayMesh.new()
+		one.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, from.surface_get_arrays(surface))
+		_shapes[key] = one
+	return _shapes[key]
+
+
+## La carrosserie retournée, en tissu sombre : sans elle, on verrait au travers.
+static func _lining(file: String, from: Mesh, surface: int) -> Mesh:
+	var key := file + "dedans"
+	if not _shapes.has(key):
+		var arrays := from.surface_get_arrays(surface)
+		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var ways: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var turned := PackedInt32Array()
+		for i in range(0, order.size(), 3):
+			# Seulement l'habitacle : ni le capot, ni les ailes, ni les bas de caisse.
+			var middle := (points[order[i]] + points[order[i + 1]] + points[order[i + 2]]) / 3.0
+			if middle.y > 0.45 and absf(middle.z) < 2.0:
+				turned.append_array([order[i], order[i + 2], order[i + 1]])
+		var tints := PackedColorArray()
+		tints.resize(points.size())
+		tints.fill(Color("3a3f4a"))
+		for i in points.size():
+			points[i] -= ways[i] * 0.012
+			ways[i] = -ways[i]
+		arrays[Mesh.ARRAY_VERTEX] = points
+		arrays[Mesh.ARRAY_NORMAL] = ways
+		arrays[Mesh.ARRAY_COLOR] = tints
+		arrays[Mesh.ARRAY_INDEX] = turned
+		arrays[Mesh.ARRAY_TANGENT] = null
+		arrays[Mesh.ARRAY_TEX_UV] = null
+		var one := ArrayMesh.new()
+		one.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_shapes[key] = one
+	return _shapes[key]
+
+
+## Je suis dedans, et je regarde par mes yeux.
+func from_inside(on: bool) -> void:
+	_inside.visible = on
+
+
+static func glass() -> StandardMaterial3D:
+	if _glass == null:
+		_glass = StandardMaterial3D.new()
+		_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_glass.albedo_color = GLASS
+	return _glass
+
+
+## Avance de tant de mètres, le volant tourné vers wanted.
+func roll(meters: float, wanted: float, dt: float) -> void:
+	steer = lerpf(steer, clampf(wanted, -1.0, 1.0), minf(1.0, 7.0 * dt))
+	_roll += meters
+	for wheel in _wheels:
+		var turn := Basis(Vector3.UP, -steer * LOCK) if wheel[2] else Basis.IDENTITY
+		wheel[0].basis = turn * Basis(Vector3.RIGHT, -fposmod(_roll / wheel[1], TAU))
+	_hoop.basis = _rest * Basis(Vector3.UP, steer * WHEEL)
+
+
+## Où le conducteur pose cette main sur le volant ; side : -1 la gauche, 1 la droite.
+func rim(side: float) -> Vector3:
+	var turned := clampf(steer * WHEEL, -GRIP, GRIP)
+	return Transform3D(_rest * Basis(Vector3.UP, turned), _hoop.position) * Vector3(side * _size.x * 0.47, -0.02, 0.0)
+
+
+## Une roue arrière de travers, à redresser : elle est renvoyée.
+func loosen() -> Node3D:
+	for wheel in _wheels:
+		if not wheel[2] and wheel[0].position.x < 0.0:
+			_loose = wheel[0]
+	_loose_at = _loose.position
+	_loose.transform = Transform3D(Basis(Vector3.BACK, 0.4), _loose_at + Vector3(-0.14, 0.0, 0.0))
+	return _loose
+
+
+func tighten() -> void:
+	_loose.transform = Transform3D(Basis.IDENTITY, _loose_at)

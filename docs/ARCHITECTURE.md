@@ -29,6 +29,8 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/sculpt.gd` | Formes lisses des personnages, en deux finesses |
 | `scripts/core/daylight.gd` | Lumière du lieu, pour les matières qui s'éclairent elles-mêmes |
 | `scripts/core/figure.gd` | Personnages, animations et ragdolls |
+| `scripts/core/hero.gd` | Le joueur : son modèle, ses animations, ses skins et ses accessoires (`scripts/player/look.gd`) |
+| `scripts/world/car_body.gd` | Les voitures : roues, volant et habitacle |
 | `scripts/core/fx.gd`, `snow_tracks.gd` | Particules et traces dans la neige |
 | `scripts/core/interactable.gd` | Objet utilisable, à viser |
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
@@ -89,6 +91,10 @@ Mourir (`level.gd`) : à terre depuis `RESPAWN` secondes, un joueur ou un passan
 Ball (`loot.gd`, `ball.gd`) : le joueur demande `hurl`, l'hôte répond `hurled` et chacun calcule le même vol et joue l'ouverture.
 
 Père Noël (`scripts/enemy/noel.gd`) : un modèle à squelette, qui répond aux mêmes ordres qu'une `Figure`. Quand `caught` arrive, `Santa.devour` joue son repas chez chacun ; le corps ne tombe qu'à la fin.
+
+Joueur (`scripts/core/hero.gd`) : `Figure.dressed` renvoie un `Hero`, une `Figure` dont les membres simples sont invisibles. Quand une animation joue, ils suivent les os ; quand le jeu pose lui-même le personnage (assis, menotté, ragdoll) ou lui lève un bras, les os les suivent. `Look` est une liste de 0 et de 1 : le skin, puis chaque accessoire. `Net.look` retire à qui n'est pas admin les lunettes et la brindille, quoi qu'il envoie.
+
+Voitures : `Vehicle` calcule le mouvement et `CarBody` montre le modèle. Le conducteur envoie la position de son volant dans `aim`, ce qui fait pivoter les roues chez les autres.
 
 Chalet : l'hôte coupe et rétablit la lumière (`power`). `Level.dark` le dit au reste du jeu.
 
@@ -269,3 +275,4 @@ La release est créée seulement si ces étapes réussissent. Le secret `ANDROID
 - Un bug corrigé s'accompagne d'un test qui échouait avant la correction.
 - Modèles et images binaires passent par Git LFS. `assets/noel.glb`, `assets/noel_*.jpg` et `assets/ball.glb` viennent de deux fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py` : la Ball y change de couleurs, pour ne pas reprendre le dessin d'un autre jeu. `assets/sniper.glb` est fabriqué par `tools/sniper.py`, à lancer dans Blender : changer le script plutôt que le fichier.
 - N'ajouter que des ressources créées pour le projet ou sous licence compatible, en notant leur source.
+- `assets/joueur*`, `assets/lotus*` et les cinq voitures (`ferrari_458`, `ferrari_f40`, `huracan`, `porsche_911`, `porsche_ancienne`) viennent aussi de fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py`. Il a créé le modèle du joueur avec Meshy, qui lui en a accordé les droits ; la laine du skin normal y est blanche. Les noms et emblèmes des voitures sont des marques de leurs constructeurs.

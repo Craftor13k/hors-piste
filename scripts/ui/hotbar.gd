@@ -13,7 +13,7 @@ extends Control
 const CELL := 58.0
 const GAP := 6.0
 const SPACE := 18.0 ## Entre l'armure et la seconde main, et entre elle et la barre.
-const PER_ROW := 14 ## Objets par rangée de l'inventaire créatif.
+const PER_ROW := 15 ## Objets par rangée de l'inventaire créatif.
 const POUCH := 1000
 const CATALOG := 2000
 const YELLOW := Color("ffd52e") ## Barre de sprint.
@@ -37,7 +37,7 @@ func _ready() -> void:
 	for behind: Control in [_back, hero]:
 		behind.show_behind_parent = true
 		behind.visible = false
-		hero.near = 23.0
+		hero.near = 26.0
 		hero.armored = true
 		hero.greeting = false
 		add_child(behind)

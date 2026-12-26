@@ -639,6 +639,22 @@ func _wrap(part: MeshInstance3D, material: Material, wide: bool) -> MeshInstance
 	return shell
 
 
+## Assis dans une voiture ; at : ma place dans son repère. Voir Hero.
+func board(_car: CarBody, _at: Transform3D, _driving: bool) -> void:
+	pass
+
+
+## Descendu du véhicule : il retrouve sa taille.
+func leave() -> void:
+	if scale.x < 0.99 and not down:
+		scale = Vector3.ONE
+
+
+## Vu par ses propres yeux : sa tête ne doit pas les cacher.
+func headless(_on: bool) -> void:
+	pass
+
+
 ## Les pieds quittent le sol : seul un joueur a une animation pour cela (Hero).
 func hop() -> void:
 	pass

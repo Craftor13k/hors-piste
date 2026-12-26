@@ -53,6 +53,12 @@ func _refresh() -> void:
 		_breath = Fx.breath(_figure.head(), Vector3(0, -0.06, -0.24))
 
 
+## Assis dans ce véhicule, à cette place.
+func aboard(what: Vehicle, seat: int) -> void:
+	if not _figure.down:
+		what.welcome(_figure, seat)
+
+
 func can_fall() -> bool:
 	return visible and not Net.is_vanished(peer) and not _figure.down and mode in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT]
 
@@ -200,6 +206,8 @@ func _process(dt: float) -> void:
 	_kick_up()
 	if mode != Player.Mode.DOWN:
 		_figure.show_skis(mode == Player.Mode.SKI)
+	if mode != Player.Mode.RIDE:
+		_figure.leave()
 	if mode == Player.Mode.SKI:
 		_figure.pose(0.0, -0.5)
 	elif mode == Player.Mode.RIDE:

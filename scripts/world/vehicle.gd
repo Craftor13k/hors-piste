@@ -26,12 +26,16 @@ const KINDS := {
 	"Cheval": {"move": Move.HORSE, "top": 11.0, "pull": 9.0, "turn": 2.2, "size": Vector3(0.8, 1.7, 2.3), "seats": [Vector3(0, 1.5, 0.0), Vector3(0, 1.5, 0.52)], "wheels": []},
 	"Dauphin": {"move": Move.FLOAT, "top": 15.0, "pull": 10.0, "turn": 1.9, "size": Vector3(0.9, 1.1, 2.8), "seats": [Vector3(0, 1.0, 0.05)], "wheels": []},
 	"Sous-marin": {"move": Move.FLOAT, "top": 10.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.0, 2.2, 4.6), "seats": [Vector3(0, 1.75, -0.3), Vector3(0, 1.75, 0.6)], "wheels": [], "loud": true},
-	"Voiture": {"move": Move.ROAD, "top": 26.0, "pull": 10.0, "turn": 1.7, "size": Vector3(1.8, 1.4, 4.0), "seats": [Vector3(-0.42, 0.72, 0.1), Vector3(0.42, 0.72, 0.1), Vector3(-0.42, 0.78, 1.05), Vector3(0.42, 0.78, 1.05)],
-		"wheels": [[Vector3(-0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(-0.82, 0.36, 1.25), 0.36, 0.24], [Vector3(0.82, 0.36, 1.25), 0.36, 0.24]], "loud": true},
+	"Ancienne Porsche": {"move": Move.ROAD, "car": true, "top": 25.0, "pull": 10.0, "turn": 1.7, "size": Vector3(2.0, 1.6, 5.2), "seats": [Vector3(-0.39, 0.74, -0.02), Vector3(0.39, 0.74, -0.02)], "wheels": [], "loud": true},
+	"Ferrari 458 Italia": {"move": Move.ROAD, "car": true, "top": 29.0, "pull": 10.0, "turn": 1.65, "size": Vector3(2.4, 1.5, 5.7), "seats": [Vector3(-0.435, 0.6, -0.03), Vector3(0.435, 0.6, -0.03)], "wheels": [], "loud": true},
+	"Ferrari F40": {"move": Move.ROAD, "car": true, "top": 30.0, "pull": 10.0, "turn": 1.6, "size": Vector3(2.4, 1.4, 5.5), "seats": [Vector3(-0.415, 0.57, 0.33), Vector3(0.415, 0.57, 0.33)], "wheels": [], "loud": true},
+	"Lamborghini Huracan": {"move": Move.ROAD, "car": true, "top": 30.0, "pull": 10.0, "turn": 1.6, "size": Vector3(2.5, 1.45, 5.6), "seats": [Vector3(-0.442, 0.6, -0.35), Vector3(0.442, 0.6, -0.35)], "wheels": [], "loud": true},
+	"Porsche 911": {"move": Move.ROAD, "car": true, "top": 28.0, "pull": 10.0, "turn": 1.7, "size": Vector3(2.4, 1.6, 5.7), "seats": [Vector3(-0.445, 0.73, -0.04), Vector3(0.445, 0.73, -0.04)], "wheels": [], "loud": true},
 	"Tank": {"move": Move.ROAD, "tracks": true, "top": 12.0, "pull": 7.0, "turn": 1.2, "size": Vector3(2.5, 2.1, 4.6), "seats": [Vector3(0, 1.75, 0.5), Vector3(0, 1.4, 1.95)],
 		"wheels": [[Vector3(-1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(-1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 1.5), 0.3, 0.46],
 			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "loud": true},
 }
+const CABIN := 0.66 ## Taille d'un joueur assis dans une voiture : deux grosses têtes côte à côte.
 const TURRET := Vector3(0, 1.2, 0.3) ## Axe de la tourelle du tank.
 const BARREL := Vector3(0, 0.32, -0.75) ## Départ du canon, dans la tourelle.
 const MUZZLE := Vector3(0, 0, -2.35)
@@ -46,6 +50,7 @@ var health := 100.0:
 		health = value
 		_show_health()
 var aim := Vector2.ZERO ## Tourelle : rotation et hauteur du canon.
+var _car: CarBody ## Pour les voitures, dont le modèle est un fichier.
 var _turret: Node3D
 var _barrel: Node3D
 var _bar: Sprite3D
@@ -116,8 +121,12 @@ func _ready() -> void:
 	add_child(_model)
 	var lit := LowPoly.new()
 	var glow := LowPoly.new()
-	build(kind, lit, glow)
-	lit.node(_model)
+	if spec.has("car"):
+		_car = CarBody.create(kind)
+		_model.add_child(_car)
+	else:
+		build(kind, lit, glow)
+		lit.node(_model)
 	if not glow.verts.is_empty():
 		glow.node(_model, Vector3.ZERO, "glow")
 	for wheel: Array in spec.wheels:
@@ -212,6 +221,8 @@ func empty() -> bool:
 
 func set_rider(seat: int, peer: int) -> void:
 	riders[seat] = peer
+	if seat == 0 and _car:
+		aim = Vector2.ZERO
 	_settled = false
 	if seat == 0:
 		_goal = global_position
@@ -226,7 +237,24 @@ func _label_handle() -> void:
 
 ## Pieds de celui qui est assis là : la figure est posée debout, puis pliée.
 func seat_at(seat: int) -> Transform3D:
-	return _model.global_transform * Transform3D(Basis.IDENTITY, spec.seats[seat] + Vector3.DOWN * 0.84)
+	return _model.global_transform * Transform3D(Basis.IDENTITY, spec.seats[seat] + Vector3.DOWN * 0.84 * fit())
+
+
+## Je regarde depuis mon siège.
+func from_inside(on: bool) -> void:
+	if _car:
+		_car.from_inside(on)
+
+
+## La taille de ceux qui sont à bord : tête et bonnet tiennent sous le toit.
+func fit() -> float:
+	return CABIN if spec.has("car") else 1.0
+
+
+## Assoit ce personnage à cette place : à sa taille, et les mains sur le volant.
+func welcome(who: Figure, seat: int) -> void:
+	who.scale = Vector3.ONE * fit()
+	who.board(_car, Transform3D(Basis.from_scale(who.scale), spec.seats[seat] + Vector3.DOWN * 0.84 * fit()), seat == 0)
 
 
 ## Position reçue du conducteur.
@@ -243,6 +271,8 @@ func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
 	if _towed > 0.0:
 		_towed -= dt
 		return
+	if _car:
+		aim = Vector2(steer, 0.0) # Le volant, que les autres joueurs voient tourner.
 	var top: float = spec.top
 	var pull: float = spec.pull
 	var floored := is_on_floor()
@@ -297,7 +327,7 @@ func _lean(dt: float, steer: float, floored: bool) -> void:
 	elif flies():
 		nose = clampf(velocity.y / maxf(8.0, absf(speed)), -0.6, 0.6) - (speed * 0.012 if kind == "Hélicoptère" else 0.0)
 	rotation.x = lerpf(rotation.x, nose, minf(1.0, 8.0 * dt))
-	var bank := 0.55 if spec.move == Move.PLANE else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else 0.12)
+	var bank := 0.55 if spec.move == Move.PLANE else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else (0.05 if _car else 0.12))
 	if spec.move == Move.PLANE and floored:
 		bank = 0.0
 	rotation.z = lerpf(rotation.z, -steer * bank * clampf(absf(speed) / 6.0, 0.0, 1.0), minf(1.0, 5.0 * dt))
@@ -331,6 +361,8 @@ func _physics_process(dt: float) -> void:
 
 
 func _animate(dt: float) -> void:
+	if _car:
+		_car.roll(speed * dt, aim.x, dt)
 	if _barrel:
 		_turret.rotation.y = lerp_angle(_turret.rotation.y, aim.x, minf(1.0, 9.0 * dt))
 		_barrel.rotation.x = lerpf(_barrel.rotation.x, aim.y, minf(1.0, 9.0 * dt))
@@ -558,25 +590,6 @@ static func build(what: String, lp: LowPoly, glow: LowPoly) -> void:
 					lp.box(Vector3(0.54, 0.05, 0.12), Vector3(side, 0.79, -1.7 + i * 0.425), Color("39424e"))
 				glow.box(Vector3(0.26, 0.16, 0.06), Vector3(side * 0.66, 0.92, -2.24), Color("fff3c4"))
 			lp.box(Vector3(1.2, 0.3, 0.4), Vector3(0, 1.18, 2.0), Color("5a4630"))
-		"Voiture":
-			var paint := Color("d8342c")
-			lp.box(Vector3(1.76, 0.36, 4.0), Vector3(0, 0.5, 0), paint)
-			lp.box(Vector3(1.6, 0.2, 1.25), Vector3(0, 0.76, -1.32), paint.lightened(0.06), Vector3(0.07, 0, 0))
-			lp.box(Vector3(1.6, 0.22, 0.6), Vector3(0, 0.76, 1.68), paint.lightened(0.06))
-			for side: float in [-0.82, 0.82]:
-				lp.box(Vector3(0.12, 0.3, 2.1), Vector3(side, 0.8, 0.35), paint.darkened(0.08))
-			lp.box(Vector3(1.5, 0.05, 2.1), Vector3(0, 0.69, 0.35), dark)
-			for x: float in [-0.42, 0.42]:
-				for z: float in [0.1, 1.05]:
-					lp.box(Vector3(0.62, 0.12, 0.5), Vector3(x, 0.72, z), Color("e7d8bd"))
-					lp.box(Vector3(0.62, 0.5, 0.12), Vector3(x, 0.98, z + 0.28), Color("e7d8bd"))
-			lp.box(Vector3(1.55, 0.46, 0.04), Vector3(0, 1.12, -0.68), glass, Vector3(0.5, 0, 0))
-			lp.cyl(0.18, 0.18, 0.04, Vector3(-0.42, 1.02, -0.36), dark, 10, Vector3(1.0, 0, 0))
-			for z: float in [-2.02, 2.02]:
-				lp.box(Vector3(1.7, 0.14, 0.12), Vector3(0, 0.38, z), steel)
-			for side: float in [-0.6, 0.6]:
-				glow.box(Vector3(0.32, 0.16, 0.05), Vector3(side, 0.6, -2.02), Color("fff3c4"))
-				glow.box(Vector3(0.32, 0.12, 0.05), Vector3(side, 0.6, 2.02), Color("ff4a3a"))
 
 
 func _moving_parts() -> void:

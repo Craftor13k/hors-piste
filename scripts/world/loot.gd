@@ -359,6 +359,13 @@ static func prop(item: String) -> Node3D:
 		return Rifle.new(item)
 	if item == Game.BALL:
 		return Ball.create()
+	if CarBody.FILES.has(item): # Une petite voiture, dans la main ou par terre.
+		var hold := Node3D.new()
+		var car := CarBody.create(item)
+		car.scale = Vector3.ONE * 0.62 / Vehicle.KINDS[item].size.z
+		car.position.y = -0.05
+		hold.add_child(car)
+		return hold
 	if item in [Game.JAR, Game.LIT_JAR]:
 		return Jar.create(item == Game.LIT_JAR)
 	var node := Node3D.new()

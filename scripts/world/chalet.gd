@@ -66,7 +66,7 @@ var _handles: Array[Node3D] = []
 var _hand: Node3D ## L'aiguille de l'horloge.
 var _lock_nodes: Dictionary[String, Node3D] = {}
 var _shutter: Node3D
-var _car: Node3D
+var _car: CarBody
 var _leaving := false
 
 
@@ -633,16 +633,11 @@ func _exit() -> void:
 	# La voiture, le nez vers la porte.
 	var cells := Maze.find("C")
 	var middle := (Maze.world(cells[0]) + Maze.world(cells[-1])) / 2.0
-	_car = Node3D.new()
+	_car = CarBody.create(CarBody.OLD)
 	_car.position = middle
 	_car.rotation.y = -PI / 2
 	add_child(_car)
-	var body := LowPoly.new()
-	var lamps := LowPoly.new()
-	Vehicle.build("Voiture", body, lamps)
-	body.node(_car)
-	_glows.append(lamps.node(_car, Vector3.ZERO, "glow"))
-	LowPoly.solid_box(self, Vector3(4.0, 1.5, 1.9), middle + Vector3.UP * 0.75)
+	LowPoly.solid_box(self, Vector3(5.3, 1.5, 2.1), middle + Vector3.UP * 0.75)
 	var specs := {"Pied-de-biche": Vector3.ZERO, "Fusible": Vector3(-0.24, 1.5, -0.95), "Clé du garage": Vector3(-0.26, 0.5, 0)}
 	for item in remaining:
 		var lp := LowPoly.new()
@@ -657,19 +652,20 @@ func _exit() -> void:
 				lp.box(Vector3(0.12, 0.22, 0.2), Vector3.ZERO, Color("d8a93a"))
 				lp.cyl(0.08, 0.08, 0.04, Vector3(0, 0.15, 0), Color("9aa2ad"), 7, Vector3(0, 0, PI / 2))
 			"Clé à molette": # Une roue de travers.
-				lp.cyl(0.33, 0.33, 0.16, Vector3(-1.02, 0.34, 1.75), Color("22262f"), 10, Vector3(0, 0, PI / 2 + 0.4))
+				_lock_nodes[item] = _car.loosen()
+				continue
 			"Bidon d'essence":
-				lp.cyl(0.1, 0.1, 0.06, Vector3(1.0, 0.95, 1.2), Color("20242c"), 8, Vector3(0, 0, PI / 2))
+				lp.cyl(0.1, 0.1, 0.06, Vector3(1.05, 0.8, 0.75), Color("20242c"), 8, Vector3(0, 0, PI / 2))
 			"Batterie", "Bougie": # Des fils débranchés sortent du capot.
 				var x := 0.3 if item == "Batterie" else -0.3
 				lp.rod(Vector3(x, 0.9, -1.4), Vector3(x + 0.1, 1.15, -1.55), 0.03, Color("d8453a") if item == "Batterie" else Color("e0ad45"))
 				lp.rod(Vector3(x + 0.1, 1.15, -1.55), Vector3(x + 0.05, 0.95, -1.8), 0.03, Color("20242c"))
 			_:
-				lp.box(Vector3(0.12, 0.12, 0.02), Vector3(0.9, 0.85, -0.3), Color("e3bf4d"))
+				lp.box(Vector3(0.05, 0.14, 0.14), Vector3(1.08, 0.72, 0.1), Color("e3bf4d"))
 		_lock_nodes[item] = lp.node(self, at + specs[item]) if specs.has(item) else lp.node(_car)
 	exit_door = Interactable.create(self, at + Vector3(-0.25, 1.3, 0), "Ouvrir la porte du garage", _try_exit, 3.0, Vector3(0.4, 2.6, 2.4))
 	exit_door.auto = true
-	gates["car"] = Interactable.create(self, middle + Vector3.UP * 0.8, "Réparer la voiture", _try_exit, 3.0, Vector3(4.2, 1.6, 2.2))
+	gates["car"] = Interactable.create(self, middle + Vector3.UP * 0.8, "Réparer l'Ancienne Porsche", _try_exit, 3.0, Vector3(5.5, 1.6, 2.4))
 
 
 func snapshot() -> Dictionary:
@@ -785,7 +781,10 @@ func _drive_off() -> void:
 	Game.say("Le garage est ouvert : ACCROCHE-TOI !")
 	var tween := create_tween().set_parallel()
 	tween.tween_property(_shutter, "position:y", 2.7, 0.5)
-	tween.tween_property(_car, "position:x", _car.position.x + 11.0, 1.1).set_delay(0.45).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	var drive := func(x: float) -> void:
+		_car.roll(x - _car.position.x, 0.0, 0.016)
+		_car.position.x = x
+	tween.tween_method(drive, _car.position.x, _car.position.x + 11.0, 1.1).set_delay(0.45).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 
 
 func _show_hour(now: int) -> void:
@@ -798,7 +797,7 @@ func _unlock(item: String) -> void:
 	barred.erase(item)
 	_lock_nodes[item].visible = item == "Clé à molette"
 	if item == "Clé à molette": # La roue se redresse.
-		_lock_nodes[item].transform = Transform3D(Basis(Vector3.BACK, -0.4), Vector3(-0.12, -0.37, 0))
+		_car.tighten()
 
 
 func _show_dials(values: Array) -> void:

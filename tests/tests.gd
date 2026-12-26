@@ -49,7 +49,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel", "cars", "moves"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -1099,6 +1099,10 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "e_entree")
 		main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2 - 0.35), Maze.world(Vector2i(16, 5)) + Vector3(0, 0.05, 0.4)))
 		await _shot(folder, "e_garage")
+		for i in 3:
+			var spot: Vector3 = [Vector3(-3.4, 0, -2.4), Vector3(3.0, 0, 2.3), Vector3(0.2, 0, -2.6)][i]
+			main.player.place(Transform3D(Basis(Vector3.UP, atan2(spot.x, spot.z)), main.level._car.position + spot + Vector3.UP * 0.05))
+			await _shot(folder, "e_voiture%d" % i)
 		main.level._drive_off()
 		await get_tree().create_timer(1.0).timeout
 		await _shot(folder, "e_depart")
@@ -1185,6 +1189,8 @@ func _screenshots(folder: String) -> void:
 		await _vehicle_shots(folder)
 	elif only == "gravite":
 		await _gravity_shots(folder)
+	elif only == "autos":
+		await _car_shots(folder)
 	elif only == "heros":
 		await _hero_shots(folder)
 	elif only in ["sniper", "lotus"]:
@@ -1251,6 +1257,18 @@ func _menu_shots(folder: String) -> void:
 	main.hud.show_wardrobe()
 	await get_tree().create_timer(1.2).timeout
 	await _shot(folder, "0_vestiaire")
+	var was := Account.admin
+	Account.admin = true
+	main.hud.wardrobe._refresh()
+	main.hud.wardrobe.choose(Look.SKIN, 1)
+	main.hud.wardrobe.choose(Look.LUNETTES, 1)
+	main.hud.wardrobe.choose(Look.BRINDILLE, 1)
+	main.hud.wardrobe.choose(Look.DOUDOUNE, 0)
+	await _shot(folder, "0_vestiaire_admin")
+	Game.look = Look.DEFAULT.duplicate()
+	Account.admin = was
+	main.hud.wardrobe._refresh()
+	main._dress_hero()
 	main.hud.show_home()
 	for lit: Array in [[main.hud._friends, Vector2(0.4, 0.5)], [main.hud._together, Vector2(0.6, 0.5)]]:
 		lit[0].set_process(false)
@@ -1277,6 +1295,78 @@ func _menu_shots(folder: String) -> void:
 	await _shot(folder, "0_joueurs")
 	main.hud.show_code()
 	await _shot(folder, "0_code")
+
+
+## Les voitures : de dehors, du siège, à deux, et par terre.
+func _car_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	player.set_mode(Player.Mode.WALK)
+	Net.creative[Net.me()] = true
+	_clear_people(level)
+	main.hud._root.visible = false
+	var here: Vector3 = level.ground(Vector3(4, 0, -262))
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	var names: Array = CarBody.FILES.keys()
+	for i in names.size():
+		var car := CarBody.create(names[i])
+		level.add_child(car)
+		car.position = level.ground(here + Vector3((i - 2) * 3.4, 0, -8.5))
+		car.rotation.y = PI + 0.5
+		car.roll(1.0, 1.0 if i % 2 == 0 else -1.0, 1.0)
+		car.add_to_group("montrées")
+	await _shot(folder, "nez")
+	for car: Node3D in get_tree().get_nodes_in_group("montrées"):
+		car.rotation.y = 0.5
+	await _shot(folder, "dos")
+	get_tree().call_group("montrées", "queue_free")
+	Net._looks[99] = [1, 0, 0, 0, 0, 0, 0]
+	Net._names[99] = "Lila"
+	var other := Avatar.create(99)
+	level.add_child(other)
+	for i in names.size():
+		var spot: Vector3 = level.ground(here + Vector3(0, 0, -12.0)) + Vector3.UP * 0.1
+		level.vehicles.event("parked", [i + 1, Game.VEHICLES.find(names[i]), spot, 0.0])
+		await _frames(10)
+		var car: Vehicle = level.vehicles.all[i + 1]
+		player.place(Transform3D(Basis.IDENTITY, spot + Vector3(-2.4, 0, 0)))
+		level.vehicles.event("ridden", [i + 1, Net.me(), 0])
+		car.set_rider(1, 99)
+		other.mode = Player.Mode.RIDE
+		Input.action_press("right")
+		await _frames(30)
+		player._close = true
+		await _shot(folder, "siege%d" % i)
+		player._close = false
+		await _frames(3)
+		player.set_process(false)
+		player.set_physics_process(false)
+		other.global_transform = car.seat_at(1)
+		other.aboard(car, 1)
+		other.visible = true
+		other._figure.pose(1.2, 1.1)
+		var eye := Camera3D.new()
+		level.add_child(eye)
+		eye.fov = 50.0
+		eye.global_position = car.to_global(Vector3(-2.6, 2.0, -3.6))
+		eye.look_at(car.to_global(Vector3(0, 0.95, 0.1)))
+		eye.make_current()
+		player.figure.visible = true
+		await _shot(folder, "dehors%d" % i)
+		eye.global_position = car.to_global(Vector3(2.6, 2.0, 5.2))
+		eye.look_at(car.to_global(Vector3(0, 0.8, 1.0)))
+		await _shot(folder, "derriere%d" % i)
+		eye.queue_free()
+		player.set_process(true)
+		player.set_physics_process(true)
+		Input.action_release("right")
+		car.set_rider(1, 0)
+		player.set_mode(Player.Mode.WALK)
+		level.vehicles.event("scrapped", [i + 1])
+		await _frames(5)
 
 
 ## Le modèle du joueur : ses tenues, puis chacun de ses mouvements.
@@ -1453,7 +1543,7 @@ func _vehicle_shots(folder: String) -> void:
 	garage.all[1].health = 70.0
 	garage.all[3].health = 30.0
 	await _shot(folder, "v_garage")
-	for kind: String in ["Tank", "Moto", "Avion", "Cheval", "Dauphin", "Sous-marin", "Hélicoptère", "Voiture", "Vélo", "Bateau", "Car"]:
+	for kind: String in ["Tank", "Moto", "Avion", "Cheval", "Dauphin", "Sous-marin", "Hélicoptère", "Ferrari F40", "Vélo", "Bateau", "Car"]:
 		player.flying = false
 		player.set_mode(Player.Mode.SKI)
 		garage.event("ridden", [Game.VEHICLES.find(kind) + 1, 1, 0])
@@ -1537,7 +1627,7 @@ func _gravity_shots(folder: String) -> void:
 	Game.add_item(Game.GRAVITY)
 	var here: Vector3 = level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1
 	player.place(Transform3D(Basis.IDENTITY, here))
-	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), level.ground(Vector3(1, 0, -301)) + Vector3.UP * 0.1, 0.8])
+	level.vehicles.event("parked", [1, Game.VEHICLES.find("Ferrari F40"), level.ground(Vector3(1, 0, -301)) + Vector3.UP * 0.1, 0.8])
 	await _frames(20)
 	_aim_at(player, level.vehicles.all[1].global_position + Vector3.UP * 0.6)
 	await _shot(folder, "g_arme")
@@ -5179,8 +5269,144 @@ func _test_portals() -> void:
 
 
 ## Poser, monter, conduire, descendre, ranger : chacun des dix véhicules.
+## Le joueur se sert des animations de son modèle, chez lui et chez les autres.
+func _test_moves() -> void:
+	await _open("chalet")
+	var player: Player = main.player
+	var other := _fake_player(player.global_position + Vector3(0, 0, -2.0))
+	var hero := func() -> Hero: return other._figure as Hero
+	var spot := other.global_position
+	# state : ce que l'autre joueur envoie, pendant assez d'images pour qu'on le voie bouger.
+	var act := func(speed: float, crouching: bool, bits: int) -> void:
+		for i in 14:
+			spot += Vector3(speed / 20.0, 0, 0)
+			var state := _state(spot, Player.Mode.WALK, bits)
+			state[4] = crouching
+			state[5] = speed
+			other._apply(99, state)
+			await _frames(3)
+	await act.call(0.0, false, 0)
+	check(hero.call()._clip == "attente", "immobile, il attend : " + hero.call()._clip)
+	var foot := func() -> Quaternion: return hero.call()._bones.get_bone_pose_rotation(hero.call()._bones.find_bone("Cuisse.L"))
+	await act.call(Stride.WALK_SPEED, false, 0)
+	check(hero.call()._clip == "marche", "quand il marche, l'animation de marche : " + hero.call()._clip)
+	var before: Quaternion = foot.call()
+	await _frames(8)
+	check(before.angle_to(foot.call()) > 0.05, "ses jambes bougent")
+	await act.call(Stride.RUN_SPEED, false, 0)
+	check(hero.call()._clip == "course", "quand il court, celle de course : " + hero.call()._clip)
+	await act.call(0.0, true, 0)
+	check(hero.call()._clip == "accroupi", "accroupi, il se baisse : " + hero.call()._clip)
+	hero.call().hop()
+	await _frames(2)
+	check(hero.call()._clip.begins_with("saut"), "il saute")
+	var free := Figure.dressed(Look.DEFAULT) as Hero
+	main.level.add_child(free)
+	free.global_position = spot + Vector3(0, 0, 0.8)
+	free.tumble(Dash.ROLL, 0.4)
+	await _frames(2)
+	check(free._clip == "roulade", "il roule")
+	free.lie(0.05, true, true)
+	await _frames(2)
+	check(free._clip == "glissade", "il glisse")
+	free.greet(true, 0.05)
+	await _frames(2)
+	check(free._clip == "coucou", "il salue")
+	free.queue_free()
+	# Rien n'est ajouté au modèle : seulement ses morceaux, chacun pour un accessoire.
+	var names: Array = hero.call()._skins.map(func(part: Node) -> String: return str(part.name))
+	names.sort()
+	check(names == ["Bonnet", "Bottes", "Brindille", "Corps", "Doudoune", "Lunettes", "Moufles"], "son modèle, et rien d'autre : %s" % [names])
+	var body: MeshInstance3D = hero.call()._skins.filter(func(part: Node) -> bool: return part.name == &"Corps")[0]
+	check(body.get_surface_override_material(0) == LowPoly.cloth(Hero.SKINS[0]), "le skin normal")
+	Net._looks[99] = [1, 0, 1, 1, 0, 0, 1]
+	Net.roster_changed.emit()
+	await _frames(2)
+	body = hero.call()._skins.filter(func(part: Node) -> bool: return part.name == &"Corps")[0]
+	check(body.get_surface_override_material(0) == LowPoly.cloth(Hero.SKINS[1]), "le skin en jean")
+	var hat: Node3D = hero.call()._skins.filter(func(part: Node) -> bool: return part.name == &"Bonnet")[0]
+	check(not hat.visible, "sans bonnet")
+	Net._looks.erase(99)
+	other.queue_free()
+	# Moi aussi, vu de derrière.
+	Game.view = 1
+	Input.action_press("forward")
+	await _frames(20)
+	check((player.figure as Hero)._clip == "marche", "je marche : " + (player.figure as Hero)._clip)
+	Input.action_press("run")
+	await _frames(20)
+	check((player.figure as Hero)._clip == "course", "je cours : " + (player.figure as Hero)._clip)
+	_release()
+	Game.view = 0
+
+
+## Les cinq voitures : deux places, des roues qui roulent et pivotent, les mains au volant.
+func _test_cars() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var garage: Vehicles = level.vehicles
+	Net.creative[1] = true
+	player.set_mode(Player.Mode.WALK)
+	var other := _fake_player(level.ground(Vector3(30, 0, -300)))
+	for kind: String in CarBody.FILES:
+		_clear_people(level)
+		var at: Vector3 = level.ground(Vector3(0.3, 0, -300)) + Vector3.UP * 0.1
+		player.place(Transform3D(Basis.IDENTITY, at + Vector3(-2.6, 0, 0)))
+		Net.event("parked", [900, Game.VEHICLES.find(kind), at, 0.0])
+		await _frames(5)
+		var v: Vehicle = garage.all[900]
+		var car := v._car
+		var wheels: Array[Node3D] = []
+		for name: String in ["Roue_AV_G", "Roue_AV_D", "Roue_AR_G", "Roue_AR_D"]:
+			wheels.append(car.find_child(name + "*", true, false))
+		var yaw := func(wheel: Node3D) -> float: return -atan2(wheel.basis.x.z, wheel.basis.x.x)
+		check(wheels.all(func(wheel: Node3D) -> bool: return is_zero_approx(yaw.call(wheel))), "%s : à l'arrêt, les roues sont droites" % kind)
+		Net.request("ride", [900])
+		await _frames(3)
+		check(player.vehicle == v and v.riders == [1, 0], "%s : on s'assoit au volant" % kind)
+		other._goal = v.global_position + Vector3(2.4, 0, 0)
+		other.global_position = other._goal
+		garage.request(99, "ride", [900])
+		check(v.riders == [1, 99], "%s : un deuxième joueur monte à côté" % kind)
+		check(not v.riders.has(0) and v.handle.prompt.begins_with("Complet"), "%s : deux places, pas une de plus" % kind)
+		var spun := wheels[2].basis
+		var hoop: Basis = car._hoop.basis
+		Input.action_press("forward")
+		await _frames(40)
+		var rolled := wheels[2].basis
+		Input.action_press("right")
+		await _frames(30)
+		check(not rolled.is_equal_approx(spun), "%s : les roues roulent" % kind)
+		check(yaw.call(wheels[0]) < -0.3 and yaw.call(wheels[1]) < -0.3 and is_zero_approx(yaw.call(wheels[2])) and is_zero_approx(yaw.call(wheels[3])), "%s : celles de devant pivotent à droite, pas celles de derrière (%s)" % [kind, wheels.map(yaw)])
+		check(car._hoop.basis.y.is_equal_approx(hoop.y) and hoop.x.angle_to(car._hoop.basis.x) > 1.2, "%s : en même temps que le volant" % kind)
+		var hero := player.figure as Hero
+		var gap := 0.0
+		for i in 2:
+			var hand := hero._shins[2 + i].global_transform * (Vector3.DOWN * Hero.PALM * hero._stretch[i])
+			gap = maxf(gap, hand.distance_to(car.to_global(car.rim(-1.0 if i == 0 else 1.0))))
+		check(gap < 0.08, "%s : ses mains tiennent le volant (%.2f m)" % [kind, gap])
+		player._close = true
+		await _frames(3)
+		check(player.camera.current and hero.visible and car._inside.visible and v.to_local(player.camera.global_position).y < v.spec.size.y - 0.1, "%s : vue du siège, sous le toit" % kind)
+		check(hero._bones.get_bone_pose_scale(hero._ids[Figure.HEAD]).x < 0.01, "%s : sans voir sa propre tête" % kind)
+		player._close = false
+		_release()
+		player.get_off()
+		await _frames(3)
+		check(hero.scale.is_equal_approx(Vector3.ONE) and hero._bones.get_bone_pose_scale(hero._ids[Figure.HEAD]).x > 0.99 and not car._inside.visible, "%s : descendu, il retrouve sa taille" % kind)
+		# Un autre conduit : je vois ses roues tourner.
+		garage._drop(99)
+		v.set_rider(0, 99)
+		garage._on_state(99, [0, 0, 0, 0, 0, 0, 0, 0, [900, v.global_position + Vector3.FORWARD, Vector3.ZERO, 8.0, Vector2(-1, 0)]])
+		check(await _until(func() -> bool: return yaw.call(wheels[0]) > 0.3, 120), "%s : on voit les roues d'un autre conducteur pivoter" % kind)
+		Net.event("scrapped", [900])
+		await _frames(3)
+	other.queue_free()
+
+
 func _test_vehicles() -> void:
-	check(Game.VEHICLES.size() == 11 and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "onze véhicules, tous dans la page créative")
+	check(Game.VEHICLES.size() == 15 and "Voiture" not in Game.ITEMS and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "quinze véhicules, tous dans la page créative")
 	await _open("ski")
 	var level: Node = main.level
 	var player: Player = main.player
@@ -5251,7 +5477,7 @@ func _test_vehicles() -> void:
 	await _test_tank(level, player, garage)
 	Net.creative[1] = true
 	# S'accroupir descend ; un autre joueur prend place derrière.
-	Net.event("parked", [50, Game.VEHICLES.find("Voiture"), level.ground(Vector3(5, 0, -300)) + Vector3.UP * 0.1, 0.0])
+	Net.event("parked", [50, Game.VEHICLES.find("Ferrari F40"), level.ground(Vector3(5, 0, -300)) + Vector3.UP * 0.1, 0.0])
 	var car: Vehicle = garage.all[50]
 	player.set_mode(Player.Mode.WALK)
 	player.place(Transform3D(Basis.IDENTITY, car.global_position + Vector3(2.5, 0.2, 0)))
@@ -5308,7 +5534,7 @@ func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
 	player.flying = false
 	var spot := func(x: float, z: float) -> Vector3: return level.ground(Vector3(x, 0, z)) + Vector3.UP * 0.1
 	# D'abord à la main, en visant vraiment.
-	Net.event("parked", [70, Game.VEHICLES.find("Voiture"), spot.call(0, -300), 0.0])
+	Net.event("parked", [70, Game.VEHICLES.find("Ferrari F40"), spot.call(0, -300), 0.0])
 	var car: Vehicle = garage.all[70]
 	await _frames(20)
 	player.place(Transform3D(Basis(Vector3.UP, PI / 2), car.global_position + Vector3(2.4, 0.2, 0)))
@@ -5353,7 +5579,7 @@ func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
 	player._fire()
 	check(garage._fired.size() == 1, "un obus part, pas deux d'affilée")
 	check(await _until(func() -> bool: return not garage.all.has(70), 60), "de plein fouet, il détruit la voiture")
-	check(level.loot.things.size() == things + 1 and level.loot.things[-1].item == "Voiture" and tank.health == 100.0, "qui laisse son objet ; le tank n'a rien")
+	check(level.loot.things.size() == things + 1 and level.loot.things[-1].item == "Ferrari F40" and tank.health == 100.0, "qui laisse son objet ; le tank n'a rien")
 	Game.health = 100.0
 	garage._explode(player.global_position)
 	check(Game.health == 100.0, "à l'abri dans le tank")
@@ -6365,7 +6591,7 @@ func _test_gravity() -> void:
 	gun.stop()
 	Net.creative[1] = true
 	# Clic droit maintenu, sur une voiture.
-	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), level.ground(Vector3(4.3, 0, -309)) + Vector3.UP * 0.1, 0.8])
+	level.vehicles.event("parked", [1, Game.VEHICLES.find("Ferrari F40"), level.ground(Vector3(4.3, 0, -309)) + Vector3.UP * 0.1, 0.8])
 	var car: Vehicle = level.vehicles.all[1]
 	await _frames(30)
 	_aim_at(player, car.global_position + Vector3.UP * 0.6)
@@ -6644,7 +6870,7 @@ func _test_sniper() -> void:
 	check(not level._life.has(Vector2i(0, 2)) and level.shots._holes.size() > 0, "un mur arrête la balle, qui y laisse un trou")
 	wall.free()
 	# Un véhicule et un objet.
-	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), here + Vector3(6, 0.1, -20), 0.8])
+	level.vehicles.event("parked", [1, Game.VEHICLES.find("Ferrari F40"), here + Vector3(6, 0.1, -20), 0.8])
 	var car: Vehicle = level.vehicles.all[1]
 	await _frames(20)
 	_aim_at(player, car.global_position + Vector3.UP * 0.6)

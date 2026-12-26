@@ -11,6 +11,7 @@ const FEET := 0.5 ## Du sol à l'origine du modèle.
 const KNEE := 0.21 ## De la hanche au genou…
 const FOREARM := 0.21 ## … et de l'épaule au coude, une fois à l'échelle.
 const SEAT := 0.28 ## Ses jambes sont courtes : assis, on le remonte d'autant.
+const PALM := 0.34 ## Du coude au creux de la main.
 const HANG := 1.36 ## Des bras en croix du modèle aux bras le long du corps.
 const BLEND := 0.16 ## Secondes pour passer d'un mouvement à l'autre.
 const SKINS := ["res://assets/joueur_laine.jpg", "res://assets/joueur_jean.jpg"]
@@ -50,6 +51,10 @@ var _jumping := false
 var _cuffed := false
 var _driven := -10 ## Dernière image où l'on m'a fait bouger.
 var _arms: Array[Array] = [[], []] ## [bras, avant-bras] imposés par le jeu, sinon [].
+var _car: CarBody ## La voiture dont il tient le volant.
+var _seat: Transform3D ## Sa place, dans le repère de la voiture.
+var _driving := false
+var _stretch: Array[float] = [1.0, 1.0] ## Ses bras courts s'allongent jusqu'au volant.
 var _was: Array[Transform3D] = []
 var _fade := 0.0
 var _doing := ""
@@ -248,6 +253,47 @@ func pose(legs: float, arms: float) -> void:
 	super(legs, arms)
 	for i in 2: # Ses pieds sont gros : assis, il écarte un peu les genoux.
 		_parts[LEG_L + i].rotation.y = (0.16 if i == 0 else -0.16) * clampf(legs, 0.0, 1.0)
+	if is_instance_valid(_car) and _driving:
+		for i in 2:
+			_grab(i, _seat.affine_inverse() * _car.rim(-1.0 if i == 0 else 1.0))
+
+
+func board(car: CarBody, at: Transform3D, driving: bool) -> void:
+	_car = car
+	_seat = at
+	_driving = driving
+
+
+func leave() -> void:
+	super()
+	_car = null
+
+
+## Le bras se plie, coude vers le bas, pour que la main soit là (dans mon repère).
+func _grab(i: int, goal: Vector3) -> void:
+	var from := _parts[ARM_L + i].position
+	var way := goal - from
+	_stretch[i] = clampf(way.length() / (0.97 * (FOREARM + PALM)), 1.0, 1.7)
+	var upper := FOREARM * _stretch[i]
+	var lower := PALM * _stretch[i]
+	var far := clampf(way.length(), 0.08, upper + lower - 0.001)
+	var bend := acos(clampf((upper * upper + far * far - lower * lower) / (2.0 * upper * far), -1.0, 1.0))
+	var pole := Vector3(-0.6 if i == 0 else 0.6, -1.0, 0.2)
+	var out := way.normalized().rotated(way.cross(pole).normalized(), bend)
+	var top := Basis(Quaternion(Vector3.DOWN, out))
+	_parts[ARM_L + i].basis = top
+	_shins[2 + i].position = Vector3.DOWN * upper
+	_shins[2 + i].basis = top.inverse() * Basis(Quaternion(Vector3.DOWN, (goal - from - out * upper).normalized()))
+
+
+func headless(on: bool) -> void:
+	_bones.set_bone_pose_scale(_ids[HEAD], Vector3.ONE * (0.001 if on else 1.0))
+	for part in _skins:
+		if part.name in [&"Bonnet", &"Lunettes", &"Brindille"]:
+			part.visible = _wearing(part.name) and not on
+	for piece in _armor:
+		if piece.get_parent() == _parts[HEAD]:
+			piece.visible = not on
 
 
 func dangle() -> void:
@@ -293,8 +339,9 @@ func _loosen() -> void:
 	_driven = Engine.get_process_frames()
 	for i in LOW:
 		_parts[i].transform = _rest[i].translated(Vector3.UP * _lift)
+	_stretch = [1.0, 1.0]
 	for i in 4:
-		_shins[i].basis = Basis.IDENTITY
+		_shins[i].transform = Transform3D(Basis.IDENTITY, Vector3.DOWN * (KNEE if i < 2 else FOREARM))
 
 
 ## Vrai si l'animation vient de changer.
@@ -332,6 +379,9 @@ func _settle(dt: float) -> void:
 		_doing = doing
 	if down or _puppet:
 		_from_limbs(_bones, TORSO, range(1, LIMBS.size()))
+		for i in 2:
+			var hand := _bones.find_bone("Main.L" if i == 0 else "Main.R")
+			_bones.set_bone_pose_position(hand, _bones.get_bone_rest(hand).origin * _stretch[i])
 		if _low_bones:
 			_from_limbs(_low_bones, PELVIS, [LEG_L, LEG_R, LOW, LOW + 1])
 	else:

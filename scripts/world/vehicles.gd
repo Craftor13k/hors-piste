@@ -259,6 +259,7 @@ func _process(_dt: float) -> void:
 				var body := level.body_of(peer) as Avatar
 				if body and body.mode == Player.Mode.RIDE:
 					body.global_transform = v.seat_at(seat)
+					body.aboard(v, seat)
 
 
 func _physics_process(_dt: float) -> void:
