@@ -6571,7 +6571,8 @@ func _test_trio(who: int, online: bool) -> void:
 		Net.travel("descent")
 	check(await _in_phase("descent"), "le nouvel hôte change la phase")
 	check(await _until(func() -> bool: return main.level.others.size() == 2, 600), "trois motoneiges")
-	await wait.call(1.5)
+	# Le 2 ne part que quand les autres, peut-être plus lents à charger, l'ont vu.
+	await wait.call(7.0 if who == 2 else 1.5)
 	if who == 2:
 		main._on_quit()
 		check(not Net.online and Net.is_host() and Net.me() == 1, "parti, on redevient son propre hôte")
