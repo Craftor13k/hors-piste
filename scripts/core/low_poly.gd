@@ -124,6 +124,9 @@ void light() {
 	}
 }"""
 
+## Mode Minimum : la même matière, sans les traits de crayon.
+const PENCIL := "mix(pencil(at, length(fwidth(place)) * 0.7), 0.4, smoothstep(45.0, 120.0, -VERTEX.z))"
+
 static var _snow_relief: ImageTexture
 static var _lit: Shader
 static var _materials: Dictionary[String, Material] = {}
@@ -174,10 +177,19 @@ static func material(kind := "lit") -> Material:
 static func lit() -> ShaderMaterial:
 	if _lit == null:
 		_lit = Shader.new()
-		_lit.code = LIT
+		refresh()
 	var m := ShaderMaterial.new()
 	m.shader = _lit
 	return m
+
+
+## Le mode de détails a changé.
+static func refresh() -> void:
+	if _lit == null:
+		return
+	var code := LIT.replace(PENCIL, "0.4") if Game.quality == Quality.Mode.LOW else LIT
+	if _lit.code != code:
+		_lit.code = code
 
 
 ## La même faite par le moteur, pour ce qui doit être transparent ou non éclairé.

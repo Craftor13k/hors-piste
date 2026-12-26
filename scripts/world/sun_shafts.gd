@@ -141,14 +141,20 @@ static func create(parent: Node3D, center: Vector3, sun_dir: Vector3) -> SunShaf
 	shafts.custom_aabb = AABB(Vector3.ONE * -5000, Vector3.ONE * 10000)
 	var material := shafts._material
 	material.shader = Shader.new()
-	material.shader.code = SHADER.replace("STEPS", "14" if Game.low_quality else "32")
+	material.shader.code = SHADER.replace("STEPS", "14" if Game.low_quality else ("56" if Game.quality == Quality.Mode.ULTRA else "32"))
 	material.render_priority = PRIORITY
 	material.set_shader_parameter("ground", shafts._ground)
 	material.set_shader_parameter("sun_dir", sun_dir)
 	shafts.fit(material)
 	shafts.material_override = material
 	parent.add_child(shafts)
+	Quality.extra(shafts)
 	return shafts
+
+
+## Au repos, la carte n'est plus dessinée : vide, elle ne fait ni rayon ni ombre.
+func rest(on: bool) -> void:
+	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if on else SubViewport.UPDATE_ALWAYS
 
 
 ## Donne la carte à une matière, avec de quoi s'y repérer.

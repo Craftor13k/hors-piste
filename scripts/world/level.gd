@@ -398,7 +398,6 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 	env.fog_light_color = fog
 	env.fog_density = fog_density
 	env.fog_sky_affect = 0.25
-	env.glow_enabled = not Game.low_quality
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 0.95
@@ -407,21 +406,24 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 	env.adjustment_saturation = 1.16
 	var world := WorldEnvironment.new()
 	world.environment = env
+	world.add_to_group(Quality.SKY)
+	env.set_meta("dedans", not snowy)
+	Quality.sky(env)
 	add_child(world)
-	add_child(Ink.new())
+	var ink := Ink.new()
+	Quality.extra(ink)
+	add_child(ink)
 	return env
 
 
 func sun(color: Color, energy: float, angles: Vector3) -> DirectionalLight3D:
 	var light := DirectionalLight3D.new()
 	light.light_color = color
-	# Le moteur des navigateurs additionne les lumières plus fort.
-	light.light_energy = energy * (0.38 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0)
+	Quality.shine(light, energy)
 	light.rotation_degrees = angles
 	Daylight.set_sun(color, light.light_energy, light.basis.z)
-	light.shadow_enabled = true
-	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if Game.low_quality else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	light.directional_shadow_max_distance = 55 if Game.low_quality else 130
+	light.add_to_group(Quality.SUN)
+	Quality.sun(light)
 	add_child(light)
 	return light
 
@@ -432,5 +434,7 @@ func bulb(pos: Vector3, color: Color, energy: float, reach: float) -> OmniLight3
 	light.light_color = color
 	light.light_energy = energy
 	light.omni_range = reach
+	light.add_to_group(Quality.LAMP)
+	Quality.lamp(light)
 	add_child(light)
 	return light

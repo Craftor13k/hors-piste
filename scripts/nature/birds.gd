@@ -37,6 +37,7 @@ static func create(level: Node3D, night: bool, follow := 0.12) -> Birds:
 		var multi := Wings.flock(birds, shape(kind), count, Wings.skin(0.07, 0.42))
 		birds.flocks.append({"kind": kind, "way": spec[0], "size": spec[2], "height": spec[3], "rate": spec[4], "multi": multi, "seed": randf() * TAU})
 	level.add_child(birds)
+	Quality.extra(birds)
 	return birds
 
 

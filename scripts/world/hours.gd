@@ -33,14 +33,12 @@ var backdrop: Backdrop
 var _env: Environment
 var _light: DirectionalLight3D
 var _in := 0.0
-var _strength := 1.0
 
 
 static func create(level: Level, env: Environment, light: DirectionalLight3D) -> Hours:
 	var hours := Hours.new()
 	hours._env = env
 	hours._light = light
-	hours._strength = 0.38 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
 	level.add_child(hours)
 	return hours
 
@@ -95,7 +93,7 @@ func _paint() -> void:
 	_env.fog_light_color = now.fog
 	_light.basis = Basis.looking_at(-sun)
 	_light.light_color = now.sun
-	_light.light_energy = now.energy * _strength
+	Quality.shine(_light, now.energy)
 	Daylight.set_sky(_env.ambient_light_color, _env.ambient_light_energy)
 	Daylight.set_dome(now.top, now.low)
 	Daylight.set_sun(now.sun, _light.light_energy, sun)

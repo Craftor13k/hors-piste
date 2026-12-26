@@ -18,7 +18,7 @@ static func _particles(parent: Node3D, amount: int, lifetime: float, size: float
 		chunk.size = Vector3.ONE * size
 		chunk.material = _chunk_material()
 		p.mesh = chunk
-	p.amount = maxi(1, amount / 2 if Game.low_quality else amount)
+	p.amount = maxi(1, amount / 4 if Game.quality == Quality.Mode.LOW else (amount / 2 if Game.low_quality else amount))
 	p.lifetime = lifetime
 	p.color = color
 	p.local_coords = false
