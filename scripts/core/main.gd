@@ -387,7 +387,7 @@ func _menu_scene() -> void:
 	level.breeze.snow = Fx.snowfall(level, 160)
 	_hero_home = Transform3D(Basis(Vector3.UP, PI + 0.35), Vector3(2.9, hill.call(2.9, -3.0), -3.0))
 	_dress_hero()
-	var shadow := Figure.santa()
+	var shadow := Noel.new()
 	shadow.position = Vector3(1.2, hill.call(1.2, -13.0), -13)
 	shadow.rotation.y = PI - 0.2
 	level.add_child(shadow)

@@ -430,7 +430,7 @@ func _show_vehicle(rig: Node3D, what: String) -> void:
 
 func _build_santa() -> void:
 	add_child(_santa)
-	var chaser := Figure.santa()
+	var chaser := Noel.new()
 	chaser.position = Vector3(0, 0.5, 0.4)
 	chaser.pose(1.2, 1.4)
 	_santa.add_child(chaser)

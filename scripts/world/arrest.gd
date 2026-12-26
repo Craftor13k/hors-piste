@@ -138,7 +138,7 @@ func begin(_x: float) -> void:
 		add_child(one)
 		one.position = Vector3((i - (crew.size() - 1) / 2.0) * 1.5, 0, 12.0 + 0.5 * (i % 2))
 		_us.append(one)
-	_santa = Figure.santa()
+	_santa = Noel.new()
 	add_child(_santa)
 	_santa.position = Vector3(-9.5, 0, 14.0)
 	var sleigh: Node3D = level._santa

@@ -64,21 +64,19 @@ static func paint(on: Control, item: String, box: Rect2) -> void:
 			on.draw_line(c + Vector2(-6, 6), c + Vector2(-3, 14), Color("39424e"), 4.0, true)
 			on.draw_line(c + Vector2(-8, -5), c + Vector2(6, -10), Color("20242c"), 6.0, true)
 			on.draw_line(c + Vector2(-20, 5), c + Vector2(4, -4), Color("ffb02e"), 1.5, true)
-		Game.ORB, Game.EMPTY_ORB:
-			var full := item == Game.ORB
-			if full:
-				on.draw_circle(c, 19.0, Color("ff8a2c", 0.22))
-			on.draw_circle(c, 15.0, Color("1f8f92"))
-			on.draw_circle(c + Vector2(-3, -4), 10.0, Color("5fd8d2"))
-			on.draw_circle(c + Vector2(-5, -7), 4.0, Color("eafffb"))
-			for turn: float in [-0.9, 0.6]: # Les joncs d'or, en spirale.
-				var line := PackedVector2Array()
-				for k in 9:
-					var v := k / 8.0
-					line.append(c + Vector2(sin(turn + v * 1.2) * sin(v * PI), cos(v * PI)) * 15.0)
-				on.draw_polyline(line, Color("f2b13c"), 2.2, true)
-			on.draw_circle(c + Vector2(0, -15), 4.6, Color("f2b13c"))
-			on.draw_circle(c + Vector2(0, -15), 2.8, Color("ff6a1a") if full else Color("22304f"))
+		Game.BALL:
+			on.draw_circle(c, 16.0, Color("131c3c"))
+			var dome := PackedVector2Array()
+			for k in 17:
+				dome.append(c + Vector2(-cos(PI * k / 16.0), -sin(PI * k / 16.0)) * 16.0)
+			on.draw_colored_polygon(dome, Color("16b3ab"))
+			on.draw_circle(c + Vector2(-6, -8), 3.4, Color("b9fff6"))
+			on.draw_line(c + Vector2(-16, 0), c + Vector2(16, 0), Color("0b0e18"), 3.0, true)
+			for k in 3: # Le flocon d'or.
+				var ray := Vector2.from_angle(PI * k / 3.0) * 4.5
+				on.draw_line(c + Vector2(3, -9) - ray, c + Vector2(3, -9) + ray, Color("f2b13c"), 1.4, true)
+			on.draw_circle(c, 5.6, Color("f2b13c"))
+			on.draw_circle(c, 3.6, Color("5fe0ff"))
 		Game.JAR, Game.LIT_JAR:
 			on.draw_rect(Rect2(c + Vector2(-11, -9), Vector2(22, 24)), Color("a9d6e8", 0.42))
 			on.draw_rect(Rect2(c + Vector2(-11, -9), Vector2(22, 24)), Color("e4f5fc"), false, 1.6)

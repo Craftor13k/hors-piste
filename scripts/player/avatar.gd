@@ -16,6 +16,7 @@ var _pitch := 0.0
 var _speed := 0.0
 var _known := false
 var _figure: Figure
+var _swallowed := 0.0
 var _worn: Array[int] = [] ## Sa tenue, pour voir qu'il en a changé.
 var tag := NameTag.new()
 var dust := Dust.new()
@@ -179,10 +180,16 @@ func _kick_up() -> void:
 	dust.follow(walking and _speed > (Player.WALK_SPEED + Player.RUN_SPEED) / 2.0, walking and sliding, absf(_motion.y) < Player.JUMP_SPEED * 0.65)
 
 
+## Englouti : on ne voit plus que ce que tient le Père Noël.
+func swallow(seconds: float) -> void:
+	_swallowed = seconds
+
+
 func _process(dt: float) -> void:
+	_swallowed -= dt
 	if not _known:
 		return
-	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and (not invisible or Net.is_creative(Net.me())) and not Net.is_hidden(peer)
+	visible = _swallowed <= 0.0 and mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and (not invisible or Net.is_creative(Net.me())) and not Net.is_hidden(peer)
 	_figure.fade(invisible or Net.is_vanished(peer))
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))

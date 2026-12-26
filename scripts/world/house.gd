@@ -463,7 +463,7 @@ func _on_caught(victim: Node3D) -> void:
 	santa.active = false
 	Net.event("caught", [peer_of(victim)])
 	if not Game.fast:
-		await get_tree().create_timer(2.6, false).timeout
+		await get_tree().create_timer(maxf(2.6, Noel.MEAL + 0.2 if santa.ogre() else 0.0), false).timeout
 	if not is_inside_tree():
 		return
 	santa.walk_away(spawn().origin)
@@ -476,8 +476,14 @@ func _caught(peer: int) -> void:
 	var push := Vector3.UP * 1.5
 	if victim:
 		push += (victim.feet() - santa.global_position).normalized() * 2.0
+	var meal := 0.0
+	if victim and not Game.fast:
+		meal = santa.devour(victim, Figure.dressed(Net.look(peer) if peer != Net.me() else Game.look))
+	var wait := maxf(0.7, meal - 0.1)
 	if peer != Net.me():
-		death(peer, push, 0.7)
+		if meal > 0.0 and victim is Avatar:
+			(victim as Avatar).swallow(meal)
+		death(peer, push, wait)
 		return
 	player.set_mode(Player.Mode.FROZEN)
 	var face := santa.global_position + Vector3.UP * 1.8
@@ -487,7 +493,10 @@ func _caught(peer: int) -> void:
 	Game.say("Il t'a eu…")
 	if player.hide_spot:
 		player.hide_spot.prompt = "Se cacher"
-	death(peer, push, 0.7)
+	if meal > 0.0:
+		player.be_eaten(santa.ogre())
+		santa.ogre().hide_meal() # C'est moi : je vois par ses yeux.
+	death(peer, push, wait)
 
 
 ## Il reste là où il est : qui se réveille au départ a le temps de s'éloigner.

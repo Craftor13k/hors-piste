@@ -35,11 +35,11 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/player/stride.gd`, `dash.gd` | Marche, saut et recul, aux nombres de Minecraft ; roulade et dash |
 | `scripts/player/fall.gd`, `dust.gd` | Dégâts de chute ; poussière des pas, des sauts et des glissades |
 | `scripts/player/name_tag.gd`, `aura.gd` | Nom au-dessus de la tête ; contour épais de ce que tient le gravity gun |
-| `scripts/player/orb.gd` | Orbe de capture : pétales de métal miroir |
+| `scripts/player/ball.gd` | La Ball et son ouverture |
 | `scripts/player/skid.gd`, `shake.gd` | Glissade au sol ; secousses de la caméra |
 | `scripts/player/gravity_gun.gd`, `beam.gd` | Gravity gun : prises et messages ; ses deux rayons |
 | `scripts/player/rifle.gd`, `shots.gd` | Sniper : modèle et métal miroir ; balles |
-| `scripts/nature/` | Brise, oiseaux, papillons, lucioles, bocal, créature des orbes (`tisonnet.gd`), et les traînées de vent du deltaplane (`ribbon.gd`) |
+| `scripts/nature/` | Brise, oiseaux, papillons, lucioles, bocal, et les traînées de vent du deltaplane (`ribbon.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
 | `scripts/world/house.gd` | Bâtiment à étages avec quelqu'un qui rôde : ce que le chalet et la prison partagent |
@@ -47,7 +47,6 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/world/chalet.gd`, `prison.gd` | Les énigmes, les cachettes et les sorties de chacun |
 | `scripts/world/things.gd` | Forme et image des petits objets |
 | `scripts/world/slope.gd`, `descent.gd`, `arrest.gd` | La montagne ; la course ; l'arrestation, tout en bas |
-| `scripts/world/pets.gd` | Créatures sorties de leur orbe |
 | `scripts/world/parquet.gd` | Parquet ciré, où la pièce se reflète |
 | `scripts/world/portals.gd` | Paires de portails, une par joueur |
 | `scripts/world/vehicle.gd`, `vehicles.gd` | Un véhicule (modèle, conduite) ; ceux d'une phase (poser, monter, ranger) |
@@ -87,7 +86,9 @@ Chaque joueur tient le compte de sa propre vie. Un coup est annoncé par `share(
 
 Mourir (`level.gd`) : à terre depuis `RESPAWN` secondes, un joueur ou un passant revient seul, sur décision de l'hôte (`respawn`, `npc_back`). `Corpse.split` coupe alors en deux le corps qu'il laisse.
 
-Orbes (`loot.gd`, `pets.gd`) : le joueur demande `hurl`, l'hôte répond `hurled` et chacun calcule le même vol. L'hôte annonce ensuite la sortie (`orb_out`) ou la capture (`orb_in`). Les créatures marchent chez chacun de leur côté, vers leur ami.
+Ball (`loot.gd`, `ball.gd`) : le joueur demande `hurl`, l'hôte répond `hurled` et chacun calcule le même vol et joue l'ouverture.
+
+Père Noël (`scripts/enemy/noel.gd`) : un modèle à squelette, qui répond aux mêmes ordres qu'une `Figure`. Quand `caught` arrive, `Santa.devour` joue son repas chez chacun ; le corps ne tombe qu'à la fin.
 
 Chalet : l'hôte coupe et rétablit la lumière (`power`). `Level.dark` le dit au reste du jeu.
 
@@ -257,8 +258,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.20.0
-       git push origin v0.20.0
+       git tag v0.21.0
+       git push origin v0.21.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 
@@ -266,5 +267,5 @@ La release est créée seulement si ces étapes réussissent. Le secret `ANDROID
 
 - Une branche par fonctionnalité, puis une pull request relue vers `main`.
 - Un bug corrigé s'accompagne d'un test qui échouait avant la correction.
-- Modèles et images binaires passent par Git LFS. `assets/sniper.glb` est fabriqué par `tools/sniper.py`, à lancer dans Blender : changer le script plutôt que le fichier.
+- Modèles et images binaires passent par Git LFS. `assets/noel.glb`, `assets/noel_*.jpg` et `assets/ball.glb` viennent de deux fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py` : la Ball y change de couleurs, pour ne pas reprendre le dessin d'un autre jeu. `assets/sniper.glb` est fabriqué par `tools/sniper.py`, à lancer dans Blender : changer le script plutôt que le fichier.
 - N'ajouter que des ressources créées pour le projet ou sous licence compatible, en notant leur source.

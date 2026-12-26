@@ -109,55 +109,6 @@ func _climber(coat: Color, pants: Color, hat: Color, bag: Color, skis: bool) -> 
 	return f
 
 
-## Le Père Noël du jeu : voûté, houppelande bordeaux rapiécée, yeux luisants.
-static func santa() -> Figure:
-	var f := Figure.new()
-	var red := Color("7d1420")
-	var fur := Color("c9c6bd")
-	f.headwear = BARE
-	f._body(red, Color("3a1016"), red, 1.18)
-	var lp := f._build[TORSO]
-	lp.egg(Vector3(0.43, 0.42, 0.42), Vector3(0, 0.24, -0.07), red)
-	lp.egg(Vector3(0.36, 0.26, 0.3), Vector3(0, 0.56, 0.04), red.darkened(0.06))
-	lp.turned([[-0.075, 0.42], [-0.06, 0.45], [0.06, 0.45], [0.075, 0.42]], Vector3(0, 0.03, -0.05), Color("1b1512"))
-	lp.slab(Vector3(0.19, 0.17, 0.06), 0.03, Vector3(0, 0.03, -0.5), Color("b8892f"))
-	lp.slab(Vector3(0.11, 0.09, 0.07), 0.02, Vector3(0, 0.03, -0.505), Color("1b1512"))
-	lp.turned([[-0.46, 0.55], [-0.44, 0.565], [-0.3, 0.5], [-0.1, 0.42], [0.0, 0.38]], Vector3.ZERO, red.darkened(0.2))
-	for i in 16:
-		var a := TAU * i / 16.0
-		lp.rock(0.105, Vector3(sin(a) * 0.54, -0.44, cos(a) * 0.54), fur, i, Vector3(1.15, 0.9, 1.15))
-	for i in 5:
-		lp.rock(0.075, Vector3(0.0, 0.62 - i * 0.1, [-0.29, -0.4, -0.46, -0.49, -0.5][i]), fur, i + 3)
-	# Rapiécée, avec les gros points de la couture.
-	for patch: Array in [[Vector3(0.24, 0.38, -0.38), Vector3(0.2, 0.18, 0.05), Color("4b5a3c"), Vector3(-0.25, -0.5, 0.2)], [Vector3(-0.27, -0.22, -0.4), Vector3(0.17, 0.2, 0.05), Color("5a4630"), Vector3(0.35, 0.6, -0.15)]]:
-		lp.slab(patch[1], 0.02, patch[0], patch[2], patch[3])
-	lp.egg(Vector3(0.36, 0.44, 0.31), Vector3(0.12, 0.55, 0.42), Color("5a4630"))
-	lp.rock(0.16, Vector3(0.13, 0.99, 0.4), Color("6b553b"), 2.0, Vector3(1.0, 0.8, 1.0))
-	lp.ring(0.12, 0.022, Vector3(0.13, 0.9, 0.41), Color("b8892f"))
-	for i in 4:
-		lp.ball(0.05, Vector3(-0.36 + i * 0.24, 0.04, [-0.38, -0.48, -0.48, -0.38][i]), Color("d8a93a"))
-	var head := f._build[HEAD]
-	head.turned([[-0.62, 0.0], [-0.56, 0.05], [-0.42, 0.12], [-0.24, 0.19], [-0.08, 0.225], [0.03, 0.2]], Vector3(0, 0.0, -0.11), fur, 0.72)
-	for i in 7:
-		var side := (i - 3) / 3.0
-		head.tube([[Vector3(side * 0.17, -0.06, -0.2 + 0.05 * absf(side)), 0.05], [Vector3(side * 0.18, -0.26, -0.26 + 0.09 * absf(side)), 0.045], [Vector3(side * 0.12 + 0.03 * sin(i * 2.0), -0.46 - 0.05 * (i % 2), -0.21), 0.008]], fur.darkened(0.05 + 0.07 * (i % 2)))
-	for side: float in [-1.0, 1.0]:
-		head.tube([[Vector3(side * 0.02, -0.035, -0.26), 0.035], [Vector3(side * 0.1, -0.06, -0.27), 0.04], [Vector3(side * 0.19, -0.13, -0.21), 0.01]], fur.lightened(0.15))
-		head.slab(Vector3(0.12, 0.045, 0.06), 0.02, Vector3(side * 0.09, 0.145, -0.215), fur, Vector3(0, 0, side * 0.35))
-	head.egg(Vector3(0.042, 0.045, 0.05), Vector3(0, 0.02, -0.25), Color("b5564a"))
-	head.tube([[Vector3(0, 0.235, 0), 0.2], [Vector3(0, 0.3, 0.01), 0.18], [Vector3(0.03, 0.4, 0.04), 0.14], [Vector3(0.12, 0.54, 0.1), 0.09], [Vector3(0.25, 0.58, 0.16), 0.05], [Vector3(0.33, 0.5, 0.2), 0.03]], red)
-	head.rock(0.085, Vector3(0.35, 0.44, 0.21), fur, 1.0)
-	for i in 11:
-		var a := TAU * i / 11.0
-		head.rock(0.07, Vector3(sin(a) * 0.2, 0.17, cos(a) * 0.205), fur, i, Vector3(1.1, 0.85, 1.1))
-	f._finish()
-	var eyes := Sculpt.new()
-	for side: float in [-0.085, 0.085]:
-		eyes.egg(Vector3(0.036, 0.024, 0.02), Vector3(side, 0.09, -0.205), Color("ffd23c"), Vector3(0, 0, signf(side) * 0.3))
-	eyes.node(f._parts[HEAD], Vector3.ZERO, "glow")
-	return f
-
-
 ## Un policier : uniforme bleu nuit, casquette, gilet et ceinturon. Le chef a des galons.
 static func police(chief := false) -> Figure:
 	var f := Figure.new()
@@ -517,7 +468,7 @@ func carry(main: String, off: String) -> void:
 		elif item in [Game.JAR, Game.LIT_JAR]:
 			turn = Basis(Vector3.RIGHT, -JAR_ARM) # Droit, quel que soit le bras.
 			size = 1.0
-		elif item in [Game.ORB, Game.EMPTY_ORB]:
+		elif item == Game.BALL:
 			size = 1.0
 		# La crosse du sniper vient contre l'épaule.
 		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item == Game.SNIPER else -0.62, 0))
