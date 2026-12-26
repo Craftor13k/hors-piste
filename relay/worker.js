@@ -7,10 +7,13 @@ import { Accounts, keyOf } from "./accounts.js";
 
 export { Accounts };
 
-const MAX_PLAYERS = 4;
 const MAX_MESSAGE = 32 * 1024;
 const MAX_PER_SECOND = 250;
-const SILENCE_MS = 20_000;
+const SILENCE_MS = 20_000; // Un hôte muet bloque les autres : au-delà, un autre prend sa place…
+const REST_MS = 5 * 60_000; // … alors qu'un joueur dont l'onglet dort peut revenir,
+const ALONE_MS = 30 * 60_000; // et que celui qui est seul ne gêne personne.
+const GONE_MS = 12_000; // Muet depuis plus de deux « ping » : sa connexion peut être remplacée.
+const LINE_MS = 30 * 60_000;
 const RIGHTS_MS = 1000;
 const LOWEST = 9; // Rang LT5, celui de départ.
 
@@ -19,11 +22,13 @@ export default {
 		const url = new URL(request.url);
 		const match = url.pathname.match(/^\/room\/(\d{6})$/);
 		const account = url.pathname === "/account";
-		if (!match && !account) return new Response("Relais Hors-Piste : en marche.\n");
+		const line = url.pathname.match(/^\/line\/([0-9a-f]{32})$/);
+		if (!match && !account && !line) return new Response("Relais Hors-Piste : en marche.\n");
 		if (request.headers.get("Upgrade") !== "websocket") {
 			return new Response("WebSocket attendu", { status: 426 });
 		}
 		if (account) return env.ACCOUNTS.get(env.ACCOUNTS.idFromName("all")).fetch(request);
+		if (line) return env.ROOMS.get(env.ROOMS.idFromName("line:" + line[1])).fetch(request);
 		return env.ROOMS.get(env.ROOMS.idFromName(match[1])).fetch(request);
 	},
 };
@@ -93,7 +98,57 @@ export class Room extends DurableObject {
 		return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN && ws.deserializeAttachment()?.id);
 	}
 
+	/** Dernier signe de vie, « ping » compris. */
+	heard(ws) {
+		return this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? ws.deserializeAttachment()?.since ?? 0;
+	}
+
+	/** Appelé par les comptes : un admin veut une ligne directe avec ce joueur. Vrai s'il est prévenu. */
+	call(uid, { line, what }) {
+		const target = this.players().find((ws) => ws.deserializeAttachment().uid === uid);
+		if (!target) return false;
+		try {
+			target.send(JSON.stringify({ t: "call", line, what }));
+			// Son hôte doit accepter que son inventaire change.
+			const { id } = target.deserializeAttachment();
+			if (what === "invsee") for (const ws of this.players()) if (ws.deserializeAttachment().host) ws.send(JSON.stringify({ t: "grant", id }));
+		} catch {
+			return false;
+		}
+		return true;
+	}
+
+	/** Une ligne directe : deux jeux, pas un de plus, et tout ce que dit l'un va à l'autre. */
+	async line() {
+		const { 0: client, 1: server } = new WebSocketPair();
+		const ends = this.ends();
+		if (ends.length >= 2) {
+			server.accept();
+			server.close(4000, "full");
+			return new Response(null, { status: 101, webSocket: client });
+		}
+		this.ctx.acceptWebSocket(server);
+		server.serializeAttachment({ line: ends.length + 1, since: Date.now() });
+		if (ends.length === 1) for (const ws of [...ends, server]) ws.send("ready");
+		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	ends() {
+		return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN && ws.deserializeAttachment()?.line);
+	}
+
+	hangUp() {
+		for (const ws of this.ends()) {
+			ws.serializeAttachment({});
+			try {
+				ws.close(1000, "bye");
+			} catch {}
+		}
+	}
+
 	async fetch(request) {
+		if (new URL(request.url).pathname.startsWith("/line/")) return this.line();
 		const params = new URL(request.url).searchParams;
 		const { 0: client, 1: server } = new WebSocketPair();
 		const ticket = params.get("ticket");
@@ -110,6 +165,9 @@ export class Room extends DurableObject {
 		// Un admin entre toujours ; les autres doivent être invités si la liste blanche est active.
 		const welcome = hosting || admin || !door.white || (uid && (await this.accounts().invited(uid, room, door.since)));
 		// À partir d'ici, plus aucune attente : deux joueurs ne peuvent pas prendre la même place.
+		// Le même joueur qui revient, alors que son ancienne connexion ne répond plus.
+		const ghost = uid && this.players().find((ws) => ws.deserializeAttachment().uid === uid);
+		if (ghost && Date.now() - this.heard(ghost) > GONE_MS) this.drop(ghost);
 		const players = this.players();
 		const host = players.find((ws) => ws.deserializeAttachment().host);
 		const version = (params.get("v") ?? "").slice(0, 40);
@@ -122,7 +180,6 @@ export class Room extends DurableObject {
 		else if (host.deserializeAttachment().locked) refusal = "playing";
 		else if (uid && !admin && door.banned[uid]) refusal = "banned";
 		else if (!welcome) refusal = "white";
-		else if (players.length >= MAX_PLAYERS) refusal = "full";
 		else if (uid && players.some((ws) => ws.deserializeAttachment().uid === uid)) refusal = "twin";
 		if (refusal) {
 			server.accept();
@@ -148,6 +205,11 @@ export class Room extends DurableObject {
 
 	async webSocketMessage(ws, message) {
 		const me = ws.deserializeAttachment();
+		if (me?.line) {
+			if (this.tooFast("line" + me.line) || (message.byteLength ?? message.length) > MAX_MESSAGE) return this.hangUp();
+			for (const other of this.ends()) if (other !== ws) other.send(message);
+			return;
+		}
 		if (!me?.id || this.tooFast(me.id)) return this.drop(ws);
 		if (typeof message === "string") {
 			if (message === "rights") return this.refreshRights(true);
@@ -250,18 +312,26 @@ export class Room extends DurableObject {
 	}
 
 	webSocketClose(ws) {
+		if (ws.deserializeAttachment()?.line) return this.hangUp();
 		this.drop(ws);
 	}
 
 	webSocketError(ws) {
+		if (ws.deserializeAttachment()?.line) return this.hangUp();
 		this.drop(ws);
 	}
 
 	// Un téléphone qui perd le réseau ne prévient pas : on vérifie les « ping ».
 	async alarm() {
+		const ends = this.ends();
+		if (ends.length > 0) {
+			if (ends.some((ws) => Date.now() - this.heard(ws) > SILENCE_MS || Date.now() - ws.deserializeAttachment().since > LINE_MS)) this.hangUp();
+			else await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
+			return;
+		}
 		for (const ws of this.players()) {
-			const last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? ws.deserializeAttachment().since;
-			if (Date.now() - last > SILENCE_MS) this.drop(ws);
+			const limit = this.players().length === 1 ? ALONE_MS : ws.deserializeAttachment().host ? SILENCE_MS : REST_MS;
+			if (Date.now() - this.heard(ws) > limit) this.drop(ws);
 		}
 		// Un /deop tapé dans une autre partie finit aussi par s'appliquer ici.
 		try {

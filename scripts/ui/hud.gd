@@ -19,7 +19,7 @@ var _prompt := Label.new()
 var _status := Label.new()
 var _black := ColorRect.new()
 var _loading := Label.new()
-var _version := Label.new() ## En bas à gauche, partout.
+var _version := Label.new() ## En bas à gauche du menu principal.
 var _menu := VBoxContainer.new()
 var _head := VBoxContainer.new() ## Titre et sous-titre, en haut à gauche.
 var _dim := ColorRect.new() ## En pause, assombrit le jeu derrière le menu.
@@ -55,6 +55,7 @@ var account := AccountPanel.new()
 var wardrobe := Wardrobe.new()
 var hotbar := Hotbar.new()
 var chat := ChatBox.new()
+var rummage := Rummage.new() ## /invsee.
 
 var _home := false
 var _last_point := Vector2.ZERO ## Dernière position du doigt qui regarde.
@@ -139,6 +140,7 @@ func _ready() -> void:
 	_root.add_child(hotbar)
 	_root.add_child(chat)
 	_root.add_child(who)
+	_root.add_child(rummage)
 
 	_build_touch()
 	_black.color = Color(0, 0, 0, 0)
@@ -198,12 +200,13 @@ func _place_menu() -> void:
 	_menu.position = Vector2(56, maxf(8.0, (screen.y - _menu.size.y) / 2.0))
 
 
-## En pause, mon personnage reste discret ; au vestiaire, on ne voit que lui.
+## En pause, mon personnage est à droite, centré en hauteur ; au vestiaire, on ne
+## voit que lui.
 func _frame_hero(big: bool) -> void:
-	mirror.anchor_left = 0.55 if big else 0.7
-	mirror.anchor_right = 0.97 if big else 0.95
-	mirror.anchor_top = 0.05 if big else 0.2
-	mirror.anchor_bottom = 0.98 if big else 0.8
+	mirror.anchor_left = 0.55 if big else 0.6
+	mirror.anchor_right = 0.97 if big else 0.96
+	mirror.anchor_top = 0.05 if big else 0.1
+	mirror.anchor_bottom = 0.98 if big else 0.9
 
 
 func _build_menu() -> void:
@@ -494,6 +497,7 @@ func player_changed(player: Player) -> void:
 	hotbar.player = player
 	hotbar.close()
 	chat.close()
+	rummage.close(false)
 	hotbar.visible = player != null
 	_health.visible = player != null
 	chat.visible = not _menu.visible
@@ -594,6 +598,7 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 	_menu.visible = true
 	hotbar.close()
 	chat.close()
+	rummage.close(false)
 	if home:
 		chat.clear()
 	hotbar.visible = false
@@ -643,11 +648,12 @@ func note(text: String) -> void:
 
 ## Ferme l'inventaire ou le chat, à la place d'une pause. Faux si rien n'est ouvert.
 func close_panels() -> bool:
-	if not chat.opened and not hotbar.opened:
+	if not chat.opened and not hotbar.opened and not rummage.opened:
 		return false
 	_closed_at = Time.get_ticks_msec()
 	chat.close()
 	hotbar.close(not Game.on_web)
+	rummage.close(not Game.on_web)
 	if Game.on_web and not Game.touch:
 		Game.say("Clique dans le jeu pour reprendre la souris.")
 	return true
@@ -664,7 +670,7 @@ func menu_open() -> bool:
 
 ## La souris sert à autre chose qu'à regarder : menu, inventaire ou chat.
 func browsing() -> bool:
-	return menu_open() or hotbar.opened or chat.opened
+	return menu_open() or hotbar.opened or chat.opened or rummage.opened
 
 
 func hide_menu(aiming := true) -> void:
@@ -759,15 +765,17 @@ func _process(dt: float) -> void:
 	_name_touch(hotbar.player if is_instance_valid(hotbar.player) else null)
 	if _menu.visible:
 		_place_menu()
-	if browsing():
-		Flame.dance()
 	who.visible = not menu_open() and Game.held("players")
 	_vanish.visible = Account.admin and ((_menu.visible and not editor.opened) or hotbar.opened)
 	_vanish.set_pressed_no_signal(Net.vanishing)
-	_vanish.position = hotbar.frame().position + Vector2(Hotbar.INSET, 142) if hotbar.opened and not _menu.visible else Vector2(_root.size.x - 242.0, 96)
+	_vanish.position = Vector2(_root.size.x - 242.0, 96)
+	if hotbar.opened and not _menu.visible:
+		_vanish.position = hotbar.frame().position + Vector2(Hotbar.INSET, 142)
+	elif _paused and _play.visible: # Juste au-dessus de « Reprendre ».
+		_vanish.position = _menu.position + _play.position + Vector2(34, -62)
 	_objective.visible = not _menu.visible and not hotbar.opened
 	_health.visible = hotbar.visible and not hotbar.opened and not menu_open() and not Net.is_creative(Net.me())
-	_version.visible = not hotbar.opened # L'armure prend sa place.
+	_version.visible = at_home()
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
 	var player := hotbar.player if is_instance_valid(hotbar.player) else null
@@ -779,7 +787,7 @@ func _process(dt: float) -> void:
 	if _down.visible:
 		_down.text = "Tu es à terre. Un autre joueur doit te réanimer." if Net.seen().size() > 1 else "Tu es à terre…"
 		if Game.back_in >= 0.0:
-			_down.text += "\nRetour à l'entrée dans %d s, contre une chance." % ceili(Game.back_in)
+			_down.text += "\nRetour au départ dans %d s." % ceili(Game.back_in)
 	_danger.update(dt, player != null and not menu_open(), alive)
 	_rocket.visible = Game.rocket >= 0.0 and not menu_open()
 	_rocket.value = maxf(0.0, Game.rocket)
@@ -793,6 +801,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	var typing := key != null and key.pressed and not key.echo
+	if rummage.opened:
+		if event.is_action_pressed("inventory"):
+			rummage.close()
+		return
 	if hotbar.opened:
 		if event.is_action_pressed("inventory"):
 			hotbar.close()
@@ -886,7 +898,7 @@ func _name_touch(player: Player) -> void:
 		if player.vehicle.flies():
 			names.merge({"jump": "Monter", "run": "Baisser"})
 	elif player:
-		var gun: Array = {Game.SNIPER: ["Tirer", "Viser"], Game.GRAVITY: ["Orange", "Bleu"], Game.PORTALS: ["Orange", "Bleu"]}.get(player.holding(), [])
+		var gun: Array = {Game.SNIPER: ["Tirer", "Viser"], Game.GRAVITY: ["Orange", "Bleu"], Game.PORTALS: ["Orange", "Bleu"], Game.ORB: ["Lancer", "Agir"], Game.EMPTY_ORB: ["Lancer", "Agir"]}.get(player.holding(), [])
 		if not gun.is_empty():
 			names["hit"] = gun[0]
 			if player.target == null:
@@ -995,7 +1007,7 @@ func _input(event: InputEvent) -> void:
 	if escape and pressed.echo and closed_now():
 		get_viewport().set_input_as_handled() # Toujours le même appui.
 		return
-	if (escape or (hotbar.opened and event.is_action_pressed("pause"))) and close_panels():
+	if (escape or ((hotbar.opened or rummage.opened) and event.is_action_pressed("pause"))) and close_panels():
 		get_viewport().set_input_as_handled()
 		return
 	if _wants_back(event) and go_back():

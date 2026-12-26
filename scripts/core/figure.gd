@@ -464,6 +464,8 @@ func carry(main: String, off: String) -> void:
 		elif item in [Game.JAR, Game.LIT_JAR]:
 			turn = Basis(Vector3.RIGHT, -JAR_ARM) # Droit, quel que soit le bras.
 			size = 1.0
+		elif item in [Game.ORB, Game.EMPTY_ORB]:
+			size = 1.0
 		# La crosse du sniper vient contre l'épaule.
 		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item == Game.SNIPER else -0.62, 0))
 		prop.position.y += ELBOW
@@ -750,41 +752,70 @@ func knock(impulse: Vector3, cut := false) -> void:
 		_shins[i].rotation.x = -0.25 if i < 2 else 0.35
 	if cut:
 		_halve()
-	var masses := [30.0, 5.0, 9.0, 9.0, 4.0, 4.0, 12.0]
 	for i in _parts.size():
-		var body := RigidBody3D.new()
-		body.top_level = true
-		body.collision_layer = 4
-		body.collision_mask = 1
-		body.mass = masses[i]
-		body.angular_damp = 1.6
-		body.linear_damp = 0.15
-		body.continuous_cd = true
-		var shape := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = _boxes[i]
-		shape.shape = box
-		shape.position.y = _boxes[i].y * (0.5 if i == TORSO else (0.0 if i in [HEAD, PELVIS] else -0.5))
-		body.add_child(shape)
-		add_child(body)
-		body.global_transform = _parts[i].global_transform.orthonormalized()
+		var body := _solid(i)
 		body.linear_velocity = impulse * randf_range(0.85, 1.15) * (1.25 if i <= HEAD else 0.8)
 		if cut and i in [LEG_L, LEG_R, PELVIS]: # Les deux moitiés s'écartent.
 			body.linear_velocity = Vector3(-impulse.x * 0.5, impulse.y * 0.6 + 1.0, -impulse.z * 0.5) + global_basis.z * 1.2
 		body.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-2, 2), randf_range(-3, 3))
-		_bodies.append(body)
 	for i in range(HEAD, ARM_R + 1):
-		var joint := ConeTwistJoint3D.new()
-		add_child(joint)
-		var anchor := _parts[i].global_position
-		if i == HEAD:
-			anchor -= global_basis.y * 0.18 * _scale
-		joint.global_position = anchor
-		joint.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, 0.45 if i == HEAD else 1.15)
-		joint.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, 0.4)
-		joint.node_a = joint.get_path_to(_bodies[PELVIS if cut and i in [LEG_L, LEG_R] else TORSO])
-		joint.node_b = joint.get_path_to(_bodies[i])
-		_joints.append(joint)
+		_joints.append(_tie(i, PELVIS if cut and i in [LEG_L, LEG_R] else TORSO))
+
+
+const MASSES: Array[float] = [30.0, 5.0, 9.0, 9.0, 4.0, 4.0, 12.0]
+
+
+## Le corps physique de ce membre, là où il se trouve.
+func _solid(i: int) -> RigidBody3D:
+	var body := RigidBody3D.new()
+	body.top_level = true
+	body.collision_layer = 4
+	body.collision_mask = 1
+	body.mass = MASSES[i]
+	body.angular_damp = 1.6
+	body.linear_damp = 0.15
+	body.continuous_cd = true
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = _boxes[i]
+	shape.shape = box
+	shape.position.y = _boxes[i].y * (0.5 if i == TORSO else (0.0 if i in [HEAD, PELVIS] else -0.5))
+	body.add_child(shape)
+	add_child(body)
+	body.global_transform = _parts[i].global_transform.orthonormalized()
+	_bodies.append(body)
+	return body
+
+
+func _tie(i: int, to: int) -> ConeTwistJoint3D:
+	var joint := ConeTwistJoint3D.new()
+	add_child(joint)
+	var anchor := _parts[i].global_position
+	if i == HEAD:
+		anchor -= _parts[HEAD].global_basis.y.normalized() * 0.18 * _scale
+	joint.global_position = anchor
+	joint.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, 0.45 if i == HEAD else 1.15)
+	joint.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, 0.4)
+	joint.node_a = joint.get_path_to(_bodies[to])
+	joint.node_b = joint.get_path_to(_bodies[i])
+	return joint
+
+
+## Un corps déjà au sol se sépare en deux.
+func split() -> void:
+	if not limp() or _bodies.size() > PELVIS:
+		return
+	_halve()
+	_solid(PELVIS)
+	for i in [LEG_L, LEG_R]:
+		_joints[i - HEAD].queue_free()
+		_joints[i - HEAD] = _tie(i, PELVIS)
+	# Les deux moitiés s'écartent d'un bond.
+	var way := _parts[LEG_L].global_position - _parts[HEAD].global_position
+	way = Vector3(way.x, 0, way.z).normalized() if Vector2(way.x, way.z).length() > 0.05 else Vector3.BACK
+	for i in _bodies.size():
+		_bodies[i].sleeping = false
+		_bodies[i].linear_velocity = (way if i in [LEG_L, LEG_R, PELVIS] else -way) * 1.5 + Vector3.UP * 1.7
 
 
 ## Sépare le bassin du torse. Sur les jambes, on voit dépasser un os de dessin animé.

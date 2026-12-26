@@ -1,6 +1,6 @@
 # Hors-Piste
 
-Jeu d'horreur low-poly pour PC, iPhone (navigateur) et Android, jouable seul ou jusqu'à 4 par internet. Fait avec Godot 4.8 (GDScript).
+Jeu d'horreur low-poly pour PC, iPhone (navigateur) et Android, jouable seul ou à plusieurs par internet, sans limite de joueurs. Fait avec Godot 4.8 (GDScript).
 Univers, personnages, niveaux et modèles originaux : tout est généré par le code du projet. Le jeu est muet.
 
 ## Jouer
@@ -56,7 +56,7 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Courir (ou avancer deux fois de suite) | X | Clic stick gauche |
 | S'accroupir | Maj gauche | B |
 | Glisser, allongé par terre | Maj gauche deux fois de suite | B deux fois |
-| Sauter | Espace | RB |
+| Sauter ; maintenir pour sauter en boucle | Espace | RB |
 | Roulade au sol, dash en l'air | Tab | Y |
 | Zoom (maintenir) ; molette : plus ou moins | V | LB |
 | Descendre d'un véhicule | Maj gauche (s'accroupir) | B |
@@ -67,7 +67,7 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Inventaire | B | Select |
 | Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
 | Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
-| Chat ; flèches haut et bas : messages précédents ; Tab : pseudos des joueurs | T | |
+| Chat ; flèches haut et bas : messages précédents ; Tab : complète une commande ou un pseudo | T | |
 | Créatif / survie (admins) | F3 et F4 ensemble | |
 | Commande (admins) | / | |
 | Pause, retour, reprendre | Échap | Start |
@@ -96,7 +96,8 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 ### À trouver
 
 - **Sniper** : près de la tente de la station, et à l'étage du chalet. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
-- **Bocal** : sur une table en terrasse du village. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet.
+- **Bocal** : sur une table en terrasse du village, et six au vestiaire. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet, où le Père Noël finit par couper la lumière.
+- **Orbe de Tisonnet** : sur la table voisine. Clic gauche la lance : Tisonnet, un petit bélier de braise, en sort, suit celui qui l'a lancée et l'éclaire. L'orbe vide se ramasse ; lancée sur une créature, elle la capture.
 
 ### Chutes
 
@@ -106,7 +107,7 @@ Jusqu'à trois mètres environ, une chute ne fait rien ; plus haut, elle retire 
 
 On tape jusqu'à trois mètres devant soi : le viseur devient rouge quand le coup touchera. On peut taper sans attendre, mais la barre sous le viseur repart de zéro à chaque coup : pleine, il retire 10 % de vie ; vide, 2 %. Barre pleine et en courant, il repousse plus loin. Donné en redescendant d'un saut, il est critique : une fois et demie les dégâts, et des étoiles.
 
-Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Un mort sur dix, joueur ou passant, est coupé en deux. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Un mort sur dix, joueur ou passant, est coupé en deux. Au bout d'une minute, joueurs et passants reviennent tout seuls, et le corps laissé sur place se coupe en deux ; dans le chalet, un joueur y perd une chance, sauf la dernière. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Admins
 
@@ -140,7 +141,8 @@ Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affic
 | `/pseudo block <pseudo>` | Empêche un joueur de changer de pseudo ; la refaire le lui permet de nouveau |
 | `/pseudo <ancien>_<nouveau>` | Change le pseudo d'un joueur |
 | `/reset <pseudo>` | Annule le mot de passe d'un compte et donne un code provisoire à transmettre au joueur (aussi dans **Profil**) |
-| `/screamer <joueur>` | Demande un fichier (image, GIF, vidéo ou son), qui surgit sur l'écran d'un joueur de la partie |
+| `/invsee <joueur>` | Ouvre l'inventaire d'un joueur, de cette partie ou d'une autre : on y prend, range, déplace ou supprime des objets |
+| `/screamer <joueur>` | Demande un fichier (image, GIF, vidéo ou son), qui surgit sur l'écran d'un joueur, de cette partie ou d'une autre |
 
 `/screamer` garde les 10 premières secondes. Images, GIF, MP3, WAV et OGG marchent partout ; vidéos et autres sons, sur PC et dans un navigateur, pas depuis l'application Android. Le son de ce fichier est le seul du jeu ; il suit le volume **Bruitages**, dans **Contrôles**.
 
@@ -149,7 +151,7 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
 ## Déroulé
 
 1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le jour avance, une heure par minute : doré le matin, bleu à midi, rose le soir. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
-2. **Vestiaire** : on retire l'équipement.
+2. **Vestiaire** : on retire ses skis, on les pose au râtelier, puis le reste de son équipement. Des bocaux vides attendent sur une table.
 3. **Nuit** : station déserte, des lucioles, un chalet éclairé au loin.
 4. **Chalet** : trois niveaux, des clés, un coffre et des énigmes pour obtenir trois objets ; le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
 5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et attaqué par des rennes, qui font exploser l'aile ; courir allume une fusée, vite vidée et lente à recharger : cabré, elle fait monter, en piqué, elle fait foncer. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.

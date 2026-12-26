@@ -78,7 +78,7 @@ func _fill(empty: String) -> void:
 		_rows.add_child(_text(empty))
 	for address: String in hosts:
 		var near: Dictionary = hosts[address]
-		_row("%s\nsur ton Wi-Fi  ·  %d/%d joueurs  ·  %s" % [near.name, near.count, Net.MAX_PLAYERS, "en cours" if near.playing else "au salon"],
+		_row("%s\nsur ton Wi-Fi  ·  %s  ·  %s" % [near.name, _count(near.count), "en cours" if near.playing else "au salon"],
 			func() -> void: wifi_wanted.emit(address))
 	if op == "players":
 		for who: Dictionary in list:
@@ -88,10 +88,14 @@ func _fill(empty: String) -> void:
 		var players: Array = game.get("players", [])
 		var names := ", ".join(players.map(func(name: Variant) -> String: return str(name) if not str(name).is_empty() else "sans pseudo"))
 		var code := str(game.get("room", ""))
-		var kind := {"solo": "seul", "wifi": "en Wi-Fi"}.get(game.get("kind"), "%d/%d joueurs" % [players.size(), Net.MAX_PLAYERS]) as String
+		var kind := {"solo": "seul", "wifi": "en Wi-Fi"}.get(game.get("kind"), _count(players.size())) as String
 		var shown := "" if code.is_empty() or op == "public" else "  ·  code " + Hud.spaced(code)
-		var open := not code.is_empty() and players.size() < Net.MAX_PLAYERS
+		var open := not code.is_empty()
 		_row("%s\n%s  ·  %s%s" % [names, kind, PHASES.get(game.get("phase", ""), "en jeu"), shown], (func() -> void: join_wanted.emit(code)) if open else Callable())
+
+
+static func _count(players: int) -> String:
+	return "%d joueur%s" % [players, "s" if players > 1 else ""]
 
 
 func _row(text: String, join: Callable) -> void:

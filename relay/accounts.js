@@ -20,6 +20,7 @@ const MAX_FRIENDS = 100;
 const ROOM_LIFE = 60_000; // Un salon se signale toutes les 20 s.
 const TIERS = 10; // HT1, LT1, HT2, LT2… LT5, du plus fort au plus faible.
 const LOWEST = TIERS - 1; // LT5 : là où tout le monde commence.
+const CALL_LIFE = 45_000; // Un appel d'admin attend son joueur le temps que son jeu se signale.
 const HERE = 75_000; // Le jeu se signale toutes les 30 s ; au-delà, il est fermé.
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -63,6 +64,7 @@ export class Accounts extends DurableObject {
 			CREATE TABLE IF NOT EXISTS frozen (key TEXT PRIMARY KEY, author TEXT, changed INTEGER);
 			CREATE TABLE IF NOT EXISTS resets (key TEXT PRIMARY KEY, author TEXT, changed INTEGER);
 			CREATE TABLE IF NOT EXISTS tiers (key TEXT PRIMARY KEY, tier INTEGER, author TEXT, changed INTEGER);
+			CREATE TABLE IF NOT EXISTS calls (line TEXT PRIMARY KEY, key TEXT, what TEXT, created INTEGER);
 			CREATE TABLE IF NOT EXISTS founders (origin TEXT PRIMARY KEY, key TEXT);
 		`);
 		this.upgrade();
@@ -91,8 +93,8 @@ export class Accounts extends DurableObject {
 
 	/** Change la clé d'un joueur partout. Des restes d'un ancien joueur ne doivent pas l'arrêter en chemin. */
 	move(old, key) {
-		for (const table of ["players", "sessions", "tickets", "presence", "doing", "ops", "invites", "frozen", "resets", "tiers", "founders"]) {
-			if (!["players", "founders"].includes(table)) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
+		for (const table of ["players", "sessions", "tickets", "presence", "doing", "ops", "invites", "frozen", "resets", "tiers", "calls", "founders"]) {
+			if (!["players", "founders", "calls"].includes(table)) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
 			this.sql.exec(`UPDATE ${table} SET key = ? WHERE key = ?`, key, old);
 		}
 		this.sql.exec("UPDATE friends SET a = ? WHERE a = ?", key, old);
@@ -156,6 +158,8 @@ export class Accounts extends DurableObject {
 				return this.reset(this.owner(token), keyOf(text("name", 40)));
 			case "invite":
 				return this.invite(this.owner(token), keyOf(text("name", 40)), text("room", 6));
+			case "call":
+				return this.call(this.owner(token), keyOf(text("name", 40)), text("what", 20), text("room", 6));
 			case "ops":
 				return this.listAdmins(token);
 			case "rooms":
@@ -434,6 +438,35 @@ export class Accounts extends DurableObject {
 		return { ok: true, name: player.name, online: Date.now() - seen < HERE };
 	}
 
+	/**
+	 * /invsee et /screamer sur un joueur d'une autre partie : une ligne directe,
+	 * connue d'eux seuls, est ouverte entre les deux jeux (voir Room.line). Son
+	 * salon le prévient tout de suite ; sans salon, il l'apprend avec ses amis.
+	 */
+	async call(mine, key, what, room) {
+		if (!mine) return { error: "session" };
+		if (!this.isAdmin(mine)) return { error: "admin" };
+		if (!["invsee", "screamer"].includes(what)) return { error: "server" };
+		const player = this.find(key, room);
+		if (!player) return { error: "unknown" };
+		if (player.key === mine.key) return { error: "self" };
+		const here = this.one("SELECT room, seen FROM presence WHERE key = ?", player.key);
+		if (Date.now() - (here?.seen ?? 0) > HERE) return { error: "away" };
+		if (!this.allow("call:" + mine.uid, 300)) return { error: "busy" };
+		const line = random(16);
+		const told = here.room && (await this.env.ROOMS.get(this.env.ROOMS.idFromName(here.room)).call(player.uid, { line, what }).catch(() => false));
+		this.sql.exec("DELETE FROM calls WHERE created < ?", Date.now() - CALL_LIFE);
+		if (!told) this.sql.exec("INSERT INTO calls VALUES (?, ?, ?, ?)", line, player.key, what, Date.now());
+		return { ok: true, name: player.name, line, told: !!told };
+	}
+
+	/** Les appels qui attendent ce joueur. Chacun n'est dit qu'une fois. */
+	callsFor(mine) {
+		const list = [...this.sql.exec("SELECT line, what FROM calls WHERE key = ? AND created > ?", mine.key, Date.now() - CALL_LIFE)];
+		if (list.length > 0) this.sql.exec("DELETE FROM calls WHERE key = ?", mine.key);
+		return list.map((c) => ({ line: c.line, what: c.what }));
+	}
+
 	/** Appelé par un salon à liste blanche. `since` : ouverture de ce salon. */
 	invited(uid, room, since) {
 		return !!this.one("SELECT i.key FROM invites i JOIN players p ON p.key = i.key WHERE p.uid = ? AND i.room = ? AND i.created >= ?", uid, room, since);
@@ -565,6 +598,7 @@ export class Accounts extends DurableObject {
 			admin: this.isAdmin(mine),
 			tier: this.tierOf(mine.key),
 			invites: this.invitesFor(mine),
+			calls: this.callsFor(mine),
 			list: rows.map((r) => {
 				const state = r.accepted ? "friend" : r.sent ? "sent" : "received";
 				const online = state === "friend" && now - (r.seen ?? 0) < HERE;
@@ -607,7 +641,7 @@ export class Accounts extends DurableObject {
 	}
 
 	forget(key) {
-		for (const table of ["players", "sessions", "tickets", "presence", "doing", "invites", "frozen", "tiers"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
+		for (const table of ["players", "sessions", "tickets", "presence", "doing", "invites", "frozen", "tiers", "calls"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
 		this.sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", key, key);
 	}
 

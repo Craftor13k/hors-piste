@@ -7,6 +7,8 @@ extends MultiplayerPeerExtension
 
 signal rights_changed ## Le serveur vient de revoir qui est admin.
 signal host_changed(id: int) ## L'hôte est parti, le relais en a désigné un autre.
+signal called(line: String, what: String) ## Un admin d'une autre partie nous appelle.
+signal granted(id: int) ## Hôte : un admin d'ailleurs ouvre l'inventaire de ce joueur.
 signal joined ## Entré dans le salon d'un autre joueur.
 
 const PING_EVERY := 5.0
@@ -14,7 +16,7 @@ const SILENCE := 16.0
 const MAX_PACKET := 32000
 const CROWDED := 24000 ## Octets en attente au-delà desquels on saute des positions.
 
-var refusal := "" ## Motif donné par le relais : taken, none, version, playing, full, identity, twin.
+var refusal := "" ## Motif donné par le relais : taken, none, version, playing, identity, twin.
 var names: Dictionary[int, String] = {} ## Pseudos garantis par le serveur.
 var admins: Dictionary[int, bool] = {}
 var tiers: Dictionary[int, int] = {} ## Rang de chacun au classement.
@@ -143,6 +145,10 @@ func _control(text: String) -> void:
 				if who.has("name"):
 					names[int(who.id)] = str(who.name)
 			rights_changed.emit()
+		"call":
+			called.emit(str(data.get("line")), str(data.get("what")))
+		"grant":
+			granted.emit(int(data.get("id", 0)))
 		"leave":
 			var gone := int(data.id)
 			_peers.erase(gone)
@@ -208,7 +214,8 @@ func _close() -> void:
 func _put_packet_script(buffer: PackedByteArray) -> Error:
 	if _status != CONNECTION_CONNECTED:
 		return ERR_UNCONFIGURED
-
+	if _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return OK # Coupée à l'instant : le prochain poll() le dira.
 	# Connexion lente : mieux vaut sauter une position que prendre du retard.
 	if _mode != TRANSFER_MODE_RELIABLE and _ws.get_current_outbound_buffered_amount() > CROWDED:
 		return OK

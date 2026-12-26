@@ -13,6 +13,7 @@ var needs_player := true
 var snowy := false ## Dehors, dans la neige : on peut y skier.
 
 const MAX_CORPSES := 12
+const RESPAWN := 60.0 ## Secondes à terre avant de revenir tout seul.
 
 var corpses: Dictionary[String, Corpse] = {}
 var downed: Dictionary[int, Corpse] = {} ## Joueurs à terre, à réanimer.
@@ -21,12 +22,18 @@ var portals := Portals.new()
 var vehicles := Vehicles.new()
 var gravity := GravityGun.new()
 var shots := Shots.new()
+var pets := Pets.new()
 var breeze: Breeze ## Dehors seulement.
 var fireflies: Fireflies ## Dehors, la nuit.
 var _deaths: Dictionary[int, int] = {}
 var _dying: Dictionary[int, bool] = {}
 var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
+var dark := false ## Lumière coupée : on ne voit que ce qu'on éclaire.
+var ski_shop := false ## Un lieu où chacun arrive avec ses skis.
+var _skis_due := false
 var _wiping := false
+var _down_for: Dictionary[int, float] = {}
+var _left_behind := 0 ## Corps abandonnés jusqu'ici.
 
 
 func _init() -> void:
@@ -40,6 +47,8 @@ func _init() -> void:
 	add_child(gravity)
 	shots.level = self
 	add_child(shots)
+	pets.level = self
+	add_child(pets)
 
 
 func on_request(sender: int, what: String, args: Array) -> void:
@@ -52,6 +61,8 @@ func on_request(sender: int, what: String, args: Array) -> void:
 func on_event(_sender: int, what: String, args: Array) -> void:
 	if what == "wipe":
 		_wake_all(args[0])
+	elif what == "respawn":
+		_respawn(args[0], args[1])
 	elif fireflies and fireflies.event(what, args):
 		return
 	elif not loot.event(what, args):
@@ -63,9 +74,9 @@ func snapshot() -> Dictionary:
 	var bodies := []
 	for id in corpses:
 		var corpse := corpses[id]
-		if corpse.torso() and corpse.npc.is_empty():
+		if corpse.torso() and corpse.peer != 0:
 			bodies.append([id, corpse.peer, corpse.torso().global_position, corpse.waiting()])
-	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot(), "swarms": fireflies.snapshot() if fireflies else []}
+	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot(), "pets": pets.snapshot(), "swarms": fireflies.snapshot() if fireflies else []}
 
 
 ## Reçu à l'arrivée, ou d'un nouvel hôte : peut être appliqué plusieurs fois.
@@ -77,6 +88,7 @@ func restore(_sender: int, _what: String, args: Array) -> void:
 	loot.restore(now.loot)
 	portals.restore(now.portals)
 	vehicles.restore(now.vehicles)
+	pets.restore(now.get("pets", []))
 	if fireflies:
 		fireflies.restore(now.swarms)
 	for body: Array in now.bodies:
@@ -87,6 +99,8 @@ func restore(_sender: int, _what: String, args: Array) -> void:
 		_deaths[body[1]] = maxi(_deaths.get(body[1], 0), int(str(body[0]).get_slice(":", 1)))
 		if body[3]:
 			downed[body[1]] = corpse
+		else:
+			corpse.split()
 
 
 ## Ce joueur vient de devenir l'hôte.
@@ -111,7 +125,8 @@ func begin() -> void:
 
 ## Décale les joueurs pour qu'ils n'apparaissent pas les uns dans les autres.
 func spawn_offset(slot: int) -> Vector3:
-	return Vector3([0.0, 1.3, -1.3, 2.6][slot], 0, 0)
+	# Dehors, les suivants se rangent derrière ; à l'intérieur, ils s'écartent d'eux-mêmes.
+	return Vector3([0.0, 1.3, -1.3, 2.6][slot % 4], 0, slot / 4 % 8 * 1.6 if snowy else 0.0)
 
 
 ## Objet demandé dans l'inventaire créatif.
@@ -128,6 +143,11 @@ func throw_away(slot: int) -> void:
 
 ## Passant à portée de poing : [sorte, numéro, position], [] s'il n'y en a pas.
 func npc_facing(_from: Player) -> Array:
+	return []
+
+
+## Où se tiennent ceux qu'on ne peut pas traverser, autres que les joueurs.
+func solids(_near: Vector3) -> Array:
 	return []
 
 
@@ -225,6 +245,16 @@ func _leave_stain(corpse: Corpse) -> void:
 		_stains.pop_front().queue_free()
 
 
+## Revenu tout seul : son corps reste, coupé en deux.
+func _leave_body(corpse: Corpse) -> void:
+	if corpse.peer == 0: # Un passant peut mourir plusieurs fois.
+		corpses.erase(corpse.id)
+		_left_behind += 1
+		corpse.id += "+%d" % _left_behind
+		corpses[corpse.id] = corpse
+	corpse.split()
+
+
 func _floor_below(at: Vector3) -> Vector3:
 	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 400.0, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -241,6 +271,57 @@ func revive(peer: int) -> void:
 	_leave_stain(corpse)
 	if peer == Net.me():
 		player.rise(at)
+
+
+## À terre depuis une minute : on revient tout seul au départ. Chacun compte, pour
+## qu'un nouvel hôte continue ; l'hôte décide. À appeler à chaque image.
+func _count_down(dt: float) -> void:
+	for peer: int in _down_for.keys():
+		if not downed.has(peer):
+			_down_for.erase(peer)
+	for peer in downed:
+		_down_for[peer] = _down_for.get(peer, 0.0) + dt
+		if _down_for[peer] >= RESPAWN and Net.is_host() and not _wiping:
+			_down_for[peer] = 0.0
+			Net.event("respawn", [peer, _chances_after()])
+			return
+	Game.back_in = RESPAWN - _down_for[Net.me()] if downed.has(Net.me()) and Net.crew().size() > 1 else -1.0
+
+
+## Ce qu'il reste de chances quand quelqu'un revient tout seul.
+func _chances_after() -> int:
+	return Game.chances
+
+
+func _respawn(peer: int, chances: int) -> void:
+	if not downed.has(peer):
+		return
+	Game.chances = chances
+	_down_for.erase(peer)
+	var corpse := downed[peer]
+	downed.erase(peer)
+	_leave_body(corpse)
+	if peer == Net.me():
+		_start_again()
+		Game.say("Tu reviens au départ.")
+	else:
+		Game.say("%s revient au départ." % Net.title(peer))
+
+
+func _start_again() -> void:
+	var back := spawn()
+	back.origin += back.basis * spawn_offset(Net.slot(Net.me()))
+	player.rise(back.origin)
+	player.place(back)
+	Game.health = Game.MAX_HEALTH
+
+
+## Redemandé tant que l'hôte, qui charge peut-être encore, n'a pas répondu.
+func _ask_skis() -> void:
+	if _skis_due and Engine.get_physics_frames() % 30 == 0:
+		_skis_due = loot.held(Net.me(), Game.SKIS) < 0
+		if _skis_due:
+			Net.request("skis")
 
 
 func all_down() -> bool:
@@ -266,14 +347,14 @@ func wiped() -> void:
 
 func _wake_all(chances: int) -> void:
 	Game.chances = chances
+	var before: Array[Corpse] = []
+	before.assign(downed.values())
 	var mine := downed.has(Net.me())
 	downed.clear()
+	for corpse in before:
+		_leave_body(corpse)
 	if mine:
-		var back := spawn()
-		back.origin += back.basis * spawn_offset(Net.slot(Net.me()))
-		player.rise(back.origin)
-		player.place(back)
-		Game.health = Game.MAX_HEALTH
+		_start_again()
 
 
 func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: float) -> Environment:

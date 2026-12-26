@@ -415,7 +415,8 @@ func _start_sled() -> void:
 	stage = Stage.SLED
 	_summits.visible = false
 	_team.visible = false
-	var x := Vector3([0.0, 3.0, -3.0, 6.0][Net.slot(Net.me())], 0, 0).x
+	var rank := Net.slot(Net.me()) % 9
+	var x := (rank + 1) / 2 * (3.0 if rank % 2 == 1 else -3.0)
 	pos = Vector3(x, snow(x, 0), 0)
 	speed = 14.0
 	_place_santa(SANTA_START)

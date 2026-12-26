@@ -142,6 +142,38 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
+		<script>
+// Onglet en arrière-plan : le navigateur n'appelle plus requestAnimationFrame et
+// ralentit les minuteries. Le jeu s'arrêtait donc, et la partie finissait par
+// nous exclure. Un « worker », lui, garde son rythme : il fait avancer le jeu.
+(function () {
+	const native = window.requestAnimationFrame.bind(window);
+	const waiting = new Map();
+	let last = 0;
+	window.requestAnimationFrame = (callback) => {
+		const id = ++last;
+		const run = (time) => {
+			if (waiting.delete(id)) {
+				callback(time);
+			}
+		};
+		waiting.set(id, run);
+		native(run);
+		return id;
+	};
+	window.cancelAnimationFrame = (id) => waiting.delete(id);
+	try {
+		const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })));
+		beat.onmessage = () => {
+			if (document.hidden) {
+				[...waiting.values()].forEach((run) => run(performance.now()));
+			}
+		};
+	} catch (error) {
+		console.warn(error);
+	}
+}());
+		</script>
 		<script src="$GODOT_URL"></script>
 		<script>
 const GODOT_CONFIG = $GODOT_CONFIG;

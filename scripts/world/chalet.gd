@@ -27,9 +27,11 @@ const OPENED := {
 	"levers": "Un placard s'ouvre : un pied-de-biche !",
 }
 const LEVER_COLORS: Array[Color] = [Color("d8453a"), Color("3f8fd2"), Color("f0b62e"), Color("58a65c")]
+const FIRST_CUT := 80.0 ## Secondes avant la première coupure de courant.
+const DARK_TIME := 45.0
+const LIT_TIME := 130.0 ## Entre deux coupures.
 const SPECIAL := "/_gcklo123vt"
 const RAIL := 0.7 ## Hauteur des garde-corps : on peut sauter par-dessus.
-const RESPAWN := 60.0 ## Secondes à terre avant de revenir seul, contre une chance.
 
 var maze := Maze.new()
 var santa := Santa.new()
@@ -50,8 +52,10 @@ var _traps: Array[Dictionary] = []
 var _lock_nodes: Dictionary[String, Node3D] = {}
 var _lights: Array[OmniLight3D] = []
 var _attic_holes: Array[Vector3] = []
-var _down_for: Dictionary[int, float] = {}
 var _catching := false
+var _power := FIRST_CUT ## Hôte : secondes avant la prochaine coupure, ou avant le retour du courant.
+var _glows: Array[Node3D] = [] ## Tout ce qui luit au plafond et aux murs.
+var _air: Environment
 var _quiet := false ## Ouvertures déjà faites avant notre arrivée.
 var _tick := 0
 
@@ -62,7 +66,7 @@ func spawn() -> Transform3D:
 
 ## Le couloir de l'entrée est étroit : on s'aligne dans sa longueur.
 func spawn_offset(slot: int) -> Vector3:
-	return Vector3([0.0, 0.8, -0.8, 1.6][slot], 0, 0)
+	return Vector3([0.0, 0.8, -0.8, 1.6][slot % 4], 0, 0)
 
 
 func status() -> String:
@@ -71,7 +75,7 @@ func status() -> String:
 
 func _ready() -> void:
 	remaining.assign(LOCKS.keys())
-	sky(Color("05060a"), Color("1c2236"), 1.05, Color("0c0e17"), 0.02)
+	_air = sky(Color("05060a"), Color("1c2236"), 1.05, Color("0c0e17"), 0.02)
 	for f in Maze.PLANS.size():
 		var storey := Node3D.new()
 		add_child(storey)
@@ -134,7 +138,7 @@ func _ready() -> void:
 
 
 func begin() -> void:
-	Fx.drift(player, Color("b5a48f"), 1.9, 30, 0.3).position.y = 0.24 # La poussière du plancher.
+	Fx.drift(player, Color("cdbda6"), 2.3, 130, 0.6).position.y = 0.24 # La poussière du plancher.
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
 	Game.chances = Game.MAX_CHANCES + Net.crew().size() - 1
@@ -156,6 +160,7 @@ func _build_walls(f: int) -> void:
 	var center := Vector3(size.x - Maze.CELL, 0, size.y - Maze.CELL) * 0.5
 	if f == 0:
 		LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.DOWN * 0.1)
+	var tiles: Array[Vector3] = []
 	for z in plan.size():
 		var lp := LowPoly.new()
 		for x in width:
@@ -167,6 +172,7 @@ func _build_walls(f: int) -> void:
 				continue
 			_rails(lp, cell, at)
 			if symbol not in Maze.HOLES:
+				tiles.append(at)
 				for k in 4:
 					var tone := Color("6b4a33") if (x * 4 + k) % 2 == 0 else Color("5e402c")
 					lp.box(Vector3(Maze.CELL / 4 - 0.015, 0.1, Maze.CELL), at + Vector3((k - 1.5) * Maze.CELL / 4, -0.05, 0), tone)
@@ -178,6 +184,7 @@ func _build_walls(f: int) -> void:
 		# Murs, puis plafond percé au-dessus des escaliers.
 		_solid_runs(f, z, _is_wall, 0.0, Maze.STOREY)
 		_solid_runs(f, z, func(cell: Vector2i) -> bool: return not Maze.open_above(cell), HEIGHT, Maze.STOREY - HEIGHT)
+	Parquet.create(_storeys[f], tiles, Vector2.ONE * Maze.CELL, Maze.CELL / 4)
 
 
 ## Garde-corps entre une case où l'on marche et un vide, sauf en haut des marches.
@@ -298,7 +305,7 @@ func _build_lights(f: int) -> void:
 		lamp.node(_storeys[f], at)
 		var lp := LowPoly.new()
 		lp.ball(0.1, Vector3.ZERO, Color("ffd08a"))
-		lp.node(_storeys[f], at, "glow")
+		_glows.append(lp.node(_storeys[f], at, "glow"))
 
 
 ## Un lustre au milieu du plus grand vide, vu des deux étages.
@@ -317,7 +324,7 @@ func _chandelier(f: int) -> void:
 		iron.rod(tip, Vector3(cos(a + TAU / 8), 0, sin(a + TAU / 8)) * 1.1, 0.05, Color("39424e"))
 		glow.ball(0.09, tip + Vector3.UP * 0.12, Color("ffd08a"))
 	iron.node(_storeys[f], at)
-	glow.node(_storeys[f], at, "glow")
+	_glows.append(glow.node(_storeys[f], at, "glow"))
 	var light := bulb(at + Vector3.DOWN * 0.3, Color("ffb066"), 2.0, 13.0)
 	light.reparent(_storeys[f])
 	_lights.append(light)
@@ -384,7 +391,7 @@ func _decorate(f: int) -> void:
 					var r := 0.25 + k * 0.2
 					lp.box(Vector3(r * 1.5, 0.012, 0.012), Vector3(r * 0.5, -k * 0.05, r * 0.5), Color("b9bec8"), Vector3(0, PI / 4, 0))
 		lp.node(_storeys[f])
-		glow.node(_storeys[f], Vector3.ZERO, "glow")
+		_glows.append(glow.node(_storeys[f], Vector3.ZERO, "glow"))
 
 
 func _wardrobe(cell: Vector2i) -> void:
@@ -584,7 +591,9 @@ func _order_painting(cell: Vector2i) -> void:
 	for i in 4:
 		lp.box(Vector3(0.3, 0.42, 0.04), Vector3((i - 1.5) * 0.4, 1.68, 0.12), LEVER_COLORS[order[i]])
 		_text(str(i + 1), xf * Transform3D(Basis.IDENTITY, Vector3((i - 1.5) * 0.4, 1.33, 0.13)), 42, Color("4a3022"))
-	lp.node(self, Vector3.ZERO, "glow").transform = xf
+	var picture := lp.node(self, Vector3.ZERO, "glow")
+	picture.transform = xf
+	_glows.append(picture)
 
 
 func _clue(cell: Vector2i, i: int) -> void:
@@ -647,7 +656,7 @@ func _exit() -> void:
 
 
 func snapshot() -> Dictionary:
-	return super().merged({"opened": opened.keys(), "dials": dials, "pulled": pulled, "remaining": remaining})
+	return super().merged({"opened": opened.keys(), "dials": dials, "pulled": pulled, "remaining": remaining, "dark": dark})
 
 
 func restore(sender: int, what: String, args: Array) -> void:
@@ -657,6 +666,7 @@ func restore(sender: int, what: String, args: Array) -> void:
 		for name: String in now.opened:
 			if not opened.has(name):
 				_open(name)
+		_switch(now.get("dark", false))
 		_show_dials(now.dials)
 		_show_levers(now.pulled)
 		for item: String in remaining.duplicate():
@@ -671,6 +681,10 @@ func restore(sender: int, what: String, args: Array) -> void:
 
 func grabbable(_limp := false) -> Array:
 	return [[GravityGun.SANTA, 0, santa.global_transform, AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 2.3, 1.2))]]
+
+
+func solids(_near: Vector3) -> Array:
+	return [santa.global_position]
 
 
 func held(kind: int, _key: Variant) -> Node3D:
@@ -772,6 +786,9 @@ func on_event(sender: int, what: String, args: Array) -> void:
 			santa.active = args[3]
 		"spotted":
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
+		"power":
+			_switch(not args[0])
+			Game.say("Le courant est revenu." if args[0] else "Le Père Noël a coupé la lumière ! Il te faut un bocal de lucioles.")
 		"dazed":
 			santa.redden()
 			Game.say("Touché ! Il vacille… mais il va se relever.")
@@ -788,8 +805,6 @@ func on_event(sender: int, what: String, args: Array) -> void:
 			_unlocked(args[0], args[1])
 		"caught":
 			_caught(args[0])
-		"respawn":
-			_respawn(args[0], args[1])
 
 
 func _show_dials(values: Array) -> void:
@@ -857,37 +872,35 @@ func _caught(peer: int) -> void:
 	death(peer, push, 0.7)
 
 
-## Seul à terre trop longtemps : on revient à l'entrée, contre une chance. Chacun
-## compte, pour qu'un nouvel hôte continue ; l'hôte décide.
-func _count_down(dt: float) -> void:
-	for peer: int in _down_for.keys():
-		if not downed.has(peer):
-			_down_for.erase(peer)
-	for peer in downed:
-		_down_for[peer] = _down_for.get(peer, 0.0) + dt
-		if _down_for[peer] >= RESPAWN and Game.chances > 1 and Net.is_host() and not _wiping:
-			_down_for[peer] = 0.0
-			Net.event("respawn", [peer, Game.chances - 1])
-			return
-	Game.back_in = RESPAWN - _down_for[Net.me()] if downed.has(Net.me()) and Game.chances > 1 and Net.crew().size() > 1 else -1.0
+## Revenir tout seul coûte une chance, sauf la dernière.
+func _chances_after() -> int:
+	return maxi(1, Game.chances - 1)
 
 
-func _respawn(peer: int, chances: int) -> void:
-	Game.chances = chances
-	_down_for.erase(peer)
-	revive(peer)
-	if peer == Net.me():
-		var back := spawn()
-		back.origin += spawn_offset(Net.slot(peer))
-		player.place(back)
-		Game.health = Game.MAX_HEALTH
-		Game.say("Tu reviens à l'entrée. Une chance de moins.")
-	else:
-		Game.say("%s revient à l'entrée. Une chance de moins." % Net.title(peer))
+## Dans le noir, il ne reste que ce que chacun apporte.
+func _switch(off: bool) -> void:
+	if off == dark:
+		return
+	dark = off
+	_power = DARK_TIME if dark else LIT_TIME
+	for glow in _glows:
+		glow.visible = not dark
+	for light in _lights:
+		light.visible = not dark
+	_air.ambient_light_energy = (0.035 if dark else 1.05) * (0.85 if Game.on_web else 1.0)
+	# La buée et la poussière ne brillent pas toutes seules.
+	for body in get_tree().get_nodes_in_group("players"):
+		for cloud: CPUParticles3D in body.find_children("*", "CPUParticles3D", true, false):
+			cloud.visible = not dark
+	Daylight.set_sky(_air.ambient_light_color, _air.ambient_light_energy)
+	Daylight.refit()
 
 
 func _physics_process(dt: float) -> void:
 	_count_down(dt)
+	_power -= dt
+	if _power <= 0.0 and Net.is_host() and (dark or santa.active):
+		Net.event("power", [dark])
 	_tick += 1
 	if _tick % 10 == 1:
 		_show_storeys()

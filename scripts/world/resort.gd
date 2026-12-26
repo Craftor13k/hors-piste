@@ -22,7 +22,6 @@ var night := false
 var runs := 0
 var closed := false
 var _on_slope := true
-var _skis_due := false ## L'hôte ne m'a pas encore inscrit mes skis.
 var _elapsed := 0.0
 var _skiers: Array[Dictionary] = []
 var _crowd: Array[Dictionary] = []
@@ -30,6 +29,7 @@ var _guides: Array[Dictionary] = []
 var _talk: Interactable
 ## Vie des passants blessés, comme celle d'un joueur. L'hôte la décide.
 var _life: Dictionary[Vector2i, float] = {}
+var _npc_for: Dictionary[String, float] = {} ## Depuis quand chaque passant est à terre.
 var _hit_at: Dictionary[Vector2i, int] = {}
 var _punched: Dictionary[int, int] = {} ## Dernier coup de chaque joueur.
 var _chairs: Array[Node3D] = []
@@ -133,12 +133,48 @@ func _put_on_skis() -> void:
 	_skis_due = true
 
 
+## Celui qui revient tout seul repart lui aussi avec des skis.
+func _start_again() -> void:
+	super()
+	if not night:
+		_put_on_skis()
+
+
+## Un passant que personne n'a réanimé revient lui aussi au bout d'une minute.
+func _count_down(dt: float) -> void:
+	super(dt)
+	for id: String in corpses.keys():
+		var corpse := corpses[id]
+		if corpse.npc.is_empty():
+			_npc_for.erase(id)
+			continue
+		_npc_for[id] = _npc_for.get(id, 0.0) + dt
+		if _npc_for[id] >= RESPAWN and Net.is_host():
+			_npc_for.erase(id)
+			Net.event("npc_back", corpse.npc)
+
+
+func _come_back(kind: int, i: int) -> void:
+	var corpse: Corpse = corpses.get("npc:%d:%d" % [kind, i])
+	if corpse == null:
+		return
+	_leave_body(corpse)
+	_life.erase(Vector2i(kind, i))
+	if i < _list(kind).size(): # Moins de passants sur téléphone.
+		var who := _list(kind)[i]
+		if kind == SKIER:
+			who.z = -12.0
+		else:
+			who.goal = who.home
+		_stand(kind, i, who, ground(Vector3(who.lane, 0, -12.0) if kind == SKIER else who.home))
+	if kind == GUIDE and _talk:
+		_talk.enabled = true
+
+
 ## Tout le monde repart du haut, skis aux pieds : ceux d'avant disparaissent.
 func _wake_all(chances: int) -> void:
 	super(chances)
 	loot.clear_away(Game.SKIS)
-	if not night:
-		_put_on_skis()
 
 
 # --- Décor --------------------------------------------------------------------
@@ -265,6 +301,7 @@ func _village() -> void:
 	Scenery.tent(_put(-24, -360, 0.8), Color("d8662c"))
 	loot.add(Game.SNIPER, ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16) # Oublié devant la tente.
 	loot.add(Game.JAR, ground(Vector3(-25, 0, -322)) + Basis(Vector3.UP, 0.2) * Vector3(0.62, 1.0, 0.12)) # Sur une table.
+	loot.add(Game.ORB, ground(Vector3(-30, 0, -322)) + Vector3(0.62, 1.0, 0.12)) # Oubliée sur celle d'à côté.
 	if not night:
 		bulb(fire + Vector3.UP, Color("ff9a3c"), 2.0, 8)
 		Fx.embers(self, fire + Vector3.UP * 0.6)
@@ -491,6 +528,27 @@ func npc_facing(from: Player) -> Array:
 	return best
 
 
+func solids(near: Vector3) -> Array:
+	var list := []
+	for kind in COUNTS.size():
+		for who in _list(kind):
+			var figure: Figure = who.node
+			if figure and not figure.down and not _towed(who) and figure.position.distance_squared_to(near) < 9.0:
+				list.append(figure.position)
+	return list
+
+
+## Un joueur barre-t-il le passage à ce passant ? way : où il va.
+func _blocked(at: Vector3, way: Vector3, reach: float) -> Node3D:
+	for node in get_tree().get_nodes_in_group("players"):
+		if node.mode not in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT] or Net.is_vanished(peer_of(node)) or (node is Player and (node as Player).flying):
+			continue
+		var to: Vector3 = node.global_position - at
+		if absf(to.y) < 1.6 and Vector2(to.x, to.z).length() < reach and Vector3(to.x, 0, to.z).dot(way) > 0.0:
+			return node
+	return null
+
+
 func blast(at: Vector3) -> void:
 	var caught := []
 	for kind in COUNTS.size():
@@ -608,6 +666,8 @@ func on_event(sender: int, what: String, args: Array) -> void:
 		_strike(args[0], args[1], args[2], args[3], args[4])
 	elif what == "npc_up":
 		_get_up(args[0], args[1])
+	elif what == "npc_back":
+		_come_back(args[0], args[1])
 	elif what == "close" and not closed:
 		closed = true
 		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
@@ -740,6 +800,7 @@ func run_over(at: Vector3, push: Vector3, reach: float) -> bool:
 func _physics_process(dt: float) -> void:
 	if player == null or not player.is_inside_tree():
 		return
+	_count_down(dt)
 	# En véhicule, c'est lui qu'on retient, et il a droit à plus de place.
 	var driving := player.vehicle != null and player.seat == 0
 	var body: Node3D = player.vehicle if driving else player
@@ -783,11 +844,7 @@ func _move_chairs() -> void:
 
 func _update_day(dt: float, p: Vector3) -> void:
 	_elapsed += dt
-	# Redemandé tant que l'hôte, qui charge peut-être encore, n'a pas répondu.
-	if _skis_due and Engine.get_physics_frames() % 30 == 0:
-		_skis_due = loot.held(Net.me(), Game.SKIS) < 0
-		if _skis_due:
-			Net.request("skis")
+	_ask_skis()
 	if _on_slope and p.z < SLOPE_END:
 		_on_slope = false
 		runs += 1
@@ -826,6 +883,14 @@ func _move_skier(i: int, dt: float, p: Vector3) -> void:
 		return
 	if _recoil(SKIER, s, dt):
 		return
+	# Il contourne ceux qui sont sur son chemin, et s'arrête s'il n'a pas pu.
+	var ahead := _blocked(node.position, Vector3.FORWARD, 7.0)
+	if ahead and absf(ahead.global_position.x - node.position.x) < 1.8:
+		s.lane += (1.0 if node.position.x > ahead.global_position.x else -1.0) * 5.0 * dt
+	if _blocked(node.position, Vector3.FORWARD, 0.8):
+		spray.emitting = false
+		node.position = ground(Vector3(s.lane + sin(s.sway) * 4.0, 0, s.z))
+		return
 	s.z -= s.speed * dt
 	if s.z < -268.0:
 		s.z = -12.0
@@ -850,6 +915,12 @@ func _move_walker(kind: int, c: Dictionary, dt: float) -> void:
 			var goal: Vector3 = c.home + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
 			if _is_free(goal):
 				c.goal = goal
+	elif _blocked(node.position, to, 0.75):
+		node.walk(dt, 0.0) # Quelqu'un est devant : il attend, puis va ailleurs.
+		if randf() < 0.8 * dt:
+			c.goal = c.home + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
+			if not _is_free(c.goal):
+				c.goal = c.home
 	else:
 		node.position = ground(node.position + to.normalized() * c.speed * dt)
 		node.rotation.y = lerp_angle(node.rotation.y, atan2(-to.x, -to.z), minf(1.0, 6.0 * dt))

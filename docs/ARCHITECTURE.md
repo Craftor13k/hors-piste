@@ -16,6 +16,7 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/commands.gd` | Commandes d'admin du chat |
 | `scripts/core/web_text.gd` | Saisie de texte sur téléphone dans un navigateur |
 | `scripts/core/parcels.gd` | Gros envois d'un joueur à un autre, en morceaux |
+| `scripts/core/direct.gd`, `peek.gd` | Ligne directe avec un joueur d'une autre partie ; `/invsee` |
 | `scripts/core/reel.gd` | Contenu d'un `/screamer` : images, son, ou les deux |
 | `scripts/core/gif.gd`, `windows_film.gd`, `web_file.gd` | Lecture des GIF et WebP animés, des vidéos sous Windows, et des fichiers dans un navigateur |
 | `relay/` | Serveur (Cloudflare Workers) : relais `worker.js`, comptes `accounts.js` |
@@ -32,12 +33,15 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/player/stride.gd`, `dash.gd` | Marche, saut et recul, aux nombres de Minecraft ; roulade et dash |
 | `scripts/player/fall.gd`, `dust.gd` | Dégâts de chute ; poussière des pas, des sauts et des glissades |
 | `scripts/player/name_tag.gd`, `aura.gd` | Nom au-dessus de la tête ; contour épais de ce que tient le gravity gun |
+| `scripts/player/orb.gd` | Orbe de capture : pétales de métal miroir |
 | `scripts/player/skid.gd`, `shake.gd` | Glissade au sol ; secousses de la caméra |
 | `scripts/player/gravity_gun.gd`, `beam.gd` | Gravity gun : prises et messages ; ses deux rayons |
 | `scripts/player/rifle.gd`, `shots.gd` | Sniper : modèle et métal miroir ; balles |
-| `scripts/nature/` | Brise, oiseaux, papillons, lucioles, bocal, et les traînées de vent du deltaplane (`ribbon.gd`) |
+| `scripts/nature/` | Brise, oiseaux, papillons, lucioles, bocal, créature des orbes (`tisonnet.gd`), et les traînées de vent du deltaplane (`ribbon.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
+| `scripts/world/pets.gd` | Créatures sorties de leur orbe |
+| `scripts/world/parquet.gd` | Parquet ciré, où la pièce se reflète |
 | `scripts/world/portals.gd` | Paires de portails, une par joueur |
 | `scripts/world/vehicle.gd`, `vehicles.gd` | Un véhicule (modèle, conduite) ; ceux d'une phase (poser, monter, ranger) |
 | `scripts/ui/fonts.gd` | Polices des titres et des textes |
@@ -56,12 +60,13 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `web/chargement.html`, `assets/chargement.png` | Écran de chargement. L'image se refait avec `--shots=<dossier> --only=chargement` |
 | `scripts/ui/ranking.gd` | Classement ; les admins y déplacent les joueurs |
 | `scripts/ui/hero_view.gd`, `lobby_names.gd` | Personnage du menu pause ; joueurs du salon |
-| `scripts/ui/touch_pad.gd`, `flame.gd` | Un bouton tactile ; la flamme qui sert de curseur |
+| `scripts/ui/touch_pad.gd` | Un bouton tactile |
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/glow_button.gd` | Boutons des menus, avec leur lueur sous la souris |
 | `scripts/ui/player_list.gd` | Liste des joueurs de la partie |
 | `scripts/ui/scope.gd` | Lunette du sniper |
 | `scripts/ui/petals.gd` | Traînée de vent et pétales de la souris, dans les menus |
+| `scripts/ui/rummage.gd`, `icons.gd` | Fenêtre de `/invsee` ; dessin de chaque objet |
 | `scripts/ui/screamer.gd` | `/screamer` : choix du fichier, affichage, et seul son du jeu |
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
@@ -73,9 +78,15 @@ Chaque joueur tient le compte de sa propre vie. Un coup est annoncé par `share(
 
 ## Multijoueur
 
+Mourir (`level.gd`) : à terre depuis `RESPAWN` secondes, un joueur ou un passant revient seul, sur décision de l'hôte (`respawn`, `npc_back`). `Corpse.split` coupe alors en deux le corps qu'il laisse.
+
+Orbes (`loot.gd`, `pets.gd`) : le joueur demande `hurl`, l'hôte répond `hurled` et chacun calcule le même vol. L'hôte annonce ensuite la sortie (`orb_out`) ou la capture (`orb_in`). Les créatures marchent chez chacun de leur côté, vers leur ami.
+
+Chalet : l'hôte coupe et rétablit la lumière (`power`). `Level.dark` le dit au reste du jeu.
+
 Passants (`resort.gd`) : chaque appareil les fait marcher de son côté, ils ne sont donc pas exactement au même endroit partout. Leur vie est décidée par l'hôte : celui qui frappe envoie `npc_hit` avec l'endroit où il voit sa victime, l'hôte vérifie et envoie `npc` à tous, qui la remettent là.
 
-Un joueur héberge, les autres se connectent (4 joueurs), en réseau local (ENet) ou par internet (`RelayPeer`). Une partie seul suit exactement le même code : le joueur est son propre hôte.
+Un joueur héberge, les autres se connectent (sans limite de nombre), en réseau local (ENet) ou par internet (`RelayPeer`). Une partie seul suit exactement le même code : le joueur est son propre hôte.
 
 - L'hôte décide de tout ce qui compte : Père Noël, ramassages, serrures, captures, changement de phase.
 - `Net.request("take", …)` : un joueur demande ; l'hôte valide dans `on_request`.
@@ -130,7 +141,7 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 - `public` : parties que leur hôte a ouvertes à tous (`open=1` à la création du salon), sauf si la liste blanche est active.
 - `rooms` et `players` : parties en cours et joueurs, refusé à qui n'est pas admin. Le bouton caché du menu n'est qu'un confort : c'est le serveur qui vérifie.
 - `ranking` : le rang de tous les joueurs, de 0 (HT1) à 9 (LT5). Seuls les admins reçoivent le numéro de chacun, qu'il faut pour `tier`, l'opération qui change un rang. Le relais joint rang et droits à `hi`, `join` et `rights` ; en Wi-Fi, l'hôte les demande au serveur puis les annonce (`Net._rank`).
-- Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 30 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
+- Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 20 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
 - Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Après des essais ratés, la réponse tarde de plus en plus, sans jamais bloquer le joueur ; l'adresse est hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
 - Sans serveur, on joue sans pseudo.
@@ -138,6 +149,10 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 ### Admins
 
 `ADMINS`, dans `accounts.js`, liste les pseudos d'admin. Il n'y a pas de code secret : chacun de ces comptes appartient au premier qui le crée, puis seul son mot de passe l'ouvre. Il faut donc les créer dès la mise en ligne du serveur.
+
+`/invsee` et `/screamer` atteignent aussi un joueur d'une autre partie (`Commands.FAR`). L'admin envoie `call` aux comptes, qui vérifient ses droits, tirent un numéro de ligne et préviennent le joueur : par sa partie s'il en a une, sinon à sa prochaine demande `friends`. Les deux jeux se retrouvent sur `/line/<numéro>`, où tout ce que dit l'un va à l'autre (`Direct`). Pour `/invsee`, chacun ne touche qu'à son propre inventaire : l'admin demande, le jeu de l'autre s'exécute, et l'hôte de sa partie, prévenu par `grant`, l'accepte.
+
+Onglet caché : le navigateur n'y dessine plus. `web/chargement.html` fait alors avancer le jeu par un « worker ». Si la connexion tombe quand même, `Net` continue seul et se reconnecte. Le relais attend 20 s un hôte muet, 5 min un autre joueur, 30 min quelqu'un de seul.
 
 Toute commande passe par `Net._command`, qui refuse les non-admins : une nouvelle commande ajoutée à la liste de `commands.gd` est protégée d'office.
 
@@ -214,11 +229,11 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 
 ## Publier une version
 
-1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
+1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.14.0
-       git push origin v0.14.0
+       git tag v0.15.0
+       git push origin v0.15.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 
