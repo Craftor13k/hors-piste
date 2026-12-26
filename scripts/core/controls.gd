@@ -25,6 +25,7 @@ const LABELS := {
 	"chat": "Chat",
 	"near_chat": "Chat de proximité",
 	"talk": "Parler (maintenir)",
+	"mute": "Couper / rétablir le micro",
 	"pause": "Pause",
 	"slot_1": "Case 1", "slot_2": "Case 2", "slot_3": "Case 3",
 	"slot_4": "Case 4", "slot_5": "Case 5", "slot_6": "Case 6",
@@ -55,6 +56,7 @@ const BASE := {
 	"chat": [KEY_T],
 	"near_chat": [KEY_Y],
 	"talk": [KEY_H],
+	"mute": [KEY_M],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
 	"slot_1": [-MOUSE_BUTTON_XBUTTON2],
 	"slot_2": [KEY_SECTION],
@@ -115,6 +117,7 @@ static func _defaults(french := azerty()) -> Dictionary:
 		all.slot_7.erase(KEY_7)
 		all.forward = [KEY_Z, KEY_UP]
 		all.swap = [KEY_W]
+		all.mute = [KEY_SEMICOLON] # La touche « M ».
 	return all
 
 

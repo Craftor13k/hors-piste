@@ -94,9 +94,7 @@ func _choose(title: String) -> Variant:
 	var made: Variant = (await _from_page(title)) if Game.on_web else (await _from_disk(title))
 	Game.ui_open = false
 	if not hud.menu_open():
-		if Game.on_web and not Game.touch:
-			Game.say("Clique dans le jeu pour reprendre la souris.")
-		elif held:
+		if held and not Game.on_web: # Sinon Main s'en charge.
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	return made
 

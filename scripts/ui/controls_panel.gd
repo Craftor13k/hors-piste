@@ -88,6 +88,7 @@ func _slider(title: String, property: String, low: float, high: float, step: flo
 	var name_label := _label(title, 370)
 	row.add_child(name_label)
 	var slider := HSlider.new()
+	slider.scrollable = false # La molette fait défiler le menu.
 	slider.min_value = low
 	slider.max_value = high
 	slider.step = step
@@ -114,7 +115,7 @@ func _show_details() -> void:
 
 ## Comment le micro s'ouvre ; un clic passe au réglage suivant.
 func _show_mic() -> void:
-	_mic.text = "Micro :  " + ["maintenir « Parler »", "ouvert dès que je parle", "coupé"][Game.mic]
+	_mic.text = "Micro :  " + ["maintenir « Parler »", "ouvert dès que je parle", "coupé"][Game.mic] + ("  (muet)" if Game.muted else "")
 
 
 func _label(text: String, width: float) -> Label:

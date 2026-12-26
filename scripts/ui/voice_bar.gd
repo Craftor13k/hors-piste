@@ -7,6 +7,7 @@ const LINE := 34.0
 
 var names: Array[String] = [] ## Ceux qui parlent, dans l'ordre affiché.
 var mine := false
+var cut := false ## Mon micro est coupé, et il y a des gens à qui parler.
 var _wave := 0.0
 
 
@@ -18,13 +19,20 @@ func _ready() -> void:
 
 func refresh() -> void:
 	mine = Net.voice.talking
+	cut = _is_cut()
 	names.clear()
 	for peer in Net.voice.speaking():
 		names.append(Net.title(peer))
 	queue_redraw()
 
 
+func _is_cut() -> bool:
+	return Net.online and Net.playing and Game.muted
+
+
 func _process(dt: float) -> void:
+	if cut != _is_cut():
+		refresh()
 	if mine or not names.is_empty():
 		_wave += dt
 		queue_redraw()
@@ -32,6 +40,10 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	var y := TOP
+	if cut:
+		_line(y, "Micro coupé", GlowButton.PALE, 0.0)
+		draw_line(Vector2(29, y - 14), Vector2(52, y + 14), GlowButton.RED, 3.0, true)
+		y += LINE
 	if mine:
 		_line(y, "Toi", GlowButton.RED, Net.voice.level)
 		y += LINE

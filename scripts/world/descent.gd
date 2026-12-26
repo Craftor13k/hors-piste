@@ -654,7 +654,7 @@ func _physics_process(dt: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	var motion := event as InputEventMouseMotion
-	if motion and not Game.ui_open and motion.device != InputEvent.DEVICE_ID_EMULATION and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if motion and not Game.ui_open and motion.device != InputEvent.DEVICE_ID_EMULATION and Game.aiming():
 		_look(Game.glance(motion.relative, _stepped))
 
 

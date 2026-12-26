@@ -47,6 +47,13 @@ static func apply() -> void:
 		field.content_margin_left = 14
 		field.content_margin_right = 14
 		theme.set_stylebox(state, "LineEdit", field)
+	for part: String in ["scroll", "grabber", "grabber_highlight", "grabber_pressed"]:
+		var bar := StyleBoxFlat.new()
+		bar.bg_color = Color(GlowButton.PALE, 0.18) if part == "scroll" else Color(GlowButton.RED, 0.8 if part == "grabber" else 1.0)
+		bar.set_corner_radius_all(4)
+		bar.content_margin_left = 4
+		bar.content_margin_right = 4
+		theme.set_stylebox(part, "VScrollBar", bar)
 	for part: String in ["slider", "grabber_area", "grabber_area_highlight"]:
 		var rail := StyleBoxFlat.new()
 		rail.bg_color = Color(GlowButton.PALE, 0.25) if part == "slider" else GlowButton.RED
