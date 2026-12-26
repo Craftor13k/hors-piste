@@ -353,6 +353,7 @@ func _test_cell() -> void:
 	level._crawl(Vector2i(Maze.SHIFT + 12, 5))
 	level.santa.active = true
 	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 14, 5)))
+	level.santa.rotation.y = PI / 2 # Face au joueur : sinon sa ronde l'emmène parfois ailleurs.
 	check(await _until(func() -> bool: return level.downed.has(Net.me()) or level.in_cell(main.player.feet()), 300), "le gardien nous attrape")
 	check(await _until(func() -> bool: return level.in_cell(main.player.feet()), 900), "et nous ramène en cellule")
 	check(level.tune().is_empty(), "sans musique : personne n'en a demandé")
