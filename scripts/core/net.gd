@@ -25,7 +25,7 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const LINKS := 4095 ## Wi-Fi : le plus que Godot accepte. Le jeu, lui, ne limite rien.
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.17"
+const VERSION := "hors-piste-0.18"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
@@ -99,6 +99,7 @@ var _tiers: Dictionary[int, int] = {} ## Wi-Fi : leur rang, vérifié de même.
 var _chat_times: Dictionary[int, int] = {}
 var parcels := Parcels.new() ## Gros envois d'un joueur à un autre.
 var peek := Peek.new() ## /invsee.
+var voice := Voice.new()
 var granted: Dictionary[int, bool] = {} ## Joueurs dont un admin a ouvert l'inventaire.
 var hints: Callable ## hints.call(texte) -> ce que Tab propose pour le dernier mot d'une commande.
 
@@ -109,6 +110,8 @@ func _ready() -> void:
 	add_child(parcels)
 	peek.name = "Peek"
 	add_child(peek)
+	voice.name = "Voice"
+	add_child(voice)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--relay="):
 			relay_url = arg.trim_prefix("--relay=")
@@ -1197,12 +1200,15 @@ func chat(text: String) -> void:
 		_chat.rpc(text)
 
 
+## Où est un joueur, INF si on ne le sait pas.
+func where(peer: int) -> Vector3:
+	return _level.spot(peer) if _level and _level.has_method("spot") else Vector3.INF
+
+
 ## Distance d'un joueur, INF si on ne sait pas où il est.
 func distance_to(peer: int) -> float:
-	if _level == null or not _level.has_method("spot"):
-		return INF
-	var here: Vector3 = _level.spot(me())
-	var there: Vector3 = _level.spot(peer)
+	var here := where(me())
+	var there := where(peer)
 	return here.distance_to(there) if here.is_finite() and there.is_finite() else INF
 
 
@@ -1235,6 +1241,20 @@ func _near_chat(id: int, text: String) -> void:
 
 func _show_near(sender: int, text: String) -> void:
 	near_received.emit(title(sender), text, Look.coat(look(sender)).lightened(0.35), is_admin(sender), tier(sender))
+
+
+## Un paquet de ma voix, pour ces joueurs seulement.
+func speak(listeners: Array[int], data: PackedByteArray) -> void:
+	if online and _linked():
+		for peer in listeners:
+			_voice.rpc_id(_wire_of(peer), epoch, data)
+
+
+## Sur son propre canal : un paquet perdu ne retarde pas les positions.
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
+func _voice(id: int, data: PackedByteArray) -> void:
+	if id == epoch:
+		voice.hear(_sender(), data)
 
 
 ## Envoie une commande à l'hôte.

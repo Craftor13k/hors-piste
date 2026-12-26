@@ -61,6 +61,7 @@ var _home := false
 var _last_point := Vector2.ZERO ## Dernière position du doigt qui regarde.
 var _keypad := GridContainer.new()
 var _health := HealthBar.new()
+var _voices := VoiceBar.new()
 var _danger := Danger.new()
 var _down := Label.new()
 var _closed_at := -9999
@@ -116,6 +117,7 @@ func _ready() -> void:
 	_root.move_child(_scope, 0)
 	_root.add_child(_crosshair)
 	_root.add_child(_health)
+	_root.add_child(_voices)
 	_rocket.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_rocket.offset_left = -130
 	_rocket.offset_right = 130
@@ -870,7 +872,7 @@ func _build_touch() -> void:
 		_knob.draw_rect(Rect2(-11, -11, 22, 22), GlowButton.PALE, false, 2.0)
 		_knob.draw_rect(Rect2(-4, -4, 8, 8), GlowButton.RED))
 	_touch.add_child(_knob)
-	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)], ["dash", "Roulade", Vector2(-250, -220)],
+	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)], ["dash", "Roulade", Vector2(-250, -220)], ["talk", "Parler", Vector2(-250, -350)],
 			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["near_chat", "Proches", 3.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
@@ -897,6 +899,8 @@ func _build_touch() -> void:
 
 ## En véhicule, ou avec une arme en main, des boutons changent de rôle et de nom.
 func _name_touch(player: Player) -> void:
+	var talk: TouchPad = _touch.get_children().filter(func(child: Node) -> bool: return child.get_meta("id", "") == "talk")[0]
+	talk.visible = editor.opened or (Net.online and Game.mic == Voice.Mode.HOLD)
 	if not _touch.visible or editor.opened:
 		return
 	var names := {"run": "Fusée"} if Game.rocket >= 0.0 else {}

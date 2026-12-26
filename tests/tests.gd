@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -1097,6 +1097,24 @@ func _screenshots(folder: String) -> void:
 		main.level._drive_off()
 		await get_tree().create_timer(1.0).timeout
 		await _shot(folder, "e_depart")
+	elif only == "voix":
+		await _open("ski")
+		Net.voice.set_process(false) # Sinon il se tait aussitôt : personne ne parle.
+		Net.voice.talking = true
+		Net.voice.level = 0.7
+		main.hud._voices.names.assign(["Lila", "Noa_92"])
+		main.hud._voices.mine = true
+		await _shot(folder, "voix_jeu")
+		Net.voice.talking = false
+		Net.voice.set_process(true)
+		main._title()
+		main.hud._controls.pressed.emit()
+		await _shot(folder, "voix_reglages")
+		Game.touch = true
+		await _open("ski")
+		Net.online = true
+		await _shot(folder, "voix_doigt")
+		Net.online = false
 	elif only == "sacs":
 		await _open("ski")
 		for spec: Array in [["Pile", 7], ["Marteau", 1], [Game.JAR, 3], ["Clé du garage", 1], ["Casque", 1]]:
@@ -2786,6 +2804,27 @@ func _test_net(hosting: bool, online: bool) -> void:
 		Net.chat("fini")
 		main.player.place(home)
 		await get_tree().create_timer(0.5).timeout
+	# La voix : entendue de près, jamais de loin.
+	if hosting:
+		check(await _until(func() -> bool: return Net.voice.speaking() == [foe], 1200), "la voix de l'autre arrive de près")
+		check(await _until(func() -> bool: return lines.any(func(line: String) -> bool: return line.ends_with("|loin")), 1200), "il s'éloigne")
+		await get_tree().create_timer(0.6).timeout
+		var count: int = Net.voice.heard
+		check(await _until(func() -> bool: return lines.any(func(line: String) -> bool: return line.ends_with("|tu")), 1200), "il a fini de parler")
+		check(Net.voice.heard == count, "de loin, aucun paquet n'arrive (%d, puis %d)" % [count, Net.voice.heard])
+	else:
+		var beside := Transform3D(Basis.IDENTITY, Net.where(foe) + Vector3(4, 0.1, 0))
+		await _say(12, beside)
+		var away := Transform3D(Basis.IDENTITY, main.level.ground(Vector3(24, 0, beside.origin.z - 80)) + Vector3.UP * 0.1)
+		main.player.place(away)
+		await _frames(10)
+		Net.chat("loin")
+		await get_tree().create_timer(1.0).timeout
+		await _say(12, away)
+		await get_tree().create_timer(1.1).timeout
+		Net.chat("tu")
+		main.player.place(home)
+		await get_tree().create_timer(0.5).timeout
 	lines.clear()
 	# Bousculade partagée, déclenchée par l'invité.
 	var victim: Figure = main.level._crowd[3].node
@@ -4446,6 +4485,126 @@ func _double_jump() -> void:
 	await _press(KEY_SPACE)
 	await _press(KEY_SPACE)
 	await _frames(2)
+
+
+## Une voix de synthèse : des voyelles qui montent et descendent. part : de 0 à 1.
+func _hum(seconds: float, rate: float, part: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in int(seconds * rate):
+		var t := i / rate
+		var value := 0.6 * sin(TAU * 160.0 * t) + 0.3 * sin(TAU * 480.0 * t) + 0.1 * sin(TAU * 1300.0 * t)
+		out.append(Vector2.ONE * value * part * (0.7 + 0.3 * sin(TAU * 3.0 * t)))
+	return out
+
+
+## Fait parler ce joueur sans ouvrir de micro, tenu à cet endroit : la pente l'emporterait.
+func _say(packets: int, at: Transform3D) -> void:
+	var voice: Voice = Net.voice
+	for i in packets:
+		main.player.place(at)
+		voice._wanted = true
+		voice.take(_hum(0.06, 16000.0, 0.5), 16000.0)
+		await get_tree().create_timer(0.06).timeout
+
+
+## Voix de proximité. Aucun micro n'est ouvert : on donne les échantillons soi-même.
+func _test_voice() -> void:
+	var voice: Voice = Net.voice
+	# Compression.
+	var clean := PackedFloat32Array()
+	for pair in _hum(0.06 * 3, Voice.RATE, 0.5):
+		clean.append(pair.x)
+	var state := [0, 0]
+	var error := 0.0
+	var power := 0.0
+	for k in 3:
+		var piece := clean.slice(k * Voice.FRAME, (k + 1) * Voice.FRAME)
+		var data := Voice.encode(piece, state)
+		check(data.size() == Voice.PACKET, "un paquet fait %d octets" % data.size())
+		var back := Voice.decode(data) # Chacun se lit seul, même si le précédent s'est perdu.
+		for i in Voice.FRAME:
+			if k > 0: # Le tout premier s'adapte encore.
+				error += (back[i].x - piece[i]) ** 2
+				power += piece[i] ** 2
+	check(error < power / 100.0, "la voix reste nette (bruit : %.2f %%)" % (100.0 * error / power))
+	# Ce paquet vient de la page web, où il se lit en 960 valeurs de même somme.
+	var sum := 0
+	for pair in Voice.decode(Marshalls.base64_to_raw("uzE+AK8iEYCZmgkxRTMjkM3Mu6sJECGA683Lu5oQQkMiAKq8mkBFRSMjAoiqmiBFRCMCqdy8upoIIRGo3rytmwoQMyQCqMusiVJFNEMhgJiZCUJUMzOBys27q4kgIoHrzcy6mgkhQxKAysurGEVFMzMSiJqKIEY1MxOQvL6rmggiIqjezKyrmgAyIwK5zquLQFQ0JBMBiZoIUjU1MhGpvL2qiSEyAtrOzKurCRAjIqD7y7oJUkQkMxGAmZkwVUQzIwC6vayKGDIjke3My7uaCCEiAcrNy5oYY0MkIgGJmghSRUMzEoi7vaoJMTQiud+8vKuKECESqOzLu4owRTQkEYCZmSBVNEQSAZirrJkgQzMB6828u6uIESKB282sq4gyNjQiAZiqCWJFUzISganLmggyRRKQ6728q4oIEgKozrysmhhSQzMSiKqaKFZENCISiLqrijFGIwPI3Lysm4kBEoDavb26mSE0NSIBqbqKUkZEIyOBmKuqKHNDMoHazKy7mQgREbjdzLuriDI1JAKQuqsZZURDMxKAqaqJQkVDEpDry6yqiQESgNrNy7uaADM1IoG5vKoxVzQ0IwKYqZogZEMzArjNvKyZCBERqN28zJqJECMkEajLu4ljRTQzIwCZqglTRQ==")):
+		sum = (sum * 31 + roundi(pair.x * 32767.0) + 40000) % 1000003
+	check(sum == 451405, "un paquet du navigateur se lit pareil sur PC et téléphone")
+	check(Voice.decode(PackedByteArray([1, 2, 3])).is_empty(), "un paquet abîmé est ignoré")
+	check(Voice.loudness(1.0) == 1.0 and Voice.loudness(Voice.REACH) == 0.0 and Voice.loudness(8.0) > Voice.loudness(15.0) and Voice.loudness(15.0) > 0.05, "plus on est loin, moins on entend")
+	# Parler.
+	await _open("chalet")
+	main.level.santa.active = false
+	var player: Player = main.player
+	Game.mic = Voice.Mode.HOLD
+	voice.sent = 0
+	voice._wanted = false
+	voice.take(_hum(0.3, 48000.0, 0.5), 48000.0)
+	check(voice.sent == 0 and not voice.talking, "sans appuyer, rien ne part")
+	for rate: float in [48000.0, 44100.0, 16000.0]:
+		voice.sent = 0
+		voice._samples.clear()
+		voice._raw.clear()
+		voice._at = 0.0
+		voice._wanted = true
+		for i in 10:
+			voice.take(_hum(0.06, rate, 0.5), rate)
+		check(voice.sent in [9, 10] and voice.talking, "micro à %d Hz : dix paquets en 0,6 s (%d)" % [rate, voice.sent])
+	Game.mic = Voice.Mode.OPEN
+	voice.talking = false
+	voice._left = 0.0
+	voice.sent = 0
+	voice.take(_hum(0.3, 16000.0, 0.004), 16000.0)
+	check(voice.sent == 0, "micro ouvert : le silence ne part pas")
+	voice.take(_hum(0.3, 16000.0, 0.4), 16000.0)
+	check(voice.sent > 0, "mais la voix, si")
+	voice._wanted = false
+	await _frames(2)
+	check(not voice.talking, "seul dans sa partie, on ne parle à personne")
+	# Écouter.
+	var packet := Voice.encode(clean.slice(Voice.FRAME, 2 * Voice.FRAME), [0, 30])
+	var other := _fake_player(player.global_position + Vector3(4, 0, 0))
+	Net._names[99] = "Lila"
+	other.set_physics_process(false)
+	other.set_process(false)
+	other.global_position = player.global_position + Vector3(4, 0, 0)
+	voice.hear(99, packet)
+	var bar: VoiceBar = main.hud._voices
+	check(voice.speaking() == [99] and bar.names == ["Lila"], "de près, on l'entend et son nom s'affiche %s" % [bar.names])
+	var near_volume: float = voice._speakers[99].mouth.volume_linear
+	other.global_position = player.global_position + Vector3(15, 0, 0)
+	voice.hear(99, packet)
+	check(voice._speakers[99].mouth.volume_linear < near_volume * 0.5, "de plus loin, moins fort")
+	check(await _until(func() -> bool: return bar.names.is_empty(), 90), "son nom s'efface quand il se tait")
+	other.global_position = player.global_position + Vector3(Voice.REACH + 2.0, 0, 0)
+	voice.hear(99, packet)
+	check(voice.speaking().is_empty(), "trop loin, on n'entend rien")
+	other.global_position = player.global_position + Vector3(4, 0, 0)
+	Game.voices = 0.0
+	voice.hear(99, packet)
+	check(voice.speaking().is_empty(), "volume des voix à zéro : rien non plus")
+	Game.voices = 1.0
+	voice._forget(99)
+	check(voice._speakers.is_empty(), "un joueur parti est oublié")
+	other.free()
+	# Réglage.
+	main._title()
+	main.hud._controls.pressed.emit()
+	Game.mic = Voice.Mode.HOLD
+	main.hud._panel._wait_for("")
+	check(main.hud._panel._mic.text.contains("maintenir"), "par défaut, le micro attend qu'on appuie")
+	main.hud._panel._mic.pressed.emit()
+	main.hud._panel._mic.pressed.emit()
+	check(Game.mic == Voice.Mode.OFF and main.hud._panel._mic.text.contains("coupé"), "et il peut être coupé")
+	Net.online = true
+	Net.playing = true
+	check(not voice._may_talk(), "coupé, il ne s'ouvre jamais")
+	Net.online = false
+	Net.playing = false
+	Game.mic = Voice.Mode.HOLD
+	main._title()
 
 
 ## Saut, /gm, vol, inventaire créatif.

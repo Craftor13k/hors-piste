@@ -96,6 +96,8 @@ var sfx := 1.0:
 	set(value):
 		sfx = value
 		_set_bus(SFX, value)
+var voices := 1.0 ## Volume de la voix des autres.
+var mic := Voice.Mode.HOLD
 var last_rumble := 0.0
 var rocket := -1.0 ## Réserve de la fusée du deltaplane, -1 ailleurs.
 var _listening := false ## La page suit l'inclinaison du téléphone.
@@ -149,6 +151,8 @@ func _ready() -> void:
 		fov = _number(settings.get_value("commandes", "fov", 75.0), 50.0, 100.0, 75.0)
 		music = _number(settings.get_value("son", "volume_musique", minf(1.0, _number(settings.get_value("son", "musique", 1.0), 0.0, 1.0, 1.0) / LOUDEST)), 0.0, 1.0, 1.0)
 		sfx = _number(settings.get_value("son", "bruitages", 1.0), 0.0, 1.0, 1.0)
+		voices = _number(settings.get_value("son", "voix", 1.0), 0.0, 1.0, 1.0)
+		mic = int(_number(settings.get_value("son", "micro", Voice.Mode.HOLD), 0.0, 2.0, 0.0)) as Voice.Mode
 		look = Look.clean(settings.get_value("joueur", "look", []))
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
 		if can_fullscreen and not on_web and settings.get_value("display", "fullscreen", false):
@@ -239,6 +243,8 @@ func save_settings() -> void:
 	settings.set_value("commandes", "fov", fov)
 	settings.set_value("son", "volume_musique", music)
 	settings.set_value("son", "bruitages", sfx)
+	settings.set_value("son", "voix", voices)
+	settings.set_value("son", "micro", mic)
 	Controls.save_to(settings)
 	settings.save(SETTINGS)
 
