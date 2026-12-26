@@ -6,13 +6,16 @@ extends Node3D
 signal caught(victim: Node3D)
 signal spotted(victim: Node3D)
 
-enum State { PATROL, INVESTIGATE, CHASE, SEARCH }
+enum State { PATROL, INVESTIGATE, CHASE, SEARCH, DAZED }
 
 const SPEED := {State.PATROL: 1.6, State.INVESTIGATE: 2.5, State.CHASE: 3.9, State.SEARCH: 2.0}
 const VIEW_DISTANCE := 13.0
 const VIEW_COS := 0.42
 const CATCH_DISTANCE := 1.3
 const CLOSET_DISTANCE := 2.1
+const STRIDE := 0.95 ## Mètres entre deux de ses pas, qui font trembler le plancher.
+const DAZE := 5.0 ## Secondes à genoux après une balle…
+const TOUGH := 20.0 ## … puis avant qu'une autre puisse l'arrêter.
 
 var state := State.PATROL
 var maze: Maze
@@ -20,7 +23,6 @@ var active := true
 var puppet := false
 var _path := PackedVector3Array()
 var _figure := Figure.santa()
-var _bells: AudioStreamPlayer3D
 var _breath: CPUParticles3D
 var _breath_in := 1.0
 var _prey: Node3D
@@ -29,10 +31,16 @@ var _last_seen := Vector3.ZERO
 var _unseen := 99.0
 var _wait := 0.0
 var _search_left := 0.0
-var _stride := 0.0
 var _repath := 0.0
 var _net_position := Vector3.ZERO
 var _net_yaw := 0.0
+var _towed := 0.0 ## Secondes pendant lesquelles un gravity gun le tient encore.
+var _airborne := false
+var _fall := Vector3.ZERO
+var _strode := 0.0
+var _dazed := 0.0
+var _tough := 0.0
+var _bow := 0.0 ## 1 : à genoux.
 
 
 func _ready() -> void:
@@ -43,22 +51,22 @@ func _ready() -> void:
 	lantern.omni_range = 6
 	lantern.position = Vector3(0.5, 1.1, -0.5)
 	add_child(lantern)
-	_bells = Sfx.emitter(self, "bell", 4.0)
 	_breath = Fx.breath(_figure.head(), Vector3(0, -0.05, -0.34))
 	_net_position = global_position
 
 
 func hear(where: Vector3, radius: float) -> void:
-	if not active or puppet or state == State.CHASE or global_position.distance_to(where) > radius:
+	if not active or puppet or state in [State.CHASE, State.DAZED] or global_position.distance_to(where) > radius:
 		return
 	state = State.INVESTIGATE
 	_wait = 0.0
 	_go_to(where)
 
 
-## Il ne peut ni voir ni toucher un joueur en créatif ou invisible.
+## Il ne peut ni voir ni toucher un joueur en créatif, invisible ou caché.
 func _ignored(target: Node3D) -> bool:
-	return target.invisible or Net.is_creative((target as Avatar).peer if target is Avatar else Net.me())
+	var peer := (target as Avatar).peer if target is Avatar else Net.me()
+	return target.invisible or Net.is_creative(peer) or Net.is_vanished(peer)
 
 
 func _hittable(target: Node3D) -> bool:
@@ -100,12 +108,76 @@ func touches(target: Node3D) -> bool:
 
 func reset_to(where: Vector3) -> void:
 	global_position = where
+	_airborne = false
 	state = State.PATROL
 	_path.clear()
 	_prey = null
 	_saw_hiding = false
 	_unseen = 99.0
 	_wait = 1.0
+
+
+## Hôte : une balle le met à genoux. Faux s'il a encore la rage de la précédente.
+func daze() -> bool:
+	if not active or puppet or _tough > 0.0:
+		return false
+	state = State.DAZED
+	_dazed = DAZE
+	_tough = DAZE + TOUGH
+	_path.clear()
+	_prey = null
+	return true
+
+
+func redden() -> void:
+	_figure.redden()
+
+
+## À genoux, penché en avant ; il se redresse en grondant.
+func _kneel(dt: float) -> void:
+	_bow = lerpf(_bow, 1.0 if state == State.DAZED else 0.0, minf(1.0, 6.0 * dt))
+	_figure.rotation.x = -0.42 * _bow
+	_figure.position.y = -0.36 * _bow
+	if state == State.DAZED:
+		_figure.pose(1.1, 0.35 + 0.1 * sin(Time.get_ticks_msec() * 0.004))
+
+
+## Pris par un gravity gun, il se débat sans pouvoir attraper personne.
+func tow(feet: Vector3, dt: float) -> void:
+	_towed = 0.25
+	_airborne = true
+	_fall = Vector3.ZERO
+	global_position = global_position.lerp(feet, minf(1.0, 9.0 * dt))
+	_figure.pose(0.5 * sin(Time.get_ticks_msec() * 0.012), 2.5)
+
+
+func toss(push: Vector3) -> void:
+	_towed = 0.0
+	_fall = push.limit_length(9.0)
+
+
+## Il retombe là où on l'a lâché, puis cherche qui lui a fait ça.
+func _drop(dt: float) -> void:
+	_fall.y -= 18.0 * dt
+	var step := Vector3(_fall.x, 0, _fall.z) * dt
+	if _blocked(global_position + Vector3.UP, global_position + Vector3.UP + step + step.normalized() * 0.5):
+		_fall = Vector3(0, _fall.y, 0)
+		step = Vector3.ZERO
+	global_position += step
+	var under := Maze.ground(global_position)
+	if Maze.symbol(Maze.cell_of(global_position)) in Maze.HOLES:
+		under -= Maze.STOREY # Au-dessus du balcon, il tombe à l'étage du bas.
+	global_position.y += _fall.y * dt
+	if global_position.y > under:
+		return
+	global_position.y = under
+	_airborne = false
+	if not maze.walkable(Maze.cell_of(global_position)):
+		global_position = maze.graph.get_point_position(maze.graph.get_closest_point(global_position))
+	state = State.SEARCH
+	_search_left = 8.0
+	_last_seen = global_position
+	_path.clear()
 
 
 ## État reçu de l'hôte.
@@ -120,10 +192,25 @@ func _physics_process(dt: float) -> void:
 	if _breath_in <= 0.0:
 		_breath_in = 1.4 if state == State.CHASE else 2.6
 		_breath.restart()
+	_kneel(dt)
 	if puppet:
 		_replay(dt)
 		return
+	_tough -= dt
+	if _towed > 0.0:
+		_towed -= dt
+		return
+	if _airborne:
+		_drop(dt)
+		return
 	if not active:
+		return
+	if state == State.DAZED:
+		_dazed -= dt
+		if _dazed <= 0.0: # Il cherche d'abord d'où venait la balle.
+			state = State.SEARCH
+			_search_left = 10.0
+			_last_seen = global_position
 		return
 	_unseen += dt
 	_repath -= dt
@@ -161,7 +248,7 @@ func _physics_process(dt: float) -> void:
 
 ## Étage d'un joueur pris au hasard : sa ronde ne l'éloigne jamais trop.
 func _busy_storey() -> int:
-	var players := get_tree().get_nodes_in_group("players")
+	var players := get_tree().get_nodes_in_group("players").filter(func(node: Node) -> bool: return not Net.is_vanished((node as Avatar).peer if node is Avatar else Net.me()))
 	return Maze.storey_at(players.pick_random().global_position.y) if not players.is_empty() else -1
 
 
@@ -238,7 +325,19 @@ func _follow(dt: float) -> void:
 	if not direct and global_position.distance_to(next) < 0.05:
 		_path.remove_at(0)
 	global_position.y = Maze.ground(global_position)
-	_walk_sound(dt, step)
+	_figure.walk(dt, step / dt)
+	_stomp(step)
+
+
+## Il est lourd : près de lui, chaque pas secoue la vue.
+func _stomp(step: float) -> void:
+	_strode += step
+	if _strode < STRIDE:
+		return
+	_strode = 0.0
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Player:
+			(node as Player).shake_from(global_position, 0.42 if state == State.CHASE else 0.32, 11.0)
 
 
 func _replay(dt: float) -> void:
@@ -248,13 +347,8 @@ func _replay(dt: float) -> void:
 	else:
 		global_position = before.lerp(_net_position, minf(1.0, 12.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _net_yaw, minf(1.0, 12.0 * dt))
-	_walk_sound(dt, minf(before.distance_to(global_position), 0.2))
-
-
-func _walk_sound(dt: float, step: float) -> void:
+	if state == State.DAZED:
+		return
+	var step := minf(before.distance_to(global_position), 0.2)
 	_figure.walk(dt, step / dt)
-	_stride += step
-	if _stride > 1.7:
-		_stride = 0.0
-		_bells.pitch_scale = randf_range(0.85, 1.05)
-		_bells.play()
+	_stomp(step)

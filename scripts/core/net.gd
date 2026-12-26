@@ -23,10 +23,11 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.10"
+const VERSION := "hors-piste-0.11"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
+const SHY_TIME := 8000 ## Millisecondes laissées à l'hôte pour vérifier un admin caché.
 const SYSTEM := Color("ffc25c")
 const REFUSALS := {
 	"none": "Aucune partie avec ce code.",
@@ -79,28 +80,38 @@ var commands: Callable ## commands.call(joueur, texte) -> réponse ; défini par
 ## own_commands.call(texte) -> bool : vrai si la commande se traite chez l'expéditeur.
 var own_commands: Callable
 var creative: Dictionary[int, bool] = {} ## Joueurs en mode créatif.
+var vanishing := false ## Mon interrupteur : il reste mis d'une partie à l'autre.
+var vanished: Dictionary[int, bool] = {} ## Admins cachés, vérifiés par l'hôte.
+var _wishes: Dictionary[int, bool] = {} ## Hôte : qui a demandé à se cacher.
+var _shy: Dictionary[int, int] = {} ## Arrivé en se disant caché : cru le temps que l'hôte vérifie.
 var _rights_time := -9999
 var _rights_waiting := false
 var _looks: Dictionary[int, Array] = {}
 var _names: Dictionary[int, String] = {} ## Wi-Fi : pseudos annoncés par les joueurs.
 var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du serveur.
 var _chat_times: Dictionary[int, int] = {}
+var parcels := Parcels.new() ## Gros envois d'un joueur à un autre.
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	parcels.name = "Parcels" # Le même chemin chez tous, pour les appels à distance.
+	add_child(parcels)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--relay="):
 			relay_url = arg.trim_prefix("--relay=")
 	multiplayer.peer_connected.connect(func(id: int) -> void:
 		_watch(id)
-		_profile.rpc_id(id, Game.look, Account.title)
+		_profile.rpc_id(id, Game.look, Account.title, vanishing)
 		roster_changed.emit())
 	multiplayer.peer_disconnected.connect(_on_wire_left)
 	multiplayer.connected_to_server.connect(func() -> void:
 		if _relay == null:
 			_on_connected())
 	Account.changed.connect(_on_account_changed)
+	Account.changed.connect(func() -> void:
+		if vanishing and not Account.admin:
+			vanish(false))
 	multiplayer.connection_failed.connect(_on_refused)
 	multiplayer.server_disconnected.connect(_on_server_lost)
 
@@ -151,6 +162,11 @@ func _connected() -> bool:
 	return multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
+## La connexion a déjà des octets en attente.
+func crowded() -> bool:
+	return _relay != null and _relay.crowded()
+
+
 ## Faux pendant un changement d'hôte : rien ne peut lui être envoyé.
 func _linked() -> bool:
 	return not online or (_connected() and (is_host() or _wire_of(host_id) in multiplayer.get_peers()))
@@ -165,6 +181,24 @@ func peers() -> Array[int]:
 			if id not in ids:
 				ids.append(id)
 	ids.sort()
+	return ids
+
+
+## Ceux qui comptent dans la partie : tout le monde, sauf les admins cachés.
+func crew() -> Array[int]:
+	var ids: Array[int] = []
+	for id in peers():
+		if not is_vanished(id):
+			ids.append(id)
+	return ids if not ids.is_empty() else peers()
+
+
+## Ceux que je peux connaître : moi, et les joueurs présentés qui ne se cachent pas.
+func seen() -> Array[int]:
+	var ids: Array[int] = []
+	for id in peers():
+		if id == me() or (known(id) and not is_vanished(id)):
+			ids.append(id)
 	return ids
 
 
@@ -200,7 +234,7 @@ func _on_account_changed() -> void:
 	_last_title = Account.title
 	if not online or not _connected():
 		return
-	_profile.rpc(Game.look, Account.title)
+	_profile.rpc(Game.look, Account.title, vanishing)
 	if _relay:
 		_relay.refresh_rights()
 	roster_changed.emit()
@@ -220,6 +254,50 @@ func is_boss(peer: int) -> bool:
 
 func is_creative(peer: int) -> bool:
 	return creative.get(peer, false)
+
+
+## Un admin caché : personne ne le voit, et rien ne doit parler de lui aux autres.
+func is_vanished(peer: int) -> bool:
+	return vanished.get(peer, false) or Time.get_ticks_msec() < _shy.get(peer, 0)
+
+
+## L'interrupteur des admins.
+func vanish(on: bool) -> void:
+	vanishing = on and Account.admin
+	if _relay:
+		_relay.hide_me(vanishing)
+	if _linked():
+		_vanish.rpc_id(_wire_of(host_id), vanishing)
+
+
+## Rejoué à chaque partie rejointe et à chaque phase, si ce n'est pas déjà fait.
+func _vanish_again() -> void:
+	if vanishing and not vanished.get(me(), false):
+		vanish(true)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _vanish(on: bool) -> void:
+	if is_host():
+		_wishes[_sender()] = on
+		_grant_vanish(_sender())
+
+
+## Hôte : seul un admin vérifié se cache ; il réapparaît s'il ne l'est plus.
+func _grant_vanish(peer: int) -> void:
+	var on: bool = _wishes.get(peer, false) and is_admin(peer)
+	if on != vanished.get(peer, false):
+		_vanished.rpc(peer, on)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _vanished(peer: int, on: bool) -> void:
+	if not _from_host():
+		return
+	vanished[peer] = on
+	_shy.erase(peer)
+	roster_changed.emit()
+	_check_ready()
 
 
 ## Après /op ou /deop : tout le monde redemande ses droits au serveur.
@@ -260,10 +338,12 @@ func _send_proof() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _profile(new_look: Array, name: String) -> void:
+func _profile(new_look: Array, name: String, shy: bool) -> void:
 	var sender := _sender()
 	_looks[sender] = Look.clean(new_look)
 	_names[sender] = clean_text(name).left(16)
+	if shy and not _shy.has(sender) and not vanished.has(sender):
+		_shy[sender] = Time.get_ticks_msec() + SHY_TIME
 	roster_changed.emit()
 
 
@@ -277,6 +357,7 @@ func _prove(ticket: String) -> void:
 	if online and sender in peers() and who.has("ok"):
 		_names[sender] = str(who.name)
 		_admins[sender] = who.get("admin") == true
+		_grant_vanish(sender)
 		roster_changed.emit()
 
 
@@ -291,6 +372,7 @@ func host(port := PORT) -> bool:
 	online = true
 	_port = port
 	_greeted = true
+	_vanish_again()
 	_announce()
 	roster_changed.emit()
 	return true
@@ -342,6 +424,9 @@ func _open_room(code: String, hosting: bool) -> bool:
 	_relay = peer
 	peer.rights_changed.connect(func() -> void:
 		Account.refresh()
+		if is_host():
+			for id: int in _wishes.keys():
+				_grant_vanish(id)
 		roster_changed.emit())
 	peer.host_changed.connect(_change_host)
 	# Différé : pendant la lecture, Godot ne connaît pas encore les autres joueurs.
@@ -396,6 +481,10 @@ func leave() -> void:
 	_names.clear()
 	_admins.clear()
 	creative.clear()
+	vanished.clear()
+	_wishes.clear()
+	_shy.clear()
+	parcels.forget()
 
 
 func _fail(reason: String) -> void:
@@ -416,6 +505,8 @@ func _on_connected() -> void:
 	elif _relay == null:
 		_my_id = multiplayer.get_unique_id() # Illisible une fois l'hôte parti.
 	_say_hello()
+	if is_host():
+		_vanish_again()
 	roster_changed.emit()
 	if room.is_empty():
 		_send_proof()
@@ -445,7 +536,7 @@ func _hello(version: String, old_id: int, _their_epoch: int) -> void:
 	var id := _id_of(wire)
 	if _relay == null and not back and not await _may_enter(id):
 		return
-	var now := {"playing": playing, "phase": phase, "seed": level_seed, "epoch": epoch, "creative": creative, "snap": {}, "door": [banned, whitelist, _invited]}
+	var now := {"playing": playing, "phase": phase, "seed": level_seed, "epoch": epoch, "creative": creative, "vanished": vanished, "snap": {}, "door": [banned, whitelist, _invited]}
 	if playing and _level and _level.has_method("snapshot"):
 		now.snap = _level.call("snapshot")
 	_welcome.rpc_id(wire, now)
@@ -527,6 +618,9 @@ func _welcome(now: Dictionary) -> void:
 	creative.clear()
 	for id: int in now.creative:
 		creative[id] = now.creative[id] == true
+	for id: int in now.vanished:
+		vanished[id] = now.vanished[id] == true
+	_vanish_again()
 	if now.playing:
 		var restore := ["restore", host_id, "", [now.snap]]
 		if now.epoch != epoch or not playing:
@@ -554,12 +648,14 @@ func _change_host(id: int) -> void:
 	if is_host():
 		_greeted = true
 		_joining = 0.0
+		_wishes = vanished.duplicate()
 		_tell_relay()
 		if _level and _level.has_method("take_over"):
 			_level.call("take_over")
 	elif not _greeted and _relay:
 		_say_hello() # L'ancien hôte est parti avant de nous répondre.
-	_notice_here("Tu es maintenant l'hôte de la partie." if is_host() else "%s est maintenant l'hôte de la partie." % title(id))
+	if is_host() or not is_vanished(id):
+		_notice_here("Tu es maintenant l'hôte de la partie." if is_host() else "%s est maintenant l'hôte de la partie." % title(id))
 	roster_changed.emit()
 	if not _my_ready.is_empty():
 		ready_for(_my_ready)
@@ -682,6 +778,8 @@ func _on_peer_left(peer: int) -> void:
 	peer_left.emit(peer)
 	if _level and _level.has_method("on_peer_left"):
 		_level.call("on_peer_left", peer)
+	for list: Dictionary in [vanished, _wishes, _shy]:
+		list.erase(peer)
 	_check_ready()
 
 
@@ -767,7 +865,7 @@ func _process(dt: float) -> void:
 
 ## Ce que voient ceux qui cherchent une partie sur le Wi-Fi.
 func _card() -> String:
-	return VERSION + "\n" + JSON.stringify({"name": title(me()), "count": peers().size(), "playing": playing})
+	return VERSION + "\n" + JSON.stringify({"name": title(crew()[0] if is_vanished(me()) else me()), "count": crew().size(), "playing": playing})
 
 
 func _shout(text: String, port: int) -> void:
@@ -817,6 +915,7 @@ func _tell_relay() -> void:
 ## Appelé quand le niveau est construit : rejoue les messages arrivés avant.
 func attach(level: Node) -> void:
 	_level = level
+	_vanish_again()
 	var pending := _queue
 	_queue = []
 	for entry in pending:
@@ -850,10 +949,13 @@ func _ready_up(next: String, id: int) -> void:
 func _check_ready() -> void:
 	if not is_host() or _ready_next.is_empty() or _ready_peers.is_empty():
 		return
-	if _ready_peers.size() >= peers().size():
+	# On n'attend pas un admin caché, et on ne dit pas qu'il est là.
+	var needed := crew()
+	var count := _ready_peers.filter(func(peer: int) -> bool: return peer in needed).size()
+	if count >= needed.size():
 		travel(_ready_next)
-	else:
-		_waiting.rpc(_ready_peers.size(), peers().size())
+	elif count > 0:
+		_waiting.rpc(count, needed.size())
 
 
 @rpc("any_peer", "call_local", "reliable")

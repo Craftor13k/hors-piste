@@ -74,10 +74,13 @@ var people := GamesPanel.new()
 var publics := GamesPanel.new()
 var _create: Button
 var _public := CheckButton.new() ## Partie publique ou privée.
+var _vanish := CheckButton.new() ## Pour les admins, sur tous les menus.
 var editor := TouchEditor.new()
 var _code := ""
 var _paused := false
 var _crosshair := Control.new()
+var _scope := Scope.new()
+var petals: Petals
 var _touch := Node2D.new()
 var _knob := Sprite2D.new()
 var _stick_finger := -1
@@ -99,6 +102,8 @@ func _ready() -> void:
 	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_crosshair.draw.connect(_draw_crosshair)
+	_root.add_child(_scope)
+	_root.move_child(_scope, 0)
 	_root.add_child(_crosshair)
 	_root.add_child(_health)
 	_rocket.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -144,6 +149,7 @@ func _ready() -> void:
 	editor.setup(self)
 	editor.closed.connect(_leave_editor)
 	add_child(editor)
+	petals = Petals.create(self, browsing) # En dernier : au-dessus de tous les menus.
 	Game.objective_changed.connect(func(text: String) -> void: _objective.text = text)
 	Game.prompt_changed.connect(func(text: String) -> void:
 		_prompt.text = "" if text.is_empty() else ("[Agir]  " if _touch.visible else "[%s]  " % Controls.name_of("interact")) + text
@@ -232,14 +238,9 @@ func _build_menu() -> void:
 	_online = _item("Créer la partie", true)
 	_with_code = _item("Rejoindre une partie")
 	_join = _item("Chercher une partie")
-	_public.add_theme_font_size_override("font_size", 24)
-	_public.add_theme_color_override("font_outline_color", Color(Fonts.LIGHT, 0.16))
-	_public.add_theme_constant_override("outline_size", 14)
+	_make_switch(_public, 24)
 	_public.custom_minimum_size = Vector2(420, 54)
 	_public.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	for on: bool in [true, false]:
-		for state: String in (["checked", "checked_mirrored"] if on else ["unchecked", "unchecked_mirrored"]):
-			_public.add_theme_icon_override(state, _switch(on))
 	_public.toggled.connect(_name_public)
 	_name_public(false)
 	_controls = _item("Contrôles")
@@ -306,6 +307,15 @@ func _build_menu() -> void:
 	_back.pressed.connect(go_back)
 	_quit.pressed.connect(show_quit)
 	_root.add_child(_menu)
+	_make_switch(_vanish, 20)
+	_vanish.text = "Vanish"
+	_vanish.tooltip_text = "Personne ne te voit, et rien ne parle de toi"
+	_vanish.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_vanish.position = Vector2(-222, 96)
+	_vanish.size = Vector2(194, 48)
+	_vanish.visible = false
+	_vanish.toggled.connect(Net.vanish)
+	_root.add_child(_vanish)
 
 
 ## Deux boutons côte à côte : le menu tient en hauteur sur un téléphone.
@@ -378,7 +388,7 @@ func can_invite() -> bool:
 ## Quitter demande une confirmation : la partie serait perdue.
 func show_quit() -> void:
 	_show_only([_roster, _leave, _back] + ([] if Game.on_web or Game.touch else [_exit]))
-	_roster.text = "Quitter la partie ?" + ("\nLes autres joueurs pourront continuer sans toi." if Net.peers().size() > 1 else "\nLa partie en cours sera perdue.")
+	_roster.text = "Quitter la partie ?" + ("\nLes autres joueurs pourront continuer sans toi." if Net.seen().size() > 1 else "\nLa partie en cours sera perdue.")
 	_leave.grab_focus()
 
 
@@ -416,7 +426,6 @@ func show_call(from: String, code: String) -> void:
 				call_accepted.emit(code))
 		row.add_child(button)
 	_calls.add_child(box)
-	Sfx.play("bell", -8.0)
 	if not menu_open() and not Game.touch:
 		Game.say("%s t'invite. Mets le jeu en pause pour répondre." % from)
 	await get_tree().create_timer(90.0).timeout
@@ -508,6 +517,15 @@ func show_create() -> void:
 
 func wants_public() -> bool:
 	return _public.button_pressed
+
+
+func _make_switch(button: CheckButton, letters: int) -> void:
+	button.add_theme_font_size_override("font_size", letters)
+	button.add_theme_color_override("font_outline_color", Color(Fonts.LIGHT, 0.16))
+	button.add_theme_constant_override("outline_size", 14)
+	for on: bool in [true, false]:
+		for state: String in (["checked", "checked_mirrored"] if on else ["unchecked", "unchecked_mirrored"]):
+			button.add_theme_icon_override(state, _switch(on))
 
 
 ## Un interrupteur assez grand pour un doigt : vert à droite, gris à gauche.
@@ -624,6 +642,11 @@ func menu_open() -> bool:
 	return _menu.visible or editor.opened
 
 
+## La souris sert à autre chose qu'à regarder : menu, inventaire ou chat.
+func browsing() -> bool:
+	return menu_open() or hotbar.opened or chat.opened
+
+
 func hide_menu(aiming := true) -> void:
 	_menu.visible = false
 	chat.visible = true
@@ -684,14 +707,18 @@ func _process(dt: float) -> void:
 	if _menu.visible:
 		_place_menu()
 	who.visible = not menu_open() and Game.held("players")
+	_vanish.visible = Account.admin and ((_menu.visible and not editor.opened) or hotbar.opened)
+	_vanish.set_pressed_no_signal(Net.vanishing)
 	_health.visible = hotbar.visible and not menu_open() and not Net.is_creative(Net.me())
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
 	var player := hotbar.player if is_instance_valid(hotbar.player) else null
+	_scope.follow(player if not menu_open() else null, dt)
+	_crosshair.self_modulate.a = 0.0 if _scope.visible else 1.0
 	var alive := player != null and player.mode != Player.Mode.DEAD
 	_down.visible = player != null and not alive and not menu_open()
 	if _down.visible:
-		_down.text = "Tu es à terre. Un autre joueur doit te réanimer." if Net.peers().size() > 1 else "Tu es à terre…"
+		_down.text = "Tu es à terre. Un autre joueur doit te réanimer." if Net.seen().size() > 1 else "Tu es à terre…"
 		if Game.back_in >= 0.0:
 			_down.text += "\nRetour à l'entrée dans %d s, contre une chance." % ceili(Game.back_in)
 	_danger.update(dt, player != null and not menu_open(), alive)
@@ -736,7 +763,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				hotbar.select(i)
 		var wheel := event as InputEventMouseButton
 		if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			hotbar.select(Game.selected + (1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
+			var up := wheel.button_index == MOUSE_BUTTON_WHEEL_UP
+			if not hotbar.player.wheel(up):
+				hotbar.select(Game.selected + (-1 if up else 1))
 
 
 ## « / » selon la disposition du clavier, sur sa touche ou au pavé numérique.
@@ -792,7 +821,7 @@ func _build_touch() -> void:
 	_touch.visible = false
 
 
-## En véhicule, trois boutons changent de rôle, et donc de nom.
+## En véhicule, ou avec une arme en main, des boutons changent de rôle et de nom.
 func _name_touch(player: Player) -> void:
 	if not _touch.visible or editor.opened:
 		return
@@ -803,6 +832,12 @@ func _name_touch(player: Player) -> void:
 			names["hit"] = "Tirer"
 		if player.vehicle.flies():
 			names.merge({"jump": "Monter", "run": "Baisser"})
+	elif player:
+		var gun: Array = {Game.SNIPER: ["Tirer", "Viser"], Game.GRAVITY: ["Orange", "Bleu"], Game.PORTALS: ["Orange", "Bleu"]}.get(player.holding(), [])
+		if not gun.is_empty():
+			names["hit"] = gun[0]
+			if player.target == null:
+				names["interact"] = gun[1]
 	for child in _touch.get_children():
 		if child is TouchScreenButton and child.get_child_count() > 0:
 			(child.get_child(0) as Label).text = names.get(child.get_meta("id"), child.get_meta("title"))

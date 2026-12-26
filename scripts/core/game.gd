@@ -16,16 +16,21 @@ const MAX_CHANCES := 3
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
-const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS,
-	"Casque", "Plastron", "Pantalon", "Bottes",
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER,
+	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR,
 	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 ## À poser par terre, eux aussi réservés à l'inventaire créatif.
 const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
 const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
-## N'existe que dans l'inventaire créatif : aucune phase ne la pose sur la carte.
+## N'existent que dans l'inventaire créatif : aucune phase ne les pose sur la carte.
 const CAPE := "Cape d'invisibilité"
 const PORTALS := "Pistolet à portails"
+const GRAVITY := "Gravity gun"
+const SNIPER := "Sniper" ## Se trouve aussi dans la station et dans le chalet.
+const SKIS := "Skis" ## Se portent à la place des bottes.
+const JAR := "Bocal"
+const LIT_JAR := "Bocal de lucioles"
 const MAX_HEALTH := 100.0
 const DANGER := 30.0 ## En dessous, l'écran et le cœur préviennent.
 const REST := 10000 ## Millisecondes sans coup avant de récupérer.
@@ -45,6 +50,7 @@ var items: Array[String]:
 var look: Array[int] = Look.DEFAULT.duplicate()
 var view := 0 ## 0 première personne, 1 de dos, 2 de face.
 var ui_open := false ## Chat ou inventaire ouvert : le personnage n'obéit plus.
+var explained: Array[String] = [] ## Objets dont le mode d'emploi a déjà été dit.
 var chances := MAX_CHANCES
 var back_in := -1.0 ## À terre : secondes avant de revenir seul, négatif si ce n'est pas prévu.
 var health := MAX_HEALTH
@@ -300,9 +306,9 @@ func clear_items() -> void:
 
 
 ## La place d'une pièce d'armure, 0 à 3, -1 pour un autre objet. La cape se met
-## à la place du plastron.
+## à la place du plastron, et les skis à celle des bottes.
 func piece_of(item: String) -> int:
-	return 1 if item == CAPE else ARMOR.find(item)
+	return {CAPE: 1, SKIS: 3}.get(item, ARMOR.find(item))
 
 
 func fits(item: String, slot: int) -> bool:
@@ -315,8 +321,14 @@ func equip(slot: int) -> bool:
 	if piece < 0 or slot == GEAR + piece:
 		return false
 	swap_slots(slot, GEAR + piece)
-	Sfx.play("pickup", -10.0, 0.7)
 	return true
+
+
+## Des skis aux pieds dès le départ, s'il n'y a rien d'autre.
+func wear_skis() -> void:
+	if slots[GEAR + 3].is_empty():
+		slots[GEAR + 3] = SKIS
+		inventory_changed.emit()
 
 
 ## Ce que les autres voient : un bit par pièce d'armure. La cape n'en est pas une.
@@ -366,6 +378,16 @@ func add_item(item: String) -> void:
 	var free := slots.find("")
 	slots[free] = item
 	inventory_changed.emit()
+
+
+## Un objet que je porte en devient un autre, à la même place. Celui que j'ai en
+## main d'abord.
+func turn_into(item: String, other: String) -> void:
+	for slot: int in [selected, OFFHAND, slots.find(item)]:
+		if slot >= 0 and slots[slot] == item:
+			slots[slot] = other
+			inventory_changed.emit()
+			return
 
 
 func use_item(item: String) -> bool:

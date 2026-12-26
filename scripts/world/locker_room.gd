@@ -1,5 +1,5 @@
 extends Level
-## Le vestiaire : on retire son équipement, puis la musique s'arrête.
+## Le vestiaire : on retire son équipement, puis on sort dans la nuit.
 
 var removed := 0
 var _exit: Interactable
@@ -105,12 +105,10 @@ func _gear(text: String, at: Vector3) -> void:
 		it.enabled = false
 		it.visible = false
 		removed += 1
-		Sfx.play("pickup")
 		Game.objective("Enlever l'équipement (%d/3)" % removed)
 		if removed == 3:
-			Sfx.music("")
 			Game.objective("Sortir")
-			Game.say("…La musique s'est arrêtée ?")
+			Game.say("…C'est bien calme, d'un coup.")
 
 
 func begin() -> void:
@@ -119,7 +117,7 @@ func begin() -> void:
 
 
 func _leave() -> void:
-	if removed < 3:
+	if removed < 3 and not Net.is_creative(Net.me()):
 		Game.say("Je ne vais pas sortir avec tout mon équipement.")
 	else:
 		Net.ready_for("night")

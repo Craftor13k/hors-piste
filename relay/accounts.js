@@ -275,16 +275,17 @@ export class Accounts extends DurableObject {
 		return { error: "unknown" };
 	}
 
-	/** /pseudo block : bloque ou débloque le changement de pseudo d'un joueur. */
+	/** /pseudo block : bloque le changement de pseudo d'un joueur ; refait, il le débloque. */
 	freeze(mine, key, room, active) {
 		if (!mine) return { error: "session" };
 		if (!this.isAdmin(mine)) return { error: "admin" };
 		const player = this.find(key, room);
 		if (!player) return { error: "unknown" };
 		if (this.isAdmin(player)) return { error: "op" };
-		if (active) this.sql.exec("INSERT OR REPLACE INTO frozen VALUES (?, ?, ?)", player.key, mine.key, Date.now());
+		const on = active && !this.one("SELECT key FROM frozen WHERE key = ?", player.key);
+		if (on) this.sql.exec("INSERT OR REPLACE INTO frozen VALUES (?, ?, ?)", player.key, mine.key, Date.now());
 		else this.sql.exec("DELETE FROM frozen WHERE key = ?", player.key);
-		return { ok: true, name: player.name, active };
+		return { ok: true, name: player.name, active: on };
 	}
 
 	/** L'ancien mot de passe est exigé, et les autres appareils sont déconnectés. */

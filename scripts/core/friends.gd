@@ -44,7 +44,7 @@ func waiting() -> int:
 
 ## On peut entrer dans un salon même quand la partie est commencée.
 func open_room() -> String:
-	return Net.room if Net.online and Net._joining <= 0.0 else ""
+	return Net.room if Net.online and Net._joining <= 0.0 and not Net.vanishing else ""
 
 
 ## Partie sans salon sur le serveur, pour la liste des admins.

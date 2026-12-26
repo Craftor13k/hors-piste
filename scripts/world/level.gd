@@ -10,8 +10,7 @@ extends Node3D
 
 var player: Player ## Null pour les phases sans joueur à pied (descente).
 var needs_player := true
-var skiing := false ## Les autres joueurs portent des skis.
-
+var snowy := false ## Dehors, dans la neige : on peut y skier.
 
 const MAX_CORPSES := 12
 
@@ -20,6 +19,10 @@ var downed: Dictionary[int, Corpse] = {} ## Joueurs à terre, à réanimer.
 var loot := Loot.new()
 var portals := Portals.new()
 var vehicles := Vehicles.new()
+var gravity := GravityGun.new()
+var shots := Shots.new()
+var breeze: Breeze ## Dehors seulement.
+var fireflies: Fireflies ## Dehors, la nuit.
 var _deaths: Dictionary[int, int] = {}
 var _dying: Dictionary[int, bool] = {}
 var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
@@ -33,9 +36,15 @@ func _init() -> void:
 	add_child(portals)
 	vehicles.level = self
 	add_child(vehicles)
+	gravity.level = self
+	add_child(gravity)
+	shots.level = self
+	add_child(shots)
 
 
 func on_request(sender: int, what: String, args: Array) -> void:
+	if fireflies and fireflies.request(sender, what, args):
+		return
 	if not loot.request(sender, what, args):
 		vehicles.request(sender, what, args)
 
@@ -43,6 +52,8 @@ func on_request(sender: int, what: String, args: Array) -> void:
 func on_event(_sender: int, what: String, args: Array) -> void:
 	if what == "wipe":
 		_wake_all(args[0])
+	elif fireflies and fireflies.event(what, args):
+		return
 	elif not loot.event(what, args):
 		vehicles.event(what, args)
 
@@ -54,7 +65,7 @@ func snapshot() -> Dictionary:
 		var corpse := corpses[id]
 		if corpse.torso() and corpse.npc.is_empty():
 			bodies.append([id, corpse.peer, corpse.torso().global_position, corpse.waiting()])
-	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot()}
+	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot(), "swarms": fireflies.snapshot() if fireflies else []}
 
 
 ## Reçu à l'arrivée, ou d'un nouvel hôte : peut être appliqué plusieurs fois.
@@ -66,10 +77,12 @@ func restore(_sender: int, _what: String, args: Array) -> void:
 	loot.restore(now.loot)
 	portals.restore(now.portals)
 	vehicles.restore(now.vehicles)
+	if fireflies:
+		fireflies.restore(now.swarms)
 	for body: Array in now.bodies:
 		if corpses.has(body[0]):
 			continue
-		var corpse := Corpse.drop(self, body[0], body[1], skiing, Transform3D(Basis.IDENTITY, body[2] - Vector3.UP * 0.9), Vector3.ZERO)
+		var corpse := Corpse.drop(self, body[0], body[1], Transform3D(Basis.IDENTITY, body[2] - Vector3.UP * 0.9), Vector3.ZERO)
 		corpses[body[0]] = corpse
 		_deaths[body[1]] = maxi(_deaths.get(body[1], 0), int(str(body[0]).get_slice(":", 1)))
 		if body[3]:
@@ -123,6 +136,27 @@ func blast(_at: Vector3) -> void:
 	pass
 
 
+## Ce que le gravity gun peut prendre de plus dans cette phase : [sorte, clé,
+## repère, boîte dans ce repère].
+func grabbable() -> Array:
+	return []
+
+
+## Rapproche une de ces prises de goal. Renvoie son centre, INF si elle n'est plus là.
+func tow(_kind: int, _key: Variant, _goal: Vector3, _dt: float) -> Vector3:
+	return Vector3.INF
+
+
+## Cette prise est lâchée ici, avec cet élan.
+func toss(_kind: int, _key: Variant, _at: Vector3, _push: Vector3) -> void:
+	pass
+
+
+## Hôte : une balle de sniper touche une de ces choses, propres à la phase.
+func shot(_kind: int, _key: Variant, _spot: Vector3, _push: Vector3) -> void:
+	pass
+
+
 func peer_of(node: Node3D) -> int:
 	return (node as Avatar).peer if node is Avatar else Net.me()
 
@@ -137,7 +171,7 @@ func body_of(peer: int) -> Node3D:
 ## Quelqu'un meurt : il reste à terre, ses objets autour de lui, jusqu'à ce
 ## qu'un autre joueur le réanime. Appelé chez tous les joueurs.
 func death(peer: int, push: Vector3, delay := 0.0) -> void:
-	if downed.has(peer) or _dying.has(peer):
+	if downed.has(peer) or _dying.has(peer) or Net.is_vanished(peer):
 		return
 	if delay > 0.0 and not Game.fast:
 		_dying[peer] = true
@@ -151,11 +185,10 @@ func death(peer: int, push: Vector3, delay := 0.0) -> void:
 	_deaths[peer] = _deaths.get(peer, 0) + 1
 	var id := "%d:%d" % [peer, _deaths[peer]]
 	var at := Transform3D(Basis(Vector3.UP, body.rotation.y), body.feet())
-	var corpse := Corpse.drop(self, id, peer, skiing, at, push)
+	var corpse := Corpse.drop(self, id, peer, at, push)
 	corpses[id] = corpse
 	downed[peer] = corpse
 	_tidy()
-	Sfx.play("thump", -2.0, 0.7)
 	if peer == Net.me():
 		player.die(corpse)
 	else:
@@ -197,13 +230,12 @@ func revive(peer: int) -> void:
 	downed.erase(peer)
 	var at := _floor_below(corpse.torso().global_position)
 	_leave_stain(corpse)
-	Sfx.play("pickup", -4.0, 0.7)
 	if peer == Net.me():
-		player.rise(at, skiing)
+		player.rise(at)
 
 
 func all_down() -> bool:
-	return Net.peers().all(func(peer: int) -> bool: return downed.has(peer))
+	return Net.crew().all(func(peer: int) -> bool: return downed.has(peer))
 
 
 ## Hôte : quand plus personne n'est debout, tout le monde repart du départ.
@@ -230,7 +262,7 @@ func _wake_all(chances: int) -> void:
 	if mine:
 		var back := spawn()
 		back.origin += back.basis * spawn_offset(Net.slot(Net.me()))
-		player.rise(back.origin, skiing)
+		player.rise(back.origin)
 		player.place(back)
 		Game.health = Game.MAX_HEALTH
 
@@ -249,6 +281,7 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = horizon.lerp(Color.WHITE, 0.3)
 	env.ambient_light_energy = ambient * (0.85 if Game.on_web else 1.0)
+	Daylight.set_sky(env.ambient_light_color, env.ambient_light_energy)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = fog_density > 0.0
 	env.fog_light_color = fog
@@ -273,6 +306,7 @@ func sun(color: Color, energy: float, angles: Vector3) -> DirectionalLight3D:
 	# Le moteur des navigateurs additionne les lumières plus fort.
 	light.light_energy = energy * (0.45 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0)
 	light.rotation_degrees = angles
+	Daylight.set_sun(color, light.light_energy, light.basis.z)
 	light.shadow_enabled = true
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if Game.low_quality else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	light.directional_shadow_max_distance = 55 if Game.low_quality else 130

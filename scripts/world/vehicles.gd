@@ -119,7 +119,6 @@ func event(what: String, args: Array) -> bool:
 	match what:
 		"parked":
 			_add(args[0], Game.VEHICLES[args[1]], args[2], Vector3(0, args[3], 0))
-			Sfx.play("thump", -8.0, 0.9)
 		"ridden":
 			if all.has(args[0]):
 				all[args[0]].set_rider(args[2], args[1])
@@ -135,9 +134,10 @@ func event(what: String, args: Array) -> bool:
 		"struck":
 			if all.has(args[0]):
 				all[args[0]].health = args[1]
-				Sfx.play("thump", -6.0, 0.6)
 		"fired":
 			_fly_shell(args[0], args[1])
+			if level.player:
+				level.player.shake_from(args[0], 0.5, 20.0)
 		"burst":
 			_explode(args[0])
 			if args[1] == Net.me():
@@ -160,22 +160,16 @@ func _fly_shell(from: Vector3, to: Vector3) -> void:
 	lp.ball(0.16, Vector3.ZERO, Color("ffd27a"))
 	var shell := lp.node(self, from, "glow")
 	Fx.burst(level, from)
-	Sfx.play("boom", _loud(from) - 6.0, 1.7)
 	var tween := shell.create_tween()
 	tween.tween_property(shell, "position", to, maxf(0.02, from.distance_to(to) / SHELL_SPEED))
 	tween.tween_callback(shell.queue_free)
 
 
-## Plus faible au loin.
-func _loud(at: Vector3) -> float:
-	var far := at.distance_to(level.player.global_position) if level.player else 0.0
-	return -clampf(far * 0.25, 0.0, 30.0)
-
-
 ## Chacun règle son propre sort ; les autres joueurs sont projetés à l'écran.
 func _explode(at: Vector3) -> void:
 	Fx.explosion(level, at)
-	Sfx.play("boom", _loud(at))
+	if level.player:
+		level.player.shake_from(at, 1.0, 45.0)
 	for node in get_tree().get_nodes_in_group("players"):
 		var body := node as Node3D
 		var away := body.global_position + Vector3.UP * 0.5 - at
@@ -235,9 +229,9 @@ func restore(list: Array) -> void:
 
 ## Le conducteur joint la position du véhicule à la sienne.
 func _on_state(peer: int, state: Array) -> void:
-	if state.size() != 9 or not state[8] is Array or state[8].size() not in [4, 5]:
+	if state.size() != 10 or not state[9] is Array or state[9].size() not in [4, 5]:
 		return
-	var s: Array = state[8]
+	var s: Array = state[9]
 	if s[0] is int and all.has(s[0]) and all[s[0]].driver() == peer and _fine(s[1]) and _fine(s[2]) and s[3] is float:
 		all[s[0]].follow(s[1], s[2], s[3])
 		if s.size() == 5 and s[4] is Vector2 and s[4].is_finite():

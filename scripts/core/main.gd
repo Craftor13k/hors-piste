@@ -16,6 +16,7 @@ const PHASES := {
 const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(0.7, 1.5, 11.5))
 
 var hud := Hud.new()
+var screamer := Screamer.new()
 var level: Level
 var player: Player
 var phase := ""
@@ -35,6 +36,8 @@ var _asking := false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(hud)
+	screamer.hud = hud
+	add_child(screamer)
 	hud.play_pressed.connect(_on_play)
 	hud.quit_pressed.connect(_on_quit)
 
@@ -122,7 +125,6 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 			if what == "bump":
 				_knock(victim, (args[1] as Vector3).limit_length(20.0))
 				return
-			Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
 			if victim is Player:
 				victim.hurt((args[1] as Vector3).limit_length(8.0))
 			elif not Net.is_creative(args[0]):
@@ -138,6 +140,10 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 		"portal":
 			if args.size() == 3 and args[0] is int and args[1] is Vector3 and args[1].is_finite() and args[2] is Vector3 and args[2].is_finite() and Net.is_creative(sender):
 				level.portals.open(sender, clampi(args[0], 0, 1), args[1], args[2])
+		"hold", "release":
+			level.gravity.hear(sender, what, args)
+		"shot":
+			level.shots.hear(sender, args)
 		"drag":
 			if args.size() == 2 and args[0] is String and args[1] is Vector3 and level.corpses.has(args[0]):
 				var corpse := level.corpses[args[0]]
@@ -151,9 +157,8 @@ func _knock(victim: Node3D, impulse: Vector3) -> void:
 			victim.shake(1.0)
 	else:
 		(victim as Avatar).knock(impulse)
-	if level.skiing:
+	if level.snowy:
 		Fx.burst(level, victim.global_position)
-	Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
 
 
 func _on_item_wanted(item: String) -> void:
@@ -187,6 +192,11 @@ func _on_effect(what: String, args: Array) -> void:
 		"speed":
 			if args[0] == Net.me() and player:
 				player.speed_factor = args[1]
+		"scream": # [admin, joueur visé] : l'un choisit un fichier, l'autre l'attend.
+			if args[1] == Net.me():
+				Net.parcels.expect(args[0])
+			if args[0] == Net.me():
+				screamer.aim(args[1])
 		"knock":
 			if player and level.body_of(args[0]):
 				_knock(level.body_of(args[0]), Vector3(randf_range(-2, 2), 4.5, randf_range(-2, 2)))
@@ -305,8 +315,8 @@ func _update_lobby() -> void:
 	if not Net.online or phase != "menu":
 		return
 	var text := "" if Net.room.is_empty() else "Code de la partie :   %s\n\n" % Hud.spaced(Net.room)
-	for id in Net.peers():
-		text += "•  %s%s\n" % [Net.title(id), "  (toi)" if id == Net.me() else ""]
+	for id in Net.seen():
+		text += "•  %s%s\n" % [Net.title(id), ("  (toi, caché)" if Net.vanishing else "  (toi)") if id == Net.me() else ""]
 	if Net.is_host() and not Net.room.is_empty():
 		text += "\nPartie publique : elle est dans la liste des parties." if Net.listed else "\nPartie privée."
 		text += "\nDonne ce code aux autres joueurs, ou invite tes amis."
@@ -322,7 +332,6 @@ func _menu(title: String, subtitle: String, button: String) -> void:
 	phase = "menu"
 	hud.show_menu(title, subtitle, button, title == "HORS-PISTE")
 	hud.player_changed(null)
-	Sfx.music("chill" if title == "HORS-PISTE" else "")
 	level = Level.new()
 	add_child(level)
 	_menu_scene()
@@ -346,6 +355,12 @@ func _menu_scene() -> void:
 		p.y = hill.call(p.x, p.z)
 		spots.append(Transform3D(Basis(Vector3.UP, i).scaled(Vector3.ONE * (0.8 + 0.9 * LowPoly.rand(i, 3))), p))
 	LowPoly.forest(level, spots)
+	level.breeze = Breeze.create(level, hill)
+	Birds.create(level, true)
+	var swarms: Array[Vector3] = []
+	for at: Vector3 in [Vector3(-5.5, 0, -8), Vector3(7.5, 0, -14), Vector3(-12, 0, -17)]:
+		swarms.append(Vector3(at.x, hill.call(at.x, at.z) + 1.1, at.z))
+	Fireflies.create(level, swarms)
 	var lp := LowPoly.new()
 	var glow := LowPoly.new()
 	Scenery.campfire(lp.at(Vector3(4.6, hill.call(4.6, -4.5), -4.5)), glow.at(Vector3(4.6, hill.call(4.6, -4.5), -4.5)))
@@ -358,7 +373,7 @@ func _menu_scene() -> void:
 	glow.node(level, Vector3.ZERO, "glow")
 	level.bulb(Vector3(4.6, 1.3, -4.3), Color("ff9a3c"), 3.2, 11)
 	Fx.embers(level, Vector3(4.6, 0.7, -4.5))
-	Fx.snowfall(level, 160)
+	level.breeze.snow = Fx.snowfall(level, 160)
 	_hero_home = Transform3D(Basis(Vector3.UP, PI + 0.35), Vector3(2.9, hill.call(2.9, -3.0), -3.0))
 	_dress_hero()
 	var shadow := Figure.santa()
@@ -447,6 +462,7 @@ func go(next: String, _seed := 0) -> void:
 
 
 func _load(next: String) -> void:
+	var jars := level.loot.jars() if level and phase != "menu" and next != "ski" and Net.is_host() else []
 	_clear()
 	if next == "ski":
 		Game.reset()
@@ -473,6 +489,8 @@ func _load(next: String) -> void:
 	level.begin()
 	_meet()
 	Net.attach(level)
+	for jar: Array in jars:
+		Net.event("packed", jar)
 
 
 ## Chaque autre joueur a son personnage, même s'il arrive en cours de partie.
@@ -483,7 +501,7 @@ func _meet() -> void:
 		return
 	for id in Net.peers():
 		if id != Net.me() and Net.known(id) and level.body_of(id) == null:
-			var avatar := Avatar.create(id, level.skiing)
+			var avatar := Avatar.create(id)
 			avatar.cold = player.cold
 			avatar.add_to_group("avatars")
 			add_child(avatar)
@@ -560,7 +578,4 @@ func _pause() -> void:
 	_pause_asked = busy
 	if phase != "menu" and phase != "" and not busy and not hud.menu_open():
 		get_tree().paused = not Net.online
-		var text := "La partie continue pour les autres joueurs." if Net.online else ""
-		if not Net.room.is_empty():
-			text += "\nCode pour les rejoindre :   " + Hud.spaced(Net.room)
-		hud.show_menu("PAUSE", text, "Reprendre", false)
+		hud.show_menu("", "", "Reprendre", false)

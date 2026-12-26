@@ -6,6 +6,7 @@ extends Node3D
 signal recovered
 
 const HAIR := Color("4a2f1f")
+const JAR_ARM := 1.15 ## Angle du bras qui tient un bocal.
 
 enum { TORSO, HEAD, LEG_L, LEG_R, ARM_L, ARM_R }
 
@@ -22,6 +23,12 @@ static var _red: StandardMaterial3D
 var _reds := 0 ## Coups dont la teinte n'est pas finie.
 var _worn := 0
 var _armor: Array[MeshInstance3D] = []
+var _misty := false
+static var _mist: StandardMaterial3D
+var aim := 0.0 ## Hauteur du regard, que suit une arme tenue.
+var _carried: Array[String] = ["", ""]
+var _props: Array[Node3D] = [null, null]
+var _kicked := -9999 ## Dernier coup de sniper tiré.
 ## ground.call(position) -> position posée au sol, pour se relever.
 var ground: Callable
 var _build: Array[LowPoly] = []
@@ -36,6 +43,8 @@ var _rising := false
 var _lie := 2.5
 var _scale := 1.0
 var _phase := randf() * TAU
+var _flat := 0.0 ## 1 : allongé.
+var _low := 1.0 ## Hauteur, réduite quand on s'accroupit.
 
 
 static func skier(coat: Color, pants: Color, hat: Color, with_skis := true) -> Figure:
@@ -178,7 +187,7 @@ func _add_skis(color: Color, lp: LowPoly = null) -> void:
 			return
 
 
-## Skis d'un joueur, qu'il quitte pour monter en véhicule.
+## Skis d'un joueur, qu'il chausse et quitte à volonté.
 func show_skis(on: bool) -> void:
 	for ski in _loose:
 		ski.visible = on
@@ -248,6 +257,123 @@ func _tint(material: Material) -> void:
 		piece.material_overlay = material
 
 
+## À moitié transparent : comment se voit un joueur que les autres ne voient pas.
+static func mist() -> StandardMaterial3D:
+	if _mist == null:
+		# Un premier passage, sans couleur, marque la distance : on ne voit pas les
+		# bras à travers le dos.
+		var depth := StandardMaterial3D.new()
+		depth.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		depth.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		depth.albedo_color = Color(1, 1, 1, 0)
+		depth.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+		depth.render_priority = -1
+		_mist = LowPoly.plain()
+		_mist.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mist.albedo_color = Color(1, 1, 1, 0.5)
+		_mist.next_pass = depth
+	if Daylight.frugal:
+		var bright := minf(1.0, 0.2 + 1.7 * Daylight.shade())
+		_mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mist.albedo_color = Color(bright, bright, bright, 0.5)
+	return _mist
+
+
+func fade(on: bool) -> void:
+	if on == _misty:
+		return
+	_misty = on
+	for piece: MeshInstance3D in _parts + _armor + _loose:
+		piece.material_override = mist() if on else null
+	for prop in _props:
+		if prop:
+			veil(prop, on)
+
+
+## La même chose pour un objet fait de plusieurs morceaux, qui retrouve ensuite
+## ses propres matières.
+static func veil(node: Node, on: bool) -> void:
+	for piece: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false) + ([node] if node is MeshInstance3D else []):
+		if on and not piece.has_meta("bare"):
+			piece.set_meta("bare", [piece.material_override])
+			piece.material_override = mist()
+		elif not on and piece.has_meta("bare"):
+			piece.material_override = piece.get_meta("bare")[0]
+			piece.remove_meta("bare")
+
+
+# --- Objets tenus -----------------------------------------------------------------
+
+## Dans la main droite, puis dans la gauche ; "" pour rien.
+func carry(main: String, off: String) -> void:
+	for i in 2:
+		var item := main if i == 0 else off
+		if item == _carried[i]:
+			continue
+		_carried[i] = item
+		if _props[i]:
+			_props[i].queue_free()
+			_props[i] = null
+		if item.is_empty():
+			continue
+		var prop := Loot.prop(item)
+		var turn := Basis(Vector3.UP, PI / 2)
+		var size := 0.6
+		if item in Loot.GUNS: # Le canon prolonge le bras, le dessus vers le ciel.
+			turn = Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT)
+			size = 1.12 if item == Game.SNIPER else 1.0
+		elif item in [Game.JAR, Game.LIT_JAR]:
+			turn = Basis(Vector3.RIGHT, -JAR_ARM) # Droit, quel que soit le bras.
+			size = 1.0
+		# La crosse du sniper vient contre l'épaule.
+		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item == Game.SNIPER else -0.62, 0))
+		_parts[ARM_R - i].add_child(prop)
+		_props[i] = prop
+		veil(prop, _misty)
+
+
+## Une arme se tient pointée, un bocal devant soi.
+func _present() -> void:
+	for i in 2:
+		_parts[ARM_R - i].rotation.y = 0.0
+		if _carried[i] in Loot.GUNS:
+			_parts[ARM_R - i].rotation.x = PI / 2 + aim
+		elif _carried[i] in [Game.JAR, Game.LIT_JAR]:
+			_parts[ARM_R - i].rotation.x = JAR_ARM
+	if _carried[0] == Game.SNIPER: # Trop long pour une seule main.
+		var kick := 0.2 * maxf(0.0, 1.0 - (Time.get_ticks_msec() - _kicked) / 280.0)
+		_parts[ARM_R].rotation.x += kick
+		_parts[ARM_L].rotation.x = PI / 2 + aim - 0.1 + kick
+		_parts[ARM_L].rotation.y = -0.8
+
+
+func holds(item: String) -> bool:
+	return item in _carried
+
+
+## Un coup part : l'arme se cabre, puis la culasse recharge.
+func recoil() -> void:
+	_kicked = Time.get_ticks_msec()
+	for prop in _props:
+		if prop is Rifle:
+			(prop as Rifle).cycle()
+
+
+## Le bout de l'objet tenu, d'où part un rayon ; à défaut, la main.
+func tip() -> Vector3:
+	for i in 2:
+		if _props[i] and Loot.TIPS.has(_carried[i]):
+			return _props[i].global_transform * (Loot.TIPS[_carried[i]] as Vector3)
+	return _parts[ARM_R].global_transform * Vector3(0, -0.6, 0)
+
+
+## Pris par un gravity gun : les jambes pédalent dans le vide.
+func dangle() -> void:
+	var beat := sin(Time.get_ticks_msec() * 0.011)
+	pose(0.45 * beat, 2.3 + 0.25 * beat)
+	_parts[LEG_R].rotation.x = -0.45 * beat
+
+
 ## Pièces d'armure portées, un bit chacune (Game.worn).
 func wear(mask: int) -> void:
 	if mask == _worn:
@@ -256,6 +382,12 @@ func wear(mask: int) -> void:
 	for piece in _armor:
 		piece.queue_free()
 	_armor.clear()
+	_forge(mask)
+	for piece in _armor:
+		piece.material_override = mist() if _misty else null
+
+
+func _forge(mask: int) -> void:
 	var steel := Color("8fa3bd")
 	var trim := Color("e0ad45")
 	if mask & 1:
@@ -353,7 +485,32 @@ func walk(dt: float, speed: float) -> void:
 	_parts[ARM_L].rotation.x = -swing
 	_parts[ARM_R].rotation.x = swing
 	_parts[TORSO].rotation.z = sin(_phase) * minf(speed, 3.0) * 0.012
+	_present()
 	_punching()
+
+
+## L'orientation d'un corps qui glisse : ses pieds vont où il va, pente comprise.
+static func along(motion: Vector3, yaw: float) -> Basis:
+	if Vector2(motion.x, motion.z).length() < 0.5:
+		return Basis.IDENTITY
+	return Basis(Vector3.UP, -yaw) * Basis.looking_at(motion)
+
+
+## Debout, accroupi, ou allongé sur le dos les pieds devant : on passe de l'un à
+## l'autre en douceur. slope incline le corps comme le sol.
+func lie(dt: float, flat: bool, low: bool, slope := Basis.IDENTITY) -> void:
+	var fast := minf(1.0, 10.0 * dt)
+	_flat = lerpf(_flat, 1.0 if flat else 0.0, fast)
+	_low = lerpf(_low, 0.72 if low else 1.0, fast)
+	if flat:
+		_parts[LEG_L].rotation.x = lerpf(_parts[LEG_L].rotation.x, 0.12, fast)
+		_parts[LEG_R].rotation.x = lerpf(_parts[LEG_R].rotation.x, 0.5, fast)
+		_parts[ARM_L].rotation.x = lerpf(_parts[ARM_L].rotation.x, -0.7, fast)
+		_parts[ARM_R].rotation.x = lerpf(_parts[ARM_R].rotation.x, 2.2, fast)
+	var under := Basis.IDENTITY.slerp(slope.orthonormalized(), _flat)
+	var turned := under * Basis(Vector3.RIGHT, 1.32 * _flat)
+	# On bascule autour des hanches : les pieds avancent, la tête recule.
+	transform = Transform3D(turned * Basis.from_scale(Vector3(1.0, _low, 1.0)), under * Vector3(0, 0.2, -0.85) * _flat)
 
 
 ## Position fixe : angles (jambes, bras) en radians.
@@ -362,6 +519,7 @@ func pose(legs: float, arms: float) -> void:
 		return
 	for i in range(LEG_L, ARM_R + 1):
 		_parts[i].rotation.x = legs if i <= LEG_R else arms
+	_present()
 	_punching()
 
 
@@ -462,6 +620,8 @@ func _stand_up() -> void:
 	var where := poses[TORSO].origin
 	if ground.is_valid():
 		where = ground.call(where)
+	_flat = 0.0
+	_low = 1.0
 	if anchor.is_valid():
 		anchor.call(where)
 	else:

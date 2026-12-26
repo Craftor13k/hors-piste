@@ -6,32 +6,33 @@ extends Node3D
 var peer := 0
 var mode := Player.Mode.WALK
 var crouching := false
+var sliding := false
 var invisible := false
 var carving := 0.0
 var _lit := false
 var _goal := Vector3.ZERO
+var _motion := Vector3.ZERO ## Vers où il va, pour l'allonger dans ce sens.
 var _yaw := 0.0
 var _pitch := 0.0
 var _speed := 0.0
 var _known := false
 var _figure: Figure
-var _skis := false
 var _lamp := SpotLight3D.new()
 var _breath: CPUParticles3D
 var _breath_in := 1.0
 var cold := false
 
 
-static func create(id: int, skis: bool) -> Avatar:
+static func create(id: int) -> Avatar:
 	var a := Avatar.new()
 	a.peer = id
-	a._skis = skis
 	a._dress()
 	return a
 
 
 func _dress() -> void:
-	_figure = Figure.dressed(Net.look(peer), _skis)
+	_figure = Figure.dressed(Net.look(peer), true)
+	_figure.show_skis(false)
 	# La position vient du réseau : la figure se relève sur place.
 	_figure.anchor = func(_where: Vector3) -> void: _figure.transform = Transform3D.IDENTITY
 
@@ -54,6 +55,23 @@ func redden() -> void:
 
 func fallen() -> bool:
 	return _figure.down
+
+
+## Le bout de ce qu'il tient, d'où part un rayon ou une balle.
+func muzzle() -> Vector3:
+	return _figure.tip()
+
+
+func ahead() -> Vector3:
+	return Basis.from_euler(Vector3(_pitch, rotation.y, 0)) * Vector3.FORWARD
+
+
+func holds(item: String) -> bool:
+	return _figure.holds(item)
+
+
+func recoil() -> void:
+	_figure.recoil()
 
 
 func _ready() -> void:
@@ -84,8 +102,9 @@ func _ready() -> void:
 
 
 func _apply(id: int, state: Array) -> void:
-	if id != peer or state.size() not in [8, 9]:
+	if id != peer or state.size() not in [9, 10]:
 		return
+	_motion = (state[0] - _goal) * 20.0 if _known else Vector3.ZERO
 	_goal = state[0]
 	_yaw = state[1]
 	_pitch = state[2]
@@ -95,9 +114,13 @@ func _apply(id: int, state: Array) -> void:
 	crouching = state[4]
 	_lit = state[5]
 	_speed = state[6]
-	# Un nombre : 1 pour invisible, puis un bit par pièce d'armure.
+	# Un nombre : 1 pour invisible, puis un bit par pièce d'armure, puis la glissade.
 	invisible = int(state[7]) & 1 == 1
-	_figure.wear(int(state[7]) >> 1)
+	_figure.wear(int(state[7]) >> 1 & 15)
+	sliding = int(state[7]) >> 5 & 1 == 1
+	var held := int(state[8]) if mode in [Player.Mode.WALK, Player.Mode.SKI] else 0
+	_figure.carry(_item(held % 64), _item(held / 64))
+	_figure.aim = _pitch
 	if mode != Player.Mode.RIDE:
 		rotation = Vector3(0, rotation.y, 0)
 	if not _known or global_position.distance_to(_goal) > 6.0:
@@ -106,12 +129,17 @@ func _apply(id: int, state: Array) -> void:
 	_known = true
 
 
+## Numéro reçu, un de plus que dans Game.ITEMS ; 0 pour rien.
+func _item(number: int) -> String:
+	return Game.ITEMS[number - 1] if number > 0 and number <= Game.ITEMS.size() else ""
+
+
 func feet() -> Vector3:
 	return _goal
 
 
 func eye() -> Vector3:
-	return _goal + Vector3.UP * (0.95 if crouching else 1.6)
+	return _goal + Vector3.UP * (0.55 if sliding else (0.95 if crouching else 1.6))
 
 
 func lit() -> bool:
@@ -121,19 +149,20 @@ func lit() -> bool:
 func _process(dt: float) -> void:
 	if not _known:
 		return
-	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and not invisible
+	visible = mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and not invisible and not Net.is_vanished(peer)
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
 	if not _figure.down:
-		_figure.scale.y = lerpf(_figure.scale.y, 0.72 if crouching else 1.0, 10.0 * dt)
+		_figure.lie(dt, sliding, crouching, Figure.along(_motion, _yaw))
 	_lamp.visible = _lit
 	_lamp.rotation.x = _pitch
-	_figure.show_skis(mode != Player.Mode.RIDE)
+	if mode != Player.Mode.DOWN:
+		_figure.show_skis(mode == Player.Mode.SKI)
 	if mode == Player.Mode.SKI:
 		_figure.pose(0.0, -0.5)
 	elif mode == Player.Mode.RIDE:
 		_figure.pose(1.2, 1.1)
-	else:
+	elif not sliding:
 		_figure.walk(dt, _speed)
 	_breath_in -= dt
 	if cold and _breath_in <= 0.0:

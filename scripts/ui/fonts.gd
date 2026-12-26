@@ -67,7 +67,8 @@ static func halo(on: CanvasItem, font: Font, at: Vector2, text: String, align: H
 ## La même autour d'une étiquette, dont la taille et la couleur sont déjà choisies.
 static func glow(label: Label, dark := false) -> void:
 	var look := LabelSettings.new()
-	look.font = label.get_theme_font("font")
+	# Créée avant apply(), une étiquette garde en mémoire la police de Godot.
+	look.font = label.get_theme_font("font") if label.has_theme_font_override("font") else body()
 	look.font_size = label.get_theme_font_size("font_size")
 	look.font_color = label.get_theme_color("font_color")
 	look.stacked_outline_count = HALO.size()

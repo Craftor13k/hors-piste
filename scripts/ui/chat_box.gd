@@ -65,7 +65,7 @@ func _complete() -> void:
 		var from := left.rfind(" ") + 1
 		_before = left.left(from)
 		_after = entry.text.substr(entry.caret_column)
-		var peers := Net.peers().filter(func(peer: int) -> bool: return peer != Net.me())
+		var peers := Net.seen().filter(func(peer: int) -> bool: return peer != Net.me())
 		peers.append(Net.me()) # Soi-même en dernier.
 		for peer: int in peers:
 			var name := Net.title(peer)

@@ -5,7 +5,7 @@
 godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
-suites=(maze puzzles story chalet descent sleds touch pads escape crash aim catch screen controls doors view hotbar loot fight life chat look creative portals vehicles clouds)
+suites=(maze puzzles story chalet descent glide sleds touch pads escape crash aim catch screen controls doors view hotbar loot fight life chat look creative portals vehicles walls passers clouds skis zoom gates slide shake vanish gravity sniper nature jar matter petals screamer)
 nets=(accounts host join online_host online_join wifi_1 wifi_2 wifi_3 relais_1 relais_2 relais_3)
 declare -A pids
 
@@ -15,7 +15,10 @@ if [ -z "$RELAY" ]; then
 	trap "kill $! 2>/dev/null" EXIT
 fi
 
+# Pas trop à la fois : certaines vérifications comptent en vraies millisecondes.
+most=$(($(nproc) * 5))
 for name in "${suites[@]}"; do
+	while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.2; done
 	timeout 240 "$godot" --headless --fixed-fps 60 --path "$root" res://tests/tests.tscn -- "--suite=$name" >"$out/$name.log" 2>&1 &
 	pids[$name]=$!
 done

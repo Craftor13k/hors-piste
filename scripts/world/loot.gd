@@ -11,22 +11,51 @@ const REACH := 1.25
 const MAX_CONJURED := 40
 const MAX_THINGS := 150 ## Avec les objets laissés par les véhicules détruits.
 
+const GUNS: Array[String] = [Game.PORTALS, Game.GRAVITY, Game.SNIPER] ## Leur canon va vers -X.
+## Le bout du canon, dans le repère de l'objet.
+const TIPS := {Game.PORTALS: Vector3(-0.33, 0, 0), Game.GRAVITY: Vector3(-0.42, 0, 0), Game.SNIPER: Vector3(-0.8, 0.03, 0)}
+
 signal taken(index: int, peer: int)
 
 var level: Level
 var things: Array[Dictionary] = [] ## {item, holder, node, home}
 var _asked: Dictionary[int, int] = {} ## Dernière demande, pour ne pas la répéter.
 var _left: Dictionary[int, bool] = {} ## Jetés par moi : je dois m'en écarter avant de les reprendre en passant.
+var _falling: Dictionary[int, Vector3] = {} ## Lâchés par un gravity gun : leur vitesse.
 var _tick := 0
 
 
 func add(item: String, home: Vector3, holder := LYING) -> int:
 	var index := things.size()
-	var it := Interactable.create(self, home, "Prendre : " + item, func() -> void: Net.request("take", [index]), 2.6, Vector3(0.95, 0.6, 0.8))
-	model(item).node(it, Vector3(0, -0.08, 0))
+	var it := Interactable.create(self, home, "", func() -> void: Net.request("take", [index]), 2.6, Vector3(0.95, 0.6, 0.8))
 	things.append({"item": item, "holder": holder, "node": it, "home": home})
+	_dress(index)
 	_refresh(index)
 	return index
+
+
+## Donne à l'objet posé sa forme et son nom.
+func _dress(index: int) -> void:
+	var item: String = things[index].item
+	var it: Interactable = things[index].node
+	if things[index].has("shape"):
+		things[index].shape.queue_free()
+	var shape := prop(item)
+	shape.position.y = -0.08
+	if item == Game.SNIPER: # Couché sur le flanc, il attire l'œil de loin.
+		shape.transform = Transform3D(Basis.from_euler(Vector3(1.3, 0.4, 0)), Vector3(0.12, -0.1, 0))
+		shape.add_child(Gleam.create(Rifle.shape("Coque")))
+	it.prompt = "Prendre : " + item
+	it.add_child(shape)
+	things[index].shape = shape
+
+
+## Cet objet en devient un autre, sans changer de main : un bocal se remplit.
+func change(index: int, item: String) -> void:
+	if things[index].holder == Net.me():
+		Game.turn_into(things[index].item, item)
+	things[index].item = item
+	_dress(index)
 
 
 func _refresh(index: int) -> void:
@@ -44,6 +73,8 @@ func restore(list: Array) -> void:
 	for i in list.size():
 		if i >= things.size():
 			add(list[i][0], list[i][2], HIDDEN)
+		elif things[i].item != list[i][0]:
+			change(i, list[i][0])
 		var before: int = things[i].holder
 		if before == list[i][1] and before != LYING:
 			continue
@@ -72,6 +103,63 @@ func held(peer: int, item: String) -> int:
 	return -1
 
 
+## Emporté par un gravity gun, il ne se ramasse plus en passant.
+func tow(index: int, goal: Vector3, dt: float) -> Vector3:
+	if things[index].holder != LYING:
+		return Vector3.INF
+	var it: Interactable = things[index].node
+	_falling.erase(index)
+	things[index].towed = Time.get_ticks_msec()
+	it.position = it.position.lerp(goal, minf(1.0, 14.0 * dt))
+	it.rotation.y += 1.4 * dt
+	return it.position
+
+
+func toss(index: int, at: Vector3, push: Vector3, by: int) -> void:
+	if things[index].holder != LYING:
+		return
+	things[index].node.position = at
+	_falling[index] = push
+	if by == Net.me():
+		_left[index] = true
+
+
+## Chute et rebonds, les mêmes chez tous les joueurs : même départ, même élan.
+func _fall(dt: float) -> void:
+	for i: int in _falling.keys():
+		var it: Interactable = things[i].node
+		if things[i].holder != LYING:
+			_falling.erase(i)
+			continue
+		_falling[i] += Vector3.DOWN * 16.0 * dt
+		var step := _falling[i] * dt
+		var ray := PhysicsRayQueryParameters3D.create(it.position, it.position + step + Vector3.DOWN * 0.16, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty():
+			it.position += step
+			if it.position.y < -500.0:
+				it.position = things[i].home # Tombé hors du décor.
+				_falling.erase(i)
+		elif hit.normal.y > 0.5:
+			it.position = hit.position + Vector3.UP * 0.16
+			_falling.erase(i)
+		else:
+			_falling[i] = _falling[i].bounce(hit.normal) * 0.3
+
+
+## Les bocaux portés, que chacun garde dans la phase suivante : [objet, joueur].
+func jars() -> Array:
+	return things.filter(func(thing: Dictionary) -> bool: return thing.holder > 0 and thing.item in [Game.JAR, Game.LIT_JAR]).map(func(thing: Dictionary) -> Array: return [thing.item, thing.holder])
+
+
+## Fait disparaître tous les exemplaires posés d'un objet.
+func clear_away(item: String) -> void:
+	for i in things.size():
+		if things[i].item == item and things[i].holder == LYING:
+			things[i].holder = USED
+			_refresh(i)
+
+
 ## Hôte : un objet enfermé apparaît.
 func reveal(index: int) -> void:
 	if things[index].holder == HIDDEN:
@@ -94,7 +182,7 @@ func request(sender: int, what: String, args: Array) -> bool:
 	match what:
 		"take":
 			var index: Variant = args[0] if args.size() == 1 else null
-			if index is int and index >= 0 and index < things.size() and things[index].holder == LYING and not level.downed.has(sender):
+			if index is int and index >= 0 and index < things.size() and things[index].holder == LYING and not level.downed.has(sender) and not Net.is_vanished(sender):
 				Net.event("taken", [index, sender])
 		"throw":
 			if args.size() != 2 or not args[0] is int or not args[1] is Vector3 or not args[1].is_finite() or args[0] < 0 or args[0] >= things.size():
@@ -102,6 +190,9 @@ func request(sender: int, what: String, args: Array) -> bool:
 			var body := level.body_of(sender)
 			if things[args[0]].holder == sender and not level.downed.has(sender) and body and body.global_position.distance_to(args[1]) < 7.0:
 				Net.event("thrown", [args[0], args[1], body.global_position + Vector3.UP * 1.1])
+		"skis": # Au départ, chacun reçoit les siens.
+			if level.snowy and held(sender, Game.SKIS) < 0 and things.size() < MAX_THINGS:
+				Net.event("shod", [sender])
 		"conjure":
 			var kind: Variant = args[0] if args.size() == 1 else null
 			if Net.is_creative(sender) and kind is int and kind >= 0 and kind < Game.ITEMS.size() and things.size() < MAX_CONJURED:
@@ -117,13 +208,19 @@ func event(what: String, args: Array) -> bool:
 			_taken(args[0], args[1])
 		"conjured":
 			_taken(add(Game.ITEMS[args[0]], Vector3.ZERO, HIDDEN), args[1])
+		"shod":
+			if args[0] == Net.me():
+				Game.wear_skis() # Déjà fait, sauf si l'hôte les rend après une chute.
+			add(Game.SKIS, Vector3.ZERO, args[0])
+		"packed": # Un bocal nous suit d'une phase à l'autre.
+			if args[1] == Net.me():
+				Game.add_item(args[0])
+			add(args[0], Vector3.ZERO, args[1])
 		"spilled": # Un véhicule détruit laisse son objet.
 			add(Game.ITEMS[args[0]], args[1])
-			Sfx.play("pickup", -6.0, 0.8)
 		"revealed":
 			things[args[0]].holder = LYING
 			_refresh(args[0])
-			Sfx.play("pickup", -6.0, 0.8)
 		"spent":
 			if things[args[0]].holder == Net.me():
 				Game.use_item(things[args[0]].item)
@@ -134,7 +231,6 @@ func event(what: String, args: Array) -> bool:
 			_lay(args[0], args[1], by)
 			if by == Net.me():
 				_left[args[0]] = true
-			Sfx.play("thump", -14.0, 1.5)
 			# L'objet vole de la main au sol.
 			var it: Interactable = things[args[0]].node
 			it.position = args[2]
@@ -167,21 +263,24 @@ func _taken(index: int, peer: int) -> void:
 	_refresh(index)
 	taken.emit(index, peer)
 	if peer != Net.me():
-		Game.say("%s a pris : %s" % [Net.title(peer), things[index].item])
+		if not Net.is_vanished(peer):
+			Game.say("%s a pris : %s" % [Net.title(peer), things[index].item])
 		return
 	Game.add_item(things[index].item)
-	Sfx.play("pickup")
 
 
 ## Passer à côté suffit, sauf à travers un mur.
-func _physics_process(_dt: float) -> void:
+func _physics_process(dt: float) -> void:
 	_tick += 1
+	_fall(dt)
 	var player := level.player
-	if _tick % 5 != 0 or player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI] or not Game.has_room():
+	if _tick % 5 != 0 or player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI] or not Game.has_room() or Net.is_vanished(Net.me()):
 		return
 	for i in things.size():
 		var it: Interactable = things[i].node
 		if not it.enabled or Time.get_ticks_msec() - _asked.get(i, -9999) < 700:
+			continue
+		if _falling.has(i) or Time.get_ticks_msec() - things[i].get("towed", -9999) < 300:
 			continue
 		var to := it.global_position - player.global_position
 		if absf(to.y) > 1.6 or Vector2(to.x, to.z).length() > REACH:
@@ -194,6 +293,27 @@ func _physics_process(_dt: float) -> void:
 		if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 			_asked[i] = Time.get_ticks_msec()
 			it.use()
+
+
+## L'objet complet : sa forme, et ce qui luit en lui.
+static func prop(item: String) -> Node3D:
+	if item == Game.SNIPER:
+		return Rifle.new()
+	if item in [Game.JAR, Game.LIT_JAR]:
+		return Jar.create(item == Game.LIT_JAR)
+	var node := Node3D.new()
+	model(item).node(node)
+	var glow := LowPoly.new()
+	match item:
+		Game.GRAVITY:
+			glow.ball(0.058, Vector3(-0.3, 0, 0), GravityGun.COLORS[0])
+			glow.ball(0.035, Vector3(-0.33, 0, 0), GravityGun.PALE[0])
+			for side: float in [-1.0, 1.0]:
+				glow.box(Vector3(0.18, 0.014, 0.012), Vector3(0.09, 0.075, 0.064 * side), GravityGun.COLORS[0])
+			glow.cyl(0.102, 0.102, 0.012, Vector3(-0.115, 0, 0), GravityGun.COLORS[0], 12, Vector3(0, 0, PI / 2))
+	if not glow.verts.is_empty():
+		glow.node(node, Vector3.ZERO, "glow")
+	return node
 
 
 static func model(item: String) -> LowPoly:
@@ -218,6 +338,21 @@ static func model(item: String) -> LowPoly:
 			for side: float in [-1.0, 1.0]:
 				lp.box(Vector3(0.12, 0.03, 0.03), Vector3(-0.27, 0.08 * side, 0.03), Color("39424e"), Vector3(0, 0, 0.3 * side))
 				lp.ball(0.035, Vector3(-0.02, 0.09, 0.04 * side), Portals.COLORS[0 if side < 0.0 else 1])
+		Game.GRAVITY:
+			var steel := Color("39424e")
+			var pale := Color("cfd8e4")
+			var dark := Color("20242c")
+			lp.cyl(0.07, 0.092, 0.34, Vector3(0.03, 0, 0), steel, 12, Vector3(0, 0, PI / 2))
+			lp.cyl(0.098, 0.098, 0.04, Vector3(-0.15, 0, 0), pale, 12, Vector3(0, 0, PI / 2))
+			lp.cyl(0.072, 0.055, 0.035, Vector3(0.215, 0, 0), pale, 12, Vector3(0, 0, PI / 2))
+			lp.cyl(0.05, 0.03, 0.05, Vector3(0.255, 0, 0), dark, 12, Vector3(0, 0, PI / 2))
+			lp.box(Vector3(0.24, 0.07, 0.12), Vector3(0.09, 0.075, 0), pale)
+			lp.box(Vector3(0.05, 0.17, 0.055), Vector3(0.14, -0.13, 0), dark, Vector3(0, 0, 0.28))
+			lp.box(Vector3(0.05, 0.1, 0.05), Vector3(-0.07, -0.12, 0), dark)
+			for i in 3: # Trois griffes autour du cœur lumineux.
+				var out := Vector3(0, sin(TAU * i / 3.0 + PI / 2), cos(TAU * i / 3.0 + PI / 2))
+				lp.rod(Vector3(-0.15, 0, 0) + out * 0.085, Vector3(-0.29, 0, 0) + out * 0.14, 0.036, pale)
+				lp.rod(Vector3(-0.28, 0, 0) + out * 0.14, Vector3(-0.42, 0, 0) + out * 0.075, 0.028, steel)
 		"Casque":
 			lp.ball(0.19, Vector3(0, 0.02, 0), Color("8fa3bd"), Vector3(1.0, 0.85, 1.05))
 			lp.box(Vector3(0.04, 0.07, 0.36), Vector3(0, 0.17, 0), Color("e0ad45"))
@@ -232,6 +367,15 @@ static func model(item: String) -> LowPoly:
 			for side: float in [-0.11, 0.11]:
 				lp.box(Vector3(0.14, 0.2, 0.15), Vector3(side, 0.05, 0.04), Color("8fa3bd"))
 				lp.box(Vector3(0.14, 0.08, 0.26), Vector3(side, -0.04, -0.02), Color("76899f"))
+		Game.SKIS:
+			for side: float in [-1.0, 1.0]:
+				lp.at(Vector3(0, 0.02 + 0.015 * side, 0.07 * side), 0.11 * side)
+				lp.box(Vector3(1.3, 0.03, 0.09), Vector3(0.05, 0, 0), Color("1fc7b6"))
+				lp.box(Vector3(1.2, 0.034, 0.025), Vector3(0.05, 0, 0), Color("0e6e7a"))
+				lp.box(Vector3(0.2, 0.03, 0.09), Vector3(-0.68, 0.045, 0), Color("ff7a1a"), Vector3(0, 0, -0.45))
+				lp.box(Vector3(0.26, 0.06, 0.08), Vector3(0.12, 0.04, 0), Color("20242c"))
+				lp.box(Vector3(0.05, 0.09, 0.09), Vector3(0.0, 0.05, 0), Color("ff7a1a"))
+			lp.at(Vector3.ZERO)
 		_ when Vehicle.KINDS.has(item):
 			lp = Vehicle.toy(item)
 		_:

@@ -1,7 +1,7 @@
 class_name Danger
 extends CanvasLayer
-## Sous 30 % de vie : bords rouges, air qui tremble comme sur une route brûlante,
-## et battements de cœur. Dessiné sous l'interface, qui reste lisible.
+## Sous 30 % de vie : bords rouges qui battent au rythme du cœur, air qui tremble
+## comme sur une route brûlante. Dessiné sous l'interface, qui reste lisible.
 
 const SHADER := "
 shader_type canvas_item;
@@ -43,7 +43,7 @@ func _ready() -> void:
 	Game.hurt_taken.connect(func(_amount: float) -> void: _blow.color.a = 0.5)
 
 
-## alive : faux à terre, où le cœur se tait et le rouge s'atténue.
+## alive : faux à terre, où le cœur s'arrête et le rouge s'atténue.
 func update(dt: float, active: bool, alive: bool) -> void:
 	_blow.color.a = move_toward(_blow.color.a, 0.0, dt) if active else 0.0
 	_blow.visible = _blow.color.a > 0.0
@@ -60,7 +60,6 @@ func update(dt: float, active: bool, alive: bool) -> void:
 		if _next <= 0.0:
 			_next = lerpf(0.58, 1.0, Game.health / Game.DANGER)
 			_pulse = 1.0
-			Sfx.play("heart", 0.0)
 	if _veil.visible:
 		_material.set_shader_parameter("strength", strength)
 		_material.set_shader_parameter("pulse", _pulse)

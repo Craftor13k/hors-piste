@@ -22,7 +22,13 @@ const AIR_SIDE := 6.0
 const AIR_COMMIT := 13.0
 const SINK := 3.2 ## Chute naturelle du deltaplane, m/s ; le traîneau la suit.
 const AIR_START := 55.0
-const ROCKET_SPEED := 62.0
+const CEILING := 60.0 ## Altitude la plus haute au-dessus de la falaise, sous le sommet des pics.
+## La fusée pousse où pointe l'aile : [vitesse visée, élan vers le haut], en m/s,
+## en piqué, à plat et cabré.
+const ROCKET_DIVE := [62.0, 5.0]
+const ROCKET_FLAT := [34.0, 21.0]
+const ROCKET_CLIMB := [21.0, 28.0]
+const ROCKET_FADE := 9.0 ## L'élan retombe, une fois la fusée éteinte.
 const ROCKET_USE := 2.2 ## Dix fois la course à pied (Player).
 const ROCKET_REST := 0.16 / 3.0 ## Trois fois plus lent qu'à pied.
 const DEER_FLIGHT := 3.4 ## Secondes avant qu'un renne croise notre route.
@@ -59,6 +65,8 @@ var _spent := false ## Vidée : il faut attendre un peu avant de rallumer.
 var _santa_y := 0.0
 var _deer_in := 4.0
 var _stun := 0.0 ## Percuté par un renne : on tombe un instant.
+var _lift := 0.0 ## Élan vers le haut laissé par la fusée.
+var _climb := 0.0 ## Vitesse verticale en vol.
 var _deer_mesh: ArrayMesh
 var _nose_mesh: ArrayMesh
 var _team := Node3D.new() ## Rennes attelés, en vol seulement.
@@ -72,7 +80,7 @@ var _santa := Node3D.new()
 var _camera := Camera3D.new()
 var _env: Environment
 var _summits := Node3D.new() ## Sommets de la vallée, cachés pendant la motoneige.
-var _engine: AudioStreamPlayer
+var _shaker := Shake.new()
 
 
 static func height(x: float, z: float) -> float:
@@ -117,14 +125,13 @@ func _ready() -> void:
 	_rig = _make_rig(Game.look)
 	_spray = Fx.spray(_rig, 70, 1.7)
 	_spray.position = Vector3(0, 0.15, 1.1)
-	Fx.snowfall(_rig, 160)
+	breeze = Breeze.create(self, height)
+	breeze.snow = Fx.snowfall(_rig, 160)
+	Birds.create(self, true, 0.8)
 	_build_santa()
 	add_child(_camera)
 	_camera.far = 1500
 	_camera.make_current()
-	_engine = AudioStreamPlayer.new()
-	_engine.volume_db = -14
-	add_child(_engine)
 	add_others()
 	Net.state_received.connect(_on_state)
 	Net.shared.connect(_on_shared)
@@ -150,7 +157,6 @@ func _exit_tree() -> void:
 
 
 func begin() -> void:
-	Sfx.music("chase", -7.0)
 	_start_sled()
 
 
@@ -301,10 +307,21 @@ func _make_rig(look: Array[int]) -> Node3D:
 	var flames := fire.node(glider, Vector3.ZERO, "glow")
 	flames.name = "Flames"
 	flames.visible = false
+	# Le vent s'enroule aux bouts de l'aile, et plus finement sous la toile.
+	var wind: Array[Ribbon] = []
+	for side: float in [-1.0, 1.0]:
+		wind.append(Ribbon.create(glider, Vector3(side * 5.0, 2.7, 1.35), 0.2, 1.1))
+		wind.append(Ribbon.create(glider, Vector3(side * 2.6, 2.75, 1.5), 0.07, 0.6))
+	rig.set_meta("wind", wind)
 	return rig
 
 
-## Les fusées crachent au-dessus de la vitesse normale d'un deltaplane.
+## Plus on va vite, plus la traînée se voit.
+func _stir(rig: Node3D, pace: float) -> void:
+	for ribbon: Ribbon in rig.get_meta("wind"):
+		ribbon.strength = clampf(0.35 + (pace - 10.0) / 45.0, 0.35, 1.0)
+
+
 func _burn(rig: Node3D, on: bool) -> void:
 	var flames: Node3D = rig.get_node("Glider/Flames")
 	flames.visible = on
@@ -400,8 +417,6 @@ func _start_sled() -> void:
 	_rig.visible = true
 	_show_vehicle(_rig, false)
 	_camera.position = pos + Vector3(0, 3.6, 8.0)
-	_engine.stream = Sfx.streams["engine"]
-	_engine.play()
 	Game.objective("Fuir en motoneige jusqu'à la falaise")
 	Game.say("Gauche/droite : évite les sapins et les boules de neige. Écarte-toi quand le Père Noël charge !")
 
@@ -422,6 +437,7 @@ func _start_glide() -> void:
 	deer.clear()
 	_deer_in = 4.0
 	_stun = 0.0
+	_lift = 0.0
 	stamina = 1.0
 	_spent = false
 	pos = Vector3(clampf(pos.x, -20, 20), height(0, CLIFF) + 6.0, CLIFF - 2.0)
@@ -430,16 +446,17 @@ func _start_glide() -> void:
 	_santa_y = pos.y + 4.0
 	_spray.emitting = false
 	_show_vehicle(_rig, true)
-	_engine.stream = Sfx.streams["wind"]
-	_engine.play()
 	Game.objective("Semer le traîneau jusqu'à la vallée")
-	Game.say("Avant : piquer.  Arrière : cabrer.  %s : fusée !  Esquive le traîneau et les rennes." % ("Fusée" if Game.touch else Controls.name_of("run")))
+	Game.say("Avant : piquer.  Arrière : cabrer.  %s : fusée, qui fait monter, ou foncer en piqué.\nEsquive le traîneau et les rennes." % ("Fusée" if Game.touch else Controls.name_of("run")))
 
 
 func _on_state(peer: int, state: Array) -> void:
-	if not others.has(peer) or state.size() != 4:
+	if not others.has(peer) or state.size() != 5:
 		return
 	var rig := others[peer]
+	if Net.is_vanished(peer):
+		rig.visible = false
+		return
 	rig.set_meta("goal", state[0])
 	rig.set_meta("vel", state[3])
 	rig.set_meta("sled", state[2] == Stage.SLED)
@@ -448,11 +465,14 @@ func _on_state(peer: int, state: Array) -> void:
 		rig.position = state[0]
 	rig.visible = state[2] != Stage.WRECK
 	_show_vehicle(rig, state[2] != Stage.SLED)
-	_burn(rig, state[2] == Stage.GLIDE and state[3].length() > 40.0)
+	_burn(rig, state[2] == Stage.GLIDE and state[4])
+	_stir(rig, state[3].length())
 
 
 ## Messages des autres joueurs, vérifiés : chocs, explosions, boules de neige.
 func _on_shared(sender: int, what: String, args: Array) -> void:
+	if what in ["ram", "boom"] and (Net.is_vanished(sender) or Net.is_vanished(Net.me())):
+		return
 	match what:
 		"ram":
 			if args.size() == 1 and args[0] == Net.me() and stage == Stage.SLED and _safe <= 0.0 and others.has(sender) and others[sender].position.distance_to(pos) < 9.0:
@@ -483,7 +503,8 @@ func _physics_process(dt: float) -> void:
 			rig.position = rig.position.lerp(rig.get_meta("goal"), minf(1.0, 12.0 * dt))
 	_tick += 1
 	if _tick % 3 == 0:
-		Net.send_state([_rig.position, _rig.rotation, stage, Vector3(_drift, 0, -speed) if stage in [Stage.SLED, Stage.GLIDE] else Vector3.ZERO])
+		var pace := Vector3(_drift, _climb if stage == Stage.GLIDE else 0.0, -speed) if stage in [Stage.SLED, Stage.GLIDE] else Vector3.ZERO
+		Net.send_state([_rig.position, _rig.rotation, stage, pace, (_rig.get_node("Glider/Flames") as Node3D).visible])
 	var input := Game.move_vector()
 	match stage:
 		Stage.SLED:
@@ -495,17 +516,20 @@ func _physics_process(dt: float) -> void:
 	_tumble(dt)
 	if stage == Stage.DONE or not is_inside_tree():
 		return
+	_shaker.rumble(clampf((speed - 12.0) / (26.0 if stage == Stage.SLED else 50.0), 0.0, 1.0) * (0.7 if stage == Stage.SLED else 0.9))
+	_shaker.step(dt, 0.0)
 	_bank = lerpf(_bank, -input.x * (0.25 if stage == Stage.SLED else 0.6), 5.0 * dt)
 	_rig.position = pos
 	_rig.rotation = Vector3(_pitch(input), -input.x * 0.2, _bank)
 	_camera.position = _camera.position.lerp(pos + Vector3(-_bank * 2.0, 3.6, 8.0), minf(1.0, 10.0 * dt))
 	_camera.look_at(pos + Vector3(0, 1.3, -7))
+	_shaker.apply(_camera)
 	_camera.fov = lerpf(_camera.fov, minf(125.0, Game.fov - 13.0 + speed * 0.7), 3.0 * dt)
 
 
 func _pitch(input: Vector2) -> float:
 	if stage == Stage.GLIDE:
-		return input.y * 0.3
+		return input.y * 0.3 + _lift * 0.012
 	return atan2(height(pos.x, pos.z - 2.0) - height(pos.x, pos.z), 2.0)
 
 
@@ -521,7 +545,6 @@ func _sled_step(dt: float, input: Vector2) -> void:
 	_drift = lerpf(_drift, (pos.x - before) / dt, minf(1.0, 20.0 * dt))
 	# Elle clignote tant qu'elle ne risque rien.
 	_rig.visible = _safe <= 0.0 or fmod(_safe, 0.2) > 0.07
-	_engine.pitch_scale = 0.7 + speed / 30.0
 	_spray.emitting = true
 	_spray.initial_velocity_max = 2.0 + speed * 0.22
 	_tracks.follow("me", pos)
@@ -531,7 +554,6 @@ func _sled_step(dt: float, input: Vector2) -> void:
 		if hits(trees, 1.35):
 			explode("En plein dans le sapin !")
 		elif absf(gap) < 2.6 and absf(_santa_at.x - pos.x) < 1.9:
-			Sfx.play("caught")
 			_restart = true
 			explode("Rattrapé ! On recommence la descente.")
 	if stage == Stage.SLED:
@@ -557,7 +579,6 @@ func _chase(dt: float) -> void:
 		_santa_at.y -= SANTA_SPEED * dt
 		if gap < 24.0 and not _warned:
 			_warned = true
-			Sfx.play("bell", 4.0)
 			Game.say("Il charge ! Sors de la ligne rouge !")
 		if gap < -16.0:
 			charging = false
@@ -581,6 +602,8 @@ func _chase(dt: float) -> void:
 ## le subit. La plus rapide vers l'autre est celle qui frappe : les deux joueurs
 ## arrivent au même résultat.
 func _ram(dt: float) -> void:
+	if Net.is_vanished(Net.me()):
+		return
 	for peer: int in others:
 		var rig := others[peer]
 		if not rig.visible or not rig.get_meta("sled", false):
@@ -595,6 +618,7 @@ func _ram(dt: float) -> void:
 		if closing > RAM_SPEED and push > -Vector2(theirs.x, theirs.z).dot(dir) and _ram_wait <= 0.0:
 			_ram_wait = 0.8
 			speed *= 0.75
+			_shaker.hit(0.6)
 			Net.share("ram", [peer])
 			Game.say("Tu as percuté %s !" % Net.title(peer))
 		pos.x = clampf(pos.x - (signf(away.x) if away.x != 0.0 else 1.0) * 6.0 * dt, -HALF_WIDTH, HALF_WIDTH)
@@ -609,7 +633,6 @@ func explode(why: String) -> void:
 	_wreck = WRECK_TIME
 	_rig.visible = false
 	_spray.emitting = false
-	_engine.stop()
 	Game.rumble(1.0, 0.9)
 	Game.say(why)
 	Net.share("boom", [pos])
@@ -619,7 +642,7 @@ func explode(why: String) -> void:
 ## L'explosion, la même pour tous, et le pilote projeté en l'air.
 func _blast(at: Vector3, look: Array[int]) -> void:
 	Fx.explosion(self, at)
-	Sfx.play("boom", -2.0 if at.distance_to(pos) < 5.0 else -10.0, randf_range(0.9, 1.1))
+	_shaker.hit(1.0 - at.distance_to(pos) / 60.0)
 	var rider := Figure.dressed(look)
 	add_child(rider)
 	rider.position = at + Vector3.UP * 0.5
@@ -662,7 +685,6 @@ func _wreck_step(dt: float) -> void:
 	_safe = 2.4
 	_ball_in = 2.0
 	_place_santa(SANTA_START - 6.0)
-	_engine.play()
 
 
 ## L'endroit de la piste où l'on a le plus de champ libre devant soi.
@@ -743,19 +765,24 @@ func hits(obstacles: Array[Vector3], radius: float) -> bool:
 
 func _glide_step(dt: float, input: Vector2) -> void:
 	speed = move_toward(speed, 20.0 - input.y * 8.0, 8.0 * dt)
-	var climb := -SINK + input.y * (2.0 if input.y > 0.0 else 7.0)
+	_climb = -SINK + input.y * (2.0 if input.y > 0.0 else 7.0)
 	if hits(drafts, 9.0):
-		climb += 14.0
+		_climb += 14.0
 	if _rockets(dt):
-		speed = move_toward(speed, ROCKET_SPEED, 160.0 * dt)
-		climb += 9.0
+		var push := _thrust(input.y)
+		speed = move_toward(speed, push.x, 160.0 * dt)
+		_lift = move_toward(_lift, push.y, 90.0 * dt)
+	else:
+		_lift = move_toward(_lift, 0.0, ROCKET_FADE * dt)
+	_climb += _lift
 	_stun -= dt
 	if _stun > 0.0:
-		climb -= 16.0
+		_climb -= 16.0
+	_stir(_rig, Vector2(speed, _climb).length())
 	_drift = input.x * 17.0
-	pos += Vector3(_drift, climb, -speed) * dt
+	pos += Vector3(_drift, _climb, -speed) * dt
 	pos.x = clampf(pos.x, -85, 85)
-	pos.y = minf(pos.y, height(0, CLIFF) + 30.0)
+	pos.y = minf(pos.y, height(0, CLIFF) + CEILING)
 	var progress := clampf((CLIFF - pos.z) / (CLIFF - LANDING), 0.0, 1.0)
 	_dawn(progress)
 	_hunt(dt)
@@ -765,20 +792,24 @@ func _glide_step(dt: float, input: Vector2) -> void:
 		Game.rocket = -1.0
 		for light in _lane:
 			light.visible = false
-		_engine.stop()
-		Sfx.music("")
 		Game.objective("")
 		Game.say("Le traîneau fait demi-tour. C'est fini… non ?")
 		Net.ready_for("win")
 	elif pos.y < height(pos.x, pos.z) + 1.0 or (pos.y < VALLEY + 236.0 and hits(pillars, 9.5)):
-		Sfx.play("slam")
+		_shaker.hit(1.0)
 		_start_glide()
 		Game.say("Crash ! Nouveau décollage.")
 	elif absf(gap) < 3.6 and Vector2(_santa_at.x - pos.x, _santa_y - pos.y).length() < 2.6:
-		Sfx.play("caught")
 		Game.rumble(1.0, 0.9)
+		_shaker.hit(1.0)
 		_start_glide()
 		Game.say("Rattrapé en plein vol ! Nouveau décollage.")
+
+
+## Ce que donne la fusée selon l'aile : x la vitesse, y la montée.
+static func _thrust(tilt: float) -> Vector2:
+	var to: Array = ROCKET_CLIMB if tilt > 0.0 else ROCKET_DIVE
+	return Vector2(ROCKET_FLAT[0], ROCKET_FLAT[1]).lerp(Vector2(to[0], to[1]), absf(tilt))
 
 
 ## Fusées de l'aile : une demi-seconde de réserve, longue à recharger.
@@ -793,11 +824,11 @@ func _rockets(dt: float) -> bool:
 		stamina = minf(1.0, stamina + ROCKET_REST * dt)
 		if stamina > 0.35:
 			_spent = false
-	if on and not (_rig.get_node("Glider/Flames") as Node3D).visible:
-		Sfx.play("boom", -12.0, 1.7)
-		Game.rumble(0.5, 0.3)
+	if on:
+		_shaker.rumble(1.4)
+		if not (_rig.get_node("Glider/Flames") as Node3D).visible:
+			Game.rumble(0.5, 0.3)
 	_burn(_rig, on)
-	_engine.pitch_scale = 0.8 + speed / 60.0
 	Game.rocket = stamina
 	return on
 
@@ -814,7 +845,6 @@ func _hunt(dt: float) -> void:
 		_santa_at.y -= AIR_SPEED * dt
 		if gap < 28.0 and not _warned:
 			_warned = true
-			Sfx.play("bell", 4.0)
 			Game.say("Le traîneau charge ! Sors de la ligne rouge !")
 		if gap < -20.0:
 			charging = false
@@ -852,8 +882,8 @@ func _herd(dt: float) -> void:
 		node.rotation.x = sin(_tick * 0.25 + node.position.x) * 0.25
 		var at := node.position + Vector3.UP * 1.1
 		if at.distance_to(pos + Vector3.UP * 1.4) < 2.4:
-			Sfx.play("thump", 2.0)
 			Game.rumble(0.8, 0.5)
+			_shaker.hit(0.9)
 			Game.say("Un renne t'a percuté !")
 			_stun = 0.8
 			speed = 12.0
