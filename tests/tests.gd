@@ -7144,8 +7144,10 @@ func _test_far(admin: bool) -> void:
 		check(Net.join_online(CODE), "on le rejoint")
 		check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 1800), "ensemble")
 		check(await _until(func() -> bool: return Net.is_host(), 1800), "sa connexion tombe : je deviens l'hôte")
+		# Le relais annonce le nouvel hôte avant le départ de l'ancien : attendre qu'il soit parti.
+		await _until(func() -> bool: return Net.peers().size() == 1, 300)
 		check(await _until(func() -> bool: return Net.peers().size() == 2 and _other() != null and _other().visible, 1800), "il revient")
-		await wait.call(1.0)
+		await wait.call(5.0) # Le temps qu'il me voie aussi.
 		Net.leave()
 		return
 	Net.request("gain", [Game.ITEMS.find(Game.JAR), 11])
