@@ -21,6 +21,7 @@ vec3 daylight(vec3 normal, mat4 view) {
 
 ## Dans un navigateur, même ce qui mériterait l'éclairage du moteur s'en passe.
 static var frugal := OS.has_feature("web")
+static var dome: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] ## Couleurs du ciel, en haut puis à l'horizon.
 static var _way := Vector3.UP
 static var _sun := Vector3.ZERO
 static var _sky := Vector3.ONE * 0.5
@@ -28,12 +29,16 @@ static var _sky := Vector3.ONE * 0.5
 
 ## Le décor pose d'abord son ciel, puis son soleil s'il en a un.
 static func set_sky(color: Color, energy: float) -> void:
-	_sky = _counted(color) * energy
+	_sky = counted(color) * energy
 	_sun = Vector3.ZERO
 
 
+static func set_dome(top: Color, low: Color) -> void:
+	dome = [counted(top), counted(low)]
+
+
 static func set_sun(color: Color, energy: float, way: Vector3) -> void:
-	_sun = _counted(color) * energy
+	_sun = counted(color) * energy
 	_way = way
 
 
@@ -57,7 +62,7 @@ static func shade() -> float:
 
 
 ## Le moteur des navigateurs calcule avec les couleurs telles qu'on les écrit.
-static func _counted(color: Color) -> Vector3:
+static func counted(color: Color) -> Vector3:
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		color = color.srgb_to_linear()
 	return Vector3(color.r, color.g, color.b)

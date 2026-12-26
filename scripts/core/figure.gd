@@ -4,6 +4,7 @@ extends Node3D
 ## devient un ragdoll physique, puis se relève tout seul.
 
 signal recovered
+signal crashed(speed: float) ## Renversé, il vient de heurter le sol, en m/s.
 
 const HAIR := Color("4a2f1f")
 const JAR_ARM := 1.15 ## Angle du bras qui tient un bocal.
@@ -40,6 +41,10 @@ var _joints: Array[Joint3D] = []
 var _from: Array[Transform3D] = []
 var _time := 0.0
 var _rising := false
+var _held := 0.0 ## Secondes pendant lesquelles un gravity gun l'emmène encore.
+var _held_at := Vector3.ZERO
+var _held_fast := 0.0
+var _plunge := 0.0 ## La plus forte vitesse de sa chute.
 var _lie := 2.5
 var _scale := 1.0
 var _phase := randf() * TAU
@@ -532,6 +537,8 @@ func knock(impulse: Vector3) -> void:
 	down = true
 	_rising = false
 	_time = 0.0
+	_held = 0.0
+	_plunge = 0.0
 	_lie = randf_range(2.0, 3.4)
 	var masses := [30.0, 5.0, 9.0, 9.0, 4.0, 4.0]
 	for i in _parts.size():
@@ -584,9 +591,45 @@ func _physics_process(dt: float) -> void:
 		_parts[i].global_transform = _bodies[i].global_transform
 	if dead:
 		return
+	if _held > 0.0: # Tenu, il ne se relève pas.
+		_held -= dt
+		_time = 0.0
+		_plunge = 0.0
+		for body in _bodies:
+			body.sleeping = false
+		_bodies[TORSO].linear_velocity = ((_held_at - _bodies[TORSO].global_position) * 7.0).limit_length(_held_fast)
+		return
+	var falling := -_bodies[TORSO].linear_velocity.y
+	if falling < _plunge * 0.5:
+		var speed := _plunge
+		_plunge = 0.0
+		crashed.emit(speed)
+		if _bodies.is_empty(): # Mort de sa chute.
+			return
+	_plunge = maxf(_plunge, falling)
 	var calm := _bodies[TORSO].linear_velocity.length() < 1.2
 	if (_time > _lie and calm) or _time > 6.0:
 		_stand_up()
+
+
+## Renversé, et pas encore en train de se relever.
+func limp() -> bool:
+	return down and not _bodies.is_empty()
+
+
+## Emmené par un gravity gun, à rappeler sans cesse.
+func haul(to: Vector3, fast: float) -> void:
+	_held = 0.3
+	_held_at = to
+	_held_fast = fast
+
+
+## Lâché avec cet élan.
+func fling(push: Vector3) -> void:
+	_held = 0.0
+	for body in _bodies:
+		body.sleeping = false
+		body.linear_velocity = push
 
 
 ## Se relève tout de suite (l'autre joueur est déjà debout chez lui).

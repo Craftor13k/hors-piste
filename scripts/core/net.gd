@@ -15,7 +15,8 @@ signal travelling(next: String, level_seed: int)
 signal lost(reason: String)
 signal state_received(peer: int, state: Array)
 signal peer_left(peer: int)
-signal chat_received(author: String, text: String, color: Color)
+## author vide : le jeu lui-même. admin et tier (rang) accompagnent un joueur.
+signal chat_received(author: String, text: String, color: Color, admin: bool, tier: int)
 signal shared(sender: int, what: String, args: Array) ## Coups, corps traînés.
 signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 
@@ -23,7 +24,7 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAX_PLAYERS := 4
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.12"
+const VERSION := "hors-piste-0.13"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
@@ -88,7 +89,8 @@ var _rights_time := -9999
 var _rights_waiting := false
 var _looks: Dictionary[int, Array] = {}
 var _names: Dictionary[int, String] = {} ## Wi-Fi : pseudos annoncés par les joueurs.
-var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du serveur.
+var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du serveur, par l'hôte.
+var _tiers: Dictionary[int, int] = {} ## Wi-Fi : leur rang, vérifié de même.
 var _chat_times: Dictionary[int, int] = {}
 var parcels := Parcels.new() ## Gros envois d'un joueur à un autre.
 
@@ -240,11 +242,42 @@ func _on_account_changed() -> void:
 	roster_changed.emit()
 
 
+## J'ai changé de tenue en pleine partie.
+func tell_look() -> void:
+	if online and _connected():
+		_profile.rpc(Game.look, Account.title, vanishing)
+	roster_changed.emit()
+
+
 ## Seul le serveur décide : jamais sur la parole d'un joueur.
 func is_admin(peer: int) -> bool:
 	if peer == me():
 		return Account.admin
 	return _relay.admins.get(peer, false) if _relay else _admins.get(peer, false)
+
+
+## Rang au classement, de 0 (HT1) à 9 (LT5). Donné par le serveur, comme les droits.
+func tier(peer: int) -> int:
+	if peer == me():
+		return Account.tier
+	return _relay.tiers.get(peer, Tiers.LOWEST) if _relay else _tiers.get(peer, Tiers.LOWEST)
+
+
+## Wi-Fi : l'hôte dit à tous ce que le serveur lui a répondu, pour l'affichage.
+func _tell_ranks() -> void:
+	if not online or not is_host() or _relay:
+		return
+	for peer in peers():
+		if known(peer) or peer == me():
+			_rank.rpc(peer, is_admin(peer), tier(peer))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rank(peer: int, admin: bool, rank: int) -> void:
+	if _from_host() and not _relay and peer != me():
+		_admins[peer] = admin
+		_tiers[peer] = Tiers.clean(rank)
+		roster_changed.emit()
 
 
 ## Il gère sa partie : invitations, exclusions, liste blanche.
@@ -325,6 +358,7 @@ func _rights() -> void:
 	_rights_time = Time.get_ticks_msec()
 	if is_host():
 		_admins.clear()
+		_tiers.clear()
 		Account.refresh()
 	else:
 		await Account.refresh()
@@ -344,6 +378,7 @@ func _profile(new_look: Array, name: String, shy: bool) -> void:
 	_names[sender] = clean_text(name).left(16)
 	if shy and not _shy.has(sender) and not vanished.has(sender):
 		_shy[sender] = Time.get_ticks_msec() + SHY_TIME
+	_tell_ranks() # Il vient peut-être d'arriver.
 	roster_changed.emit()
 
 
@@ -357,6 +392,8 @@ func _prove(ticket: String) -> void:
 	if online and sender in peers() and who.has("ok"):
 		_names[sender] = str(who.name)
 		_admins[sender] = who.get("admin") == true
+		_tiers[sender] = Tiers.clean(who.get("tier"))
+		_tell_ranks()
 		_grant_vanish(sender)
 		roster_changed.emit()
 
@@ -480,6 +517,7 @@ func leave() -> void:
 	_looks.clear()
 	_names.clear()
 	_admins.clear()
+	_tiers.clear()
 	creative.clear()
 	vanished.clear()
 	_wishes.clear()
@@ -742,6 +780,7 @@ func _try_move() -> void:
 	_alias = {1: _my_id}
 	_moving = 0.0
 	_admins.clear()
+	_tiers.clear()
 	var old := host_id
 	_change_host(_my_id)
 	_on_peer_left(old)
@@ -1034,7 +1073,7 @@ func _chat(text: String) -> void:
 	var sender := _sender()
 	text = clean_text(text)
 	if not text.is_empty() and not _too_fast(sender):
-		chat_received.emit(title(sender), text, Look.coat(look(sender)).lightened(0.35))
+		chat_received.emit(title(sender), text, Look.coat(look(sender)).lightened(0.35), is_admin(sender), tier(sender))
 
 
 ## Reçu par l'hôte. Toutes les commandes, présentes et futures, passent ici.
@@ -1058,7 +1097,7 @@ func _notice(text: String) -> void:
 
 
 func _notice_here(text: String) -> void:
-	chat_received.emit("", text, SYSTEM)
+	chat_received.emit("", text, SYSTEM, false, Tiers.LOWEST)
 
 
 ## Hôte : applique chez tous l'effet d'une commande.

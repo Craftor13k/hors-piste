@@ -17,6 +17,8 @@ const ITERATIONS = 100_000; // Maximum accepté par Cloudflare.
 const MAX_SESSIONS = 10;
 const MAX_FRIENDS = 100;
 const ROOM_LIFE = 60_000; // Un salon se signale toutes les 20 s.
+const TIERS = 10; // HT1, LT1, HT2, LT2… LT5, du plus fort au plus faible.
+const LOWEST = TIERS - 1; // LT5 : là où tout le monde commence.
 const HERE = 75_000; // Le jeu se signale toutes les 30 s ; au-delà, il est fermé.
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -58,6 +60,7 @@ export class Accounts extends DurableObject {
 			CREATE TABLE IF NOT EXISTS invites (key TEXT, room TEXT, author TEXT, created INTEGER, PRIMARY KEY (key, room));
 			CREATE TABLE IF NOT EXISTS frozen (key TEXT PRIMARY KEY, author TEXT, changed INTEGER);
 			CREATE TABLE IF NOT EXISTS resets (key TEXT PRIMARY KEY, author TEXT, changed INTEGER);
+			CREATE TABLE IF NOT EXISTS tiers (key TEXT PRIMARY KEY, tier INTEGER, author TEXT, changed INTEGER);
 			CREATE TABLE IF NOT EXISTS founders (origin TEXT PRIMARY KEY, key TEXT);
 		`);
 		this.upgrade();
@@ -86,7 +89,7 @@ export class Accounts extends DurableObject {
 
 	/** Change la clé d'un joueur partout. Des restes d'un ancien joueur ne doivent pas l'arrêter en chemin. */
 	move(old, key) {
-		for (const table of ["players", "sessions", "tickets", "presence", "doing", "ops", "invites", "frozen", "resets", "founders"]) {
+		for (const table of ["players", "sessions", "tickets", "presence", "doing", "ops", "invites", "frozen", "resets", "tiers", "founders"]) {
 			if (!["players", "founders"].includes(table)) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
 			this.sql.exec(`UPDATE ${table} SET key = ? WHERE key = ?`, key, old);
 		}
@@ -157,6 +160,10 @@ export class Accounts extends DurableObject {
 				return this.listGames(this.owner(token));
 			case "public":
 				return this.listPublic(this.owner(token));
+			case "ranking":
+				return this.ranking(this.owner(token));
+			case "tier":
+				return this.setTier(this.owner(token), text("id", 40), ask.tier);
 			case "players":
 				return this.listPlayers(this.owner(token));
 			case "friends":
@@ -187,7 +194,39 @@ export class Accounts extends DurableObject {
 
 	describe(player) {
 		const renew = !!this.one("SELECT key FROM resets WHERE key = ?", player.key);
-		return { ok: true, name: player.name, kind: player.kind, admin: this.isAdmin(player), renew };
+		return { ok: true, name: player.name, kind: player.kind, admin: this.isAdmin(player), tier: this.tierOf(player.key), renew };
+	}
+
+	/** Rang dans le classement, de 0 (HT1) à 9 (LT5). */
+	tierOf(key) {
+		return this.one("SELECT tier FROM tiers WHERE key = ?", key)?.tier ?? LOWEST;
+	}
+
+	/** Le classement de tous les joueurs, les meilleurs d'abord. Seuls les admins reçoivent de quoi le changer. */
+	ranking(mine) {
+		if (!mine) return { error: "session" };
+		const boss = this.isAdmin(mine);
+		const rows = [...this.sql.exec(
+			`SELECT p.key, p.uid, p.name, p.kind, COALESCE(t.tier, ?) AS tier FROM players p LEFT JOIN tiers t ON t.key = p.key
+			ORDER BY tier, p.kind, p.seen DESC LIMIT 1000`,
+			LOWEST,
+		)];
+		return {
+			ok: true,
+			total: this.one("SELECT COUNT(*) AS n FROM players").n,
+			list: rows.map((p) => ({ name: p.name, tier: p.tier, admin: this.isAdmin(p), me: p.key === mine.key, ...(boss ? { id: p.uid } : {}) })),
+		};
+	}
+
+	/** Un admin range un joueur. Par son numéro : deux invités peuvent avoir le même pseudo. */
+	setTier(mine, uid, tier) {
+		if (!mine) return { error: "session" };
+		if (!this.isAdmin(mine)) return { error: "admin" };
+		if (!Number.isInteger(tier) || tier < 0 || tier >= TIERS) return { error: "server" };
+		const player = uid && this.one("SELECT * FROM players WHERE uid = ?", uid);
+		if (!player) return { error: "unknown" };
+		this.sql.exec("INSERT OR REPLACE INTO tiers VALUES (?, ?, ?, ?)", player.key, tier, mine.key, Date.now());
+		return { ok: true, name: player.name, tier };
 	}
 
 	/** Seul un compte peut être admin : un pseudo d'invité change de main. */
@@ -393,7 +432,7 @@ export class Accounts extends DurableObject {
 	rights(uids) {
 		return uids.map((uid) => {
 			const player = this.one("SELECT * FROM players WHERE uid = ?", uid);
-			return player ? { name: player.name, admin: this.isAdmin(player), kind: player.kind } : null;
+			return player ? { name: player.name, admin: this.isAdmin(player), kind: player.kind, tier: this.tierOf(player.key) } : null;
 		});
 	}
 
@@ -476,6 +515,7 @@ export class Accounts extends DurableObject {
 			ok: true,
 			me: mine.name,
 			admin: this.isAdmin(mine),
+			tier: this.tierOf(mine.key),
 			invites: this.invitesFor(mine),
 			list: rows.map((r) => {
 				const state = r.accepted ? "friend" : r.sent ? "sent" : "received";
@@ -519,7 +559,7 @@ export class Accounts extends DurableObject {
 	}
 
 	forget(key) {
-		for (const table of ["players", "sessions", "tickets", "presence", "doing", "invites", "frozen"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
+		for (const table of ["players", "sessions", "tickets", "presence", "doing", "invites", "frozen", "tiers"]) this.sql.exec(`DELETE FROM ${table} WHERE key = ?`, key);
 		this.sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", key, key);
 	}
 

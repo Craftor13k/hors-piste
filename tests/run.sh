@@ -5,7 +5,7 @@
 godot="${1:-godot}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
-suites=(maze puzzles story chalet descent glide sleds touch pads escape crash aim catch screen controls doors view hotbar loot fight life chat look creative portals vehicles walls passers clouds skis zoom gates slide shake vanish gravity sniper nature jar matter petals punch letters screamer)
+suites=(maze puzzles story chalet descent glide sleds touch pads escape crash aim catch screen controls doors view hotbar loot fight life chat look creative portals vehicles walls passers clouds skis zoom gates slide shake vanish gravity sniper nature jar matter petals punch letters falls blood ranks hero planet screamer)
 nets=(accounts host join online_host online_join wifi_1 wifi_2 wifi_3 relais_1 relais_2 relais_3)
 declare -A pids
 

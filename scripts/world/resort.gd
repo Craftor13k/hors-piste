@@ -80,7 +80,9 @@ func _ready() -> void:
 	if night:
 		sky(Color("060b1f"), Color("1d2c58"), 0.42, Color("16224a"), 0.0042)
 		var moon := sun(Color("8db8ff"), 0.75, Vector3(-28, 160, 0))
-		Scenery.night_sky(self, moon.basis.z)
+		var planet := Vector3(-0.50, 0.40, -0.77)
+		Scenery.night_sky(self, moon.basis.z, planet)
+		Planet.create(self, planet, 23.0, moon.basis.z, Color("1d2c58"), 0.4)
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18, Color("3a4870"))
 		Scenery.clouds(self, Vector3(0, 0, -210), moon.basis.z, 8, false, Color("7f9acf"), Color("1d2c58"))
 		_watcher = Figure.santa()
@@ -89,6 +91,7 @@ func _ready() -> void:
 	else:
 		sky(Color("2f78d8"), Color("bfe0fa"), 0.42, Color("cfe4f6"), 0.0009)
 		var light := sun(Color("ffeccb"), 0.85, Vector3(-38, 38, 0))
+		Planet.create(self, Vector3(-0.42, 0.45, -0.79), 27.0, light.basis.z, Color("9cc4f0"), 0.12).day()
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18)
 		Scenery.clouds(self, Vector3(0, 40, -210), light.basis.z, 14, true).shade(snow, Color("4a64a0"))
 		_people()
@@ -349,6 +352,9 @@ func _stand(kind: int, i: int, who: Dictionary, at: Vector3) -> void:
 	var f := _dressed(kind, i)
 	f.position = at
 	who.node = f
+	f.crashed.connect(func(speed: float) -> void:
+		if Net.is_host() and Fall.damage(speed) > 0.0:
+			_wound(Vector2i(kind, i), Fall.damage(speed), _where(f), Vector3.ZERO))
 	add_child(f)
 	if kind == SKIER:
 		f.pose(0.0, -0.5)
@@ -627,7 +633,7 @@ func _bump() -> void:
 
 # --- Gravity gun : tous les passants peuvent être pris ----------------------------
 
-func grabbable() -> Array:
+func grabbable(limp := false) -> Array:
 	var list := []
 	for kind in COUNTS.size():
 		var people := _list(kind)
@@ -635,15 +641,21 @@ func grabbable() -> Array:
 			var figure: Figure = people[i].node
 			if figure and not figure.down:
 				list.append([GravityGun.NPC, Vector2i(kind, i), figure.global_transform, AABB(Vector3(-0.4, 0.0, -0.4), Vector3(0.8, 1.8, 0.8))])
+			elif limp and figure and figure.limp():
+				list.append_array(GravityGun.limbs(GravityGun.NPC, Vector2i(kind, i), figure))
 	return list
 
 
-## Le passant debout que désigne cette clé, {} s'il n'y est plus.
+## Le passant que désigne cette clé, debout ou renversé, {} s'il n'y est plus ou se relève.
 func _person(kind: int, key: Variant) -> Dictionary:
 	if kind != GravityGun.NPC or not _is_npc(key.x, key.y) or key.y >= _list(key.x).size():
 		return {}
 	var who := _list(key.x)[key.y]
-	return who if who.node and not who.node.down else {}
+	return who if who.node and (not who.node.down or who.node.limp()) else {}
+
+
+func held(kind: int, key: Variant) -> Node3D:
+	return _person(kind, key).get("node")
 
 
 func tow(kind: int, key: Variant, goal: Vector3, dt: float) -> Vector3:
@@ -651,6 +663,9 @@ func tow(kind: int, key: Variant, goal: Vector3, dt: float) -> Vector3:
 	if who.is_empty():
 		return Vector3.INF
 	var figure: Figure = who.node
+	if figure.limp():
+		figure.haul(goal, GravityGun.FLING)
+		return figure.body().global_position
 	var feet := goal - Vector3.UP * 0.9
 	feet = Vector3(clampf(feet.x, -84.0, 84.0), maxf(feet.y, ground(feet).y), clampf(feet.z, -448.0, 32.0))
 	who.towed = Time.get_ticks_msec()
@@ -665,8 +680,11 @@ func toss(kind: int, key: Variant, at: Vector3, push: Vector3) -> void:
 	if who.is_empty():
 		return
 	who.towed = -9999
-	who.node.position = at - Vector3.UP * 0.9
-	who.node.knock(push + Vector3.UP * 0.5)
+	if who.node.limp():
+		who.node.fling(push)
+	else:
+		who.node.position = at - Vector3.UP * 0.9
+		who.node.knock(push + Vector3.UP * 0.5)
 	if key.x != SKIER: # Il ne retraverse pas toute la station pour rentrer chez lui.
 		who.home = Vector3(at.x, 0, at.z)
 		who.goal = who.home

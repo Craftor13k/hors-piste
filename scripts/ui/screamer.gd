@@ -118,7 +118,7 @@ func prepare(path: String) -> Reel:
 
 
 func _tell(text: String) -> void:
-	Net.chat_received.emit("", text, Net.SYSTEM)
+	Net.chat_received.emit("", text, Net.SYSTEM, false, Tiers.LOWEST)
 
 
 # --- Chez le joueur visé ------------------------------------------------------

@@ -17,6 +17,7 @@ const CROWDED := 24000 ## Octets en attente au-delà desquels on saute des posit
 var refusal := "" ## Motif donné par le relais : taken, none, version, playing, full, identity, twin.
 var names: Dictionary[int, String] = {} ## Pseudos garantis par le serveur.
 var admins: Dictionary[int, bool] = {}
+var tiers: Dictionary[int, int] = {} ## Rang de chacun au classement.
 var host := 1
 var _room_url := ""
 var _token := ""
@@ -108,6 +109,7 @@ func _ask_ticket() -> void:
 func _identify(id: int, who: Dictionary) -> void:
 	names[id] = str(who.get("name", ""))
 	admins[id] = who.get("admin") == true
+	tiers[id] = Tiers.clean(who.get("tier"))
 
 
 func _control(text: String) -> void:
@@ -137,6 +139,7 @@ func _control(text: String) -> void:
 		"rights":
 			for who: Dictionary in data.get("who", []):
 				admins[int(who.id)] = who.get("admin") == true
+				tiers[int(who.id)] = Tiers.clean(who.get("tier"))
 				if who.has("name"):
 					names[int(who.id)] = str(who.name)
 			rights_changed.emit()

@@ -137,9 +137,14 @@ func blast(_at: Vector3) -> void:
 
 
 ## Ce que le gravity gun peut prendre de plus dans cette phase : [sorte, clé,
-## repère, boîte dans ce repère].
-func grabbable() -> Array:
+## repère, boîte dans ce repère]. limp : aussi ceux qui sont renversés.
+func grabbable(_limp := false) -> Array:
 	return []
+
+
+## Ce qu'on voit d'une de ces prises, null si elle n'est plus là.
+func held(_kind: int, _key: Variant) -> Node3D:
+	return null
 
 
 ## Rapproche une de ces prises de goal. Renvoie son centre, INF si elle n'est plus là.
@@ -282,6 +287,7 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 	env.ambient_light_color = horizon.lerp(Color.WHITE, 0.3)
 	env.ambient_light_energy = ambient * (0.85 if Game.on_web else 1.0)
 	Daylight.set_sky(env.ambient_light_color, env.ambient_light_energy)
+	Daylight.set_dome(top, horizon)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = fog_density > 0.0
 	env.fog_light_color = fog

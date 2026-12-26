@@ -71,7 +71,7 @@ func status() -> String:
 
 func _ready() -> void:
 	remaining.assign(LOCKS.keys())
-	sky(Color("05060a"), Color("10131f"), 0.5, Color("0a0b12"), 0.028)
+	sky(Color("05060a"), Color("1c2236"), 1.05, Color("0c0e17"), 0.02)
 	for f in Maze.PLANS.size():
 		var storey := Node3D.new()
 		add_child(storey)
@@ -136,7 +136,6 @@ func _ready() -> void:
 func begin() -> void:
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
-	player.lamp.visible = true
 	Game.chances = Game.MAX_CHANCES + Net.crew().size() - 1
 	Game.objective("S'échapper : trouver pied-de-biche, fusible et clé")
 	Game.say("La porte s'est verrouillée !  Accroupi : silencieux.")
@@ -289,7 +288,7 @@ func _build_lights(f: int) -> void:
 	_chandelier(f)
 	for cell in cells:
 		var at := Maze.world(cell) + Vector3.UP * 2.45
-		var light := bulb(at, Color("ffa95a"), 1.5, 7.5)
+		var light := bulb(at, Color("ffa95a"), 2.0, 9.0)
 		light.reparent(_storeys[f])
 		_lights.append(light)
 		var lamp := LowPoly.new()
@@ -318,7 +317,7 @@ func _chandelier(f: int) -> void:
 		glow.ball(0.09, tip + Vector3.UP * 0.12, Color("ffd08a"))
 	iron.node(_storeys[f], at)
 	glow.node(_storeys[f], at, "glow")
-	var light := bulb(at + Vector3.DOWN * 0.3, Color("ffb066"), 1.5, 11.0)
+	var light := bulb(at + Vector3.DOWN * 0.3, Color("ffb066"), 2.0, 13.0)
 	light.reparent(_storeys[f])
 	_lights.append(light)
 
@@ -421,7 +420,6 @@ func _toggle_hide(it: Interactable, at: Vector3, front: Vector3, turn: float) ->
 	player.place(Transform3D(Basis(Vector3.UP, turn + PI), at + front.normalized() * 1.0))
 	player.set_mode(Player.Mode.HIDDEN)
 	player.hide_spot = it
-	player.lamp.visible = false
 	it.prompt = "Sortir de l'armoire"
 
 
@@ -669,8 +667,12 @@ func restore(sender: int, what: String, args: Array) -> void:
 
 # --- Gravity gun : le Père Noël aussi peut être pris, par l'hôte qui le dirige ------
 
-func grabbable() -> Array:
+func grabbable(_limp := false) -> Array:
 	return [[GravityGun.SANTA, 0, santa.global_transform, AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 2.3, 1.2))]]
+
+
+func held(kind: int, _key: Variant) -> Node3D:
+	return santa if kind == GravityGun.SANTA else null
 
 
 func tow(kind: int, _key: Variant, goal: Vector3, dt: float) -> Vector3:
@@ -892,7 +894,7 @@ func _physics_process(dt: float) -> void:
 	# Les ampoules vacillent, surtout quand il approche.
 	for i in _lights.size():
 		var near := clampf(1.0 - _lights[i].position.distance_to(santa.position) / 9.0, 0.0, 1.0)
-		_lights[i].light_energy = 1.5 - (0.15 + near) * LowPoly.rand(_tick / 5, i)
+		_lights[i].light_energy = 2.0 - (0.15 + near) * LowPoly.rand(_tick / 5, i)
 	for trap in _traps:
 		trap.cooldown -= dt
 		var p := player.global_position

@@ -121,14 +121,18 @@ static func sparkle(parent: Node3D, amount: int, half: Vector3, lifetime := 0.9)
 const AROUND := 0.6
 
 
-## Coup critique : des étoiles et des éclats dorés jaillissent de la cible.
+## Coup critique : des étoiles et des éclats rouges jaillissent de la cible.
 static func critical(parent: Node3D, at: Vector3) -> void:
 	var stars := sparkle(parent, 30, Vector3.ZERO, 0.8)
 	stars.scale_amount_min = 1.4
 	stars.scale_amount_max = 3.2
 	stars.initial_velocity_min = 1.2
 	stars.initial_velocity_max = 3.4
-	var bits := _particles(parent, 26, 0.75, 0.08, Color("ffb300"))
+	var reds := Gradient.new()
+	reds.set_color(0, Color(1.7, 0.02, 0.03))
+	reds.set_color(1, Color(2.0, 0.28, 0.22))
+	stars.color_initial_ramp = reds
+	var bits := _particles(parent, 26, 0.75, 0.08, Color("ff1f1a"))
 	bits.scale_amount_curve = _shrink()
 	bits.initial_velocity_min = 2.5
 	bits.initial_velocity_max = 5.5
@@ -251,6 +255,33 @@ static func breath(parent: Node3D, pos: Vector3) -> CPUParticles3D:
 	grow.add_point(Vector2(1, 1.5))
 	p.scale_amount_curve = grow
 	p.color_ramp = _fade(0.16)
+	p.emitting = false
+	return p
+
+
+## Poussière au ras du sol, qui gonfle et s'efface ; activer avec emitting.
+static func dust(parent: Node3D, amount: int, lifetime: float, size: float) -> CPUParticles3D:
+	var p := _particles(parent, amount, lifetime, size, Color.WHITE, true)
+	p.position.y = 0.08
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.2, 0.03, 0.2)
+	p.direction = Vector3.UP
+	p.spread = 70.0
+	p.initial_velocity_min = 0.25
+	p.initial_velocity_max = 0.9
+	p.gravity = Vector3(0, 0.15, 0)
+	p.angle_max = 360.0
+	p.scale_amount_min = 0.6
+	p.lifetime_randomness = 0.3
+	var grow := Curve.new()
+	grow.max_value = 2.0
+	grow.add_point(Vector2(0, 0.8))
+	grow.add_point(Vector2(1, 1.8))
+	p.scale_amount_curve = grow
+	# Franche d'abord, comme dans une bande dessinée, puis elle se dissipe.
+	var ramp := _fade(1.0)
+	ramp.add_point(0.5, Color(1, 1, 1, 0.8))
+	p.color_ramp = ramp
 	p.emitting = false
 	return p
 

@@ -150,7 +150,7 @@ static func reset(pseudo: String) -> String:
 
 
 func _tell(text: String, color := Net.SYSTEM) -> void:
-	Net.chat_received.emit("", text, color)
+	Net.chat_received.emit("", text, color, false, Tiers.LOWEST)
 
 
 func _set_rights(name: String, target: String) -> void:

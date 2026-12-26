@@ -67,15 +67,20 @@ var _rocket := ProgressBar.new() ## Fusée du deltaplane.
 var _quake := 0.0 ## Tremblement de l'interface après un coup.
 var _friends: Button
 var _pads: Button
+var _full: Button ## Plein écran : sur le site, au téléphone.
+var mirror := HeroView.new() ## Mon personnage, pendant la pause.
 var friends := FriendsPanel.new()
+var ranking := Ranking.new()
+var _ranks: Button ## Tout en bas du menu principal.
+var _crew := LobbyNames.new()
 var _games: Button ## Visible seulement par les admins.
 var games := GamesPanel.new()
 var _people: Button ## Visible seulement par les admins, lui aussi.
 var people := GamesPanel.new()
 var publics := GamesPanel.new()
 var _create: Button
-var _public := CheckButton.new() ## Partie publique ou privée.
-var _vanish := CheckButton.new() ## Pour les admins, sur tous les menus.
+var _public := _switch("", 22) ## Partie publique ou privée.
+var _vanish := _switch("Vanish", 20) ## Pour les admins, sur tous les menus.
 var editor := TouchEditor.new()
 var _code := ""
 var _paused := false
@@ -215,6 +220,7 @@ func _build_menu() -> void:
 	_menu.visibility_changed.connect(func() -> void:
 		for behind: Control in [_head, _shade, _dim]:
 			behind.visible = _menu.visible
+		mirror.visible = mirror.visible and _menu.visible
 		_objective.visible = not _menu.visible)
 	_menu.custom_minimum_size.x = 440
 	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -242,9 +248,7 @@ func _build_menu() -> void:
 	_online = _item("Créer la partie", true)
 	_with_code = _item("Rejoindre une partie")
 	_join = _item("Chercher une partie")
-	_make_switch(_public, 24)
-	_public.custom_minimum_size = Vector2(420, 54)
-	_public.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_public.custom_minimum_size = Vector2(640, 54)
 	_public.toggled.connect(_name_public)
 	_name_public(false)
 	_controls = _item("Contrôles")
@@ -294,13 +298,21 @@ func _build_menu() -> void:
 	_invite = _item("Inviter des amis")
 	_invite.pressed.connect(show_invite)
 
+	_full = _item("Plein écran")
+	_full.pressed.connect(func() -> void: Game.set_fullscreen(not Game.fullscreen))
+	Game.fullscreen_changed.connect(func() -> void: _full.text = "Quitter le plein écran" if Game.fullscreen else "Plein écran")
 	_exit = _item("Quitter le jeu")
 
 	_exit.pressed.connect(func() -> void: get_tree().quit())
+	_ranks = _item("Classement")
+	_ranks.pressed.connect(func() -> void:
+		_show_only([ranking, _back])
+		ranking.open())
+	ranking.note.connect(note)
 
 	_head.add_child(_title)
 	_head.add_child(_subtitle)
-	for node: Control in [_roster, _keypad, publics, _pair([_address, _connect]), _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, wardrobe, _profile, _friends, _controls, _pads, _games, _people, _back, _quit, _exit, _note]:
+	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 
@@ -310,13 +322,23 @@ func _build_menu() -> void:
 			join_pressed.emit(_address.text.strip_edges()))
 	_back.pressed.connect(go_back)
 	_quit.pressed.connect(show_quit)
+	mirror.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mirror.anchor_left = 0.56
+	mirror.anchor_right = 0.96
+	mirror.anchor_top = 0.06
+	mirror.anchor_bottom = 0.98
+	mirror.clicked.connect(func() -> void:
+		if mirror.greeting:
+			show_wardrobe())
+	_root.add_child(mirror)
+	wardrobe.look_changed.connect(func() -> void:
+		if mirror.visible:
+			mirror.dress())
 	_root.add_child(_menu)
-	_make_switch(_vanish, 20)
-	_vanish.text = "Vanish"
 	_vanish.tooltip_text = "Personne ne te voit, et rien ne parle de toi"
 	_vanish.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_vanish.position = Vector2(-222, 96)
-	_vanish.size = Vector2(194, 48)
+	_vanish.position = Vector2(-242, 96)
+	_vanish.custom_minimum_size = Vector2(214, 48)
 	_vanish.visible = false
 	_vanish.toggled.connect(Net.vanish)
 	_root.add_child(_vanish)
@@ -471,11 +493,11 @@ func player_changed(player: Player) -> void:
 
 
 func _home_buttons() -> Array:
-	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_games, _people] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit])
+	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + ([_games, _people] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit]) + [_ranks]
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + [_quit]
+	return [_subtitle, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + [_quit]
 
 
 func _build_keypad() -> void:
@@ -527,34 +549,9 @@ func wants_public() -> bool:
 	return _public.button_pressed
 
 
-func _make_switch(button: CheckButton, letters: int) -> void:
-	button.add_theme_font_size_override("font_size", letters)
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
-		button.add_theme_color_override(state, Color.TRANSPARENT)
-	button.draw.connect(func() -> void: # Un bouton n'a pas de texte en relief.
-		var font := button.get_theme_font("font")
-		var at := Vector2(4, (button.size.y + font.get_ascent(letters) - font.get_descent(letters)) / 2.0)
-		Fonts.halo(button, font, at, button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Fonts.LIGHT, 0.8)
-		Fonts.write(button, font, at, button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color.WHITE if button.is_hovered() else GlowButton.PALE))
-	for on: bool in [true, false]:
-		for state: String in (["checked", "checked_mirrored"] if on else ["unchecked", "unchecked_mirrored"]):
-			button.add_theme_icon_override(state, _switch(on))
-
-
-## Un interrupteur assez grand pour un doigt : vert à droite, gris à gauche.
-func _switch(on: bool) -> Texture2D:
-	var picture := Image.create(72, 38, false, Image.FORMAT_RGBA8)
-	var knob := Vector2(53 if on else 19, 19)
-	for x in 72:
-		for y in 38:
-			var at := Vector2(x + 0.5, y + 0.5)
-			var edge := at.distance_to(Vector2(clampf(at.x, 19, 53), 19))
-			var color := Color("3fae5c") if on else Color("4a5674")
-			if at.distance_to(knob) < 14.5:
-				color = Color.WHITE
-			color.a = clampf(19.0 - edge, 0.0, 1.0)
-			picture.set_pixel(x, y, color)
-	return ImageTexture.create_from_image(picture)
+## Un interrupteur, du même style que les boutons des panneaux.
+static func _switch(text: String, size: int) -> GlowButton:
+	return GlowButton.create(text, size, GlowButton.Kind.SWITCH)
 
 
 func _name_public(on: bool) -> void:
@@ -563,7 +560,7 @@ func _name_public(on: bool) -> void:
 
 func _show_only(nodes: Array) -> void:
 	var late := 0
-	for node: Control in [_subtitle, _roster, _keypad, publics, _address, _connect, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, wardrobe, _profile, _friends, _controls, _pads, _games, _people, _back, _quit, _exit]:
+	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks]:
 		var fresh := node in nodes and not node.is_visible_in_tree()
 		node.visible = node in nodes
 		if fresh and node is GlowButton:
@@ -573,7 +570,10 @@ func _show_only(nodes: Array) -> void:
 	_note.text = ""
 	_subtitle.visible = _subtitle in nodes and not _subtitle.text.is_empty()
 	# Les panneaux larges prennent la place du titre.
-	_wide = nodes.any(func(node: Control) -> bool: return node in [wardrobe, _panel, games, people, publics])
+	_wide = nodes.any(func(node: Control) -> bool: return node in [wardrobe, _panel, games, people, ranking, publics])
+	# En pause, mon personnage est à droite ; au vestiaire, on le voit changer.
+	mirror.greeting = wardrobe not in nodes
+	mirror.visible = _paused and (_play in nodes or wardrobe in nodes)
 	_title.visible = not _wide and not _title.text.is_empty()
 	_place_menu()
 
@@ -616,7 +616,7 @@ func show_lobby(text: String, can_start: bool) -> void:
 	_play.text = "Lancer la partie"
 	if friends.inviting and friends.visible:
 		return # On est en train d'inviter : ne pas fermer cet écran.
-	_show_only([_roster] + ([_play] if can_start else []) + ([_invite] if can_invite() and Net._joining <= 0.0 else []) + [_back])
+	_show_only([_roster, _crew] + ([_play] if can_start else []) + ([_invite] if can_invite() and Net._joining <= 0.0 else []) + [_back])
 
 
 func show_join() -> void:
@@ -711,13 +711,13 @@ func _draw_crosshair() -> void:
 		_crosshair.draw_rect(Rect2(bar.position, Vector2(BAR.x * _charge, BAR.y)), Color(HIT if full else Color.WHITE, _bar_seen))
 
 
-## La barre se remplit après chaque coup, puis s'efface ; elle reste sur une cible.
+## La barre n'apparaît que le temps de se remplir, après un coup, puis s'efface.
 func _show_charge(player: Player, dt: float) -> void:
 	_charge = player.charge() if player else 1.0
-	if player and (_charge < 1.0 or not player.foe.is_empty()):
+	if player and _charge < 1.0:
 		_bar_seen = 1.0
 	else:
-		_bar_seen = move_toward(_bar_seen, 0.0, 2.5 * dt)
+		_bar_seen = move_toward(_bar_seen, 0.0, 5.0 * dt)
 	var look := [aim_color(), _charge, _bar_seen]
 	if look != _aim_look:
 		_aim_look = look
@@ -835,11 +835,11 @@ func _build_touch() -> void:
 	_knob.texture = _disc(110)
 	_knob.self_modulate = Color(0.08, 0.14, 0.3, 0.55)
 	_touch.add_child(_knob)
-	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["lamp", "Lampe", Vector2(-250, -220)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)],
+	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)],
 			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
-		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen):
+		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen): # Jamais dans l'application.
 			continue
 		var side := 84 if top else 110
 		var button := TouchScreenButton.new()

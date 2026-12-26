@@ -5,7 +5,6 @@ extends Node3D
 ## une traînée. Chaque joueur simule son exemplaire ; celui qui le déplace
 ## envoie où il l'emmène.
 
-const MAX_STAINS := 220
 
 var id := ""
 var peer := 0
@@ -17,17 +16,17 @@ var handle: Interactable
 var _goal := Vector3.ZERO
 var _pull_left := 0.0
 var _pull_fast := 5.0
-var _stains: MultiMeshInstance3D
-var _count := 0
+var blood := Blood.new()
+var _wide := 0.0 ## Largeur au bout de la traînée.
 var _pool := -1 ## Numéro de la flaque qui grandit, -1 si le corps bouge.
-var _pool_at := Transform3D.IDENTITY
+var _pool_at := Vector3.ZERO
+var _pool_normal := Vector3.UP
 var _pool_age := 0.0
 var _pool_size := 1.0
 var _pool_radius := 0.0
 var _last := Vector3.INF
 var _still := 0.0
-var _blood := 1.0 ## Le sang s'épuise à force de traîner le corps.
-static var _blob: ArrayMesh
+var _supply := 1.0 ## Le sang s'épuise à force de traîner le corps.
 
 
 ## Sans skis : ils tombent à côté, avec les autres objets.
@@ -57,36 +56,8 @@ static func _lay(where: Level, name_id: String, owner_peer: int, who: Array, dre
 
 
 func _ready() -> void:
-	_stains = MultiMeshInstance3D.new()
-	var many := MultiMesh.new()
-	many.transform_format = MultiMesh.TRANSFORM_3D
-	many.mesh = _blob_mesh()
-	many.instance_count = MAX_STAINS
-	many.visible_instance_count = 0
-	_stains.multimesh = many
-	_stains.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_stains.custom_aabb = AABB(Vector3(-600, -400, -2000), Vector3(1200, 800, 4000))
-	add_child(_stains)
-
-
-## Tache irrégulière de rayon 1, posée à plat.
-static func _blob_mesh() -> ArrayMesh:
-	if _blob == null:
-		var tool := SurfaceTool.new()
-		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		tool.set_normal(Vector3.UP)
-		for i in 16:
-			for corner: int in [-1, i, (i + 1) % 16]:
-				var r := 0.0 if corner < 0 else 0.74 + 0.26 * LowPoly.rand(corner, 5)
-				var a := TAU * corner / 16.0
-				tool.add_vertex(Vector3(cos(a) * r, 0, sin(a) * r))
-		_blob = tool.commit()
-		var wet := StandardMaterial3D.new()
-		wet.albedo_color = Color("6d0911")
-		wet.roughness = 0.25
-		wet.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_blob.surface_set_material(0, wet)
-	return _blob
+	blood.top_level = true
+	add_child(blood)
 
 
 func torso() -> RigidBody3D:
@@ -170,49 +141,37 @@ func _bleed(dt: float, at: Vector3) -> void:
 	if hit.is_empty():
 		return # Encore en l'air.
 	var ground: Vector3 = hit.position
-	if _last == Vector3.INF:
+	if _last == Vector3.INF or ground.distance_to(_last) > 1.5: # Reposé plus loin.
 		_last = ground
+		_pool = -1
+		_wide = 0.0
 	var moved := ground - _last
 	if moved.length() > 0.16:
 		# Déplacé : la tache s'étale en traînée, de plus en plus fine.
 		_still = 0.0
 		_pool = -1
-		var width := (0.17 + 0.09 * LowPoly.rand(_count)) * (0.35 + 0.65 * _blood)
-		_stain(_flat(ground - moved * 0.5, hit.normal, moved, Vector3(width, 1, moved.length() * 0.5 + width)))
-		_blood *= 0.985
+		var width := (0.13 + 0.07 * LowPoly.rand(blood.count)) * (0.35 + 0.65 * _supply)
+		blood.smear(_last, ground, hit.normal, _wide, width)
+		_wide = width
+		_supply *= 0.985
 		_last = ground
 		return
 	_still += dt
 	if _pool < 0 and _still > 0.35:
-		_pool = _stain(Transform3D(Basis.from_scale(Vector3.ONE * 0.001), ground))
-		_pool_at = _flat(ground, hit.normal, Vector3(LowPoly.rand(_count, 2) - 0.5, 0, 0.5), Vector3.ONE)
+		_pool = blood.pool(ground, hit.normal)
+		_pool_at = ground
+		_pool_normal = hit.normal
 		_pool_age = 0.0
-		_pool_size = 0.95 * _blood + 0.15
+		_pool_size = 0.85 * _supply + 0.12
 	if _pool >= 0 and _pool_age < 30.0:
 		_pool_age += dt
 		var size := _pool_size * (0.2 + 0.8 * (1.0 - exp(-_pool_age / 6.0)))
 		_pool_radius = size
-		_stains.multimesh.set_instance_transform(_pool, Transform3D(_pool_at.basis.scaled_local(Vector3(size, 1, size)), _pool_at.origin))
-
-
-func _flat(at: Vector3, normal: Vector3, along: Vector3, size: Vector3) -> Transform3D:
-	var side := normal.cross(along).normalized()
-	if side.length() < 0.5:
-		side = normal.cross(Vector3.FORWARD).normalized()
-	# Chaque tache est un cheveu plus haute : pas de scintillement.
-	return Transform3D(Basis(side, normal, side.cross(normal)).scaled_local(size), at + normal * (0.012 + (_count % 60) * 0.0004))
-
-
-func _stain(at: Transform3D) -> int:
-	var index := _count % MAX_STAINS
-	_count += 1
-	_stains.multimesh.visible_instance_count = mini(_count, MAX_STAINS)
-	_stains.multimesh.set_instance_transform(index, at)
-	return index
+		blood.grow(_pool, _pool_at, _pool_normal, size)
 
 
 func stains() -> int:
-	return _stains.multimesh.visible_instance_count
+	return blood.size()
 
 
 func pool_radius() -> float:

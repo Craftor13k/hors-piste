@@ -14,7 +14,6 @@ const LABELS := {
 	"jump": "Sauter / monter",
 	"crouch": "S'accroupir",
 	"interact": "Agir",
-	"lamp": "Lampe",
 	"zoom": "Zoom (maintenir)",
 	"hit": "Taper",
 	"view": "Changer de vue",
@@ -40,7 +39,6 @@ const BASE := {
 	"jump": [KEY_SPACE],
 	"crouch": [KEY_SHIFT],
 	"interact": [-MOUSE_BUTTON_RIGHT],
-	"lamp": [KEY_N],
 	"zoom": [KEY_V],
 	"pause": [KEY_ESCAPE],
 	"hit": [-MOUSE_BUTTON_LEFT],
@@ -67,7 +65,6 @@ const OLD := {
 	"run": [KEY_SHIFT],
 	"crouch": [KEY_CTRL, KEY_SHIFT],
 	"interact": [KEY_E],
-	"lamp": [KEY_F],
 	"view": [KEY_APOSTROPHE, KEY_4],
 }
 ## Position des lettres d'un clavier AZERTY, pour les afficher dans un navigateur.
@@ -114,9 +111,8 @@ static func _defaults(french := azerty()) -> Dictionary:
 ## pas changées laissent la place aux nouvelles, et les secours d'alors aussi.
 static func _without_old(action: String, saved: Array, version: int) -> Array:
 	if version >= 2:
-		# La lampe a laissé sa touche au zoom dans la version 0.8, et s'accroupir est
-		# passé de Maj droite à Maj gauche dans la 0.9.
-		var moved: bool = (action == "lamp" and version == 2 and saved[0] == KEY_V) or (action == "crouch" and version < 4 and saved[0] == KEY_SHIFT | RIGHT_SIDE)
+		# S'accroupir est passé de Maj droite à Maj gauche dans la 0.9.
+		var moved: bool = action == "crouch" and version < 4 and saved[0] == KEY_SHIFT | RIGHT_SIDE
 		# Dans la 0.10.1, échanger les mains est passé de H à Z.
 		if moved or (action == "swap" and saved[0] == KEY_H):
 			return []
