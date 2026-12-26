@@ -17,8 +17,11 @@ func setup(make_button: Callable) -> void:
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_help.custom_minimum_size.x = 640
 	add_child(_help)
-	_slider("Sensibilité (souris, toucher, manette)", "sensitivity", 0.1, 3.0, 0.05, func(value: float) -> String: return "%d %%" % roundi(value * 100))
+	_slider("Sensibilité", "sensitivity", 0.1, 3.0, 0.05, func(value: float) -> String: return "%d %%" % roundi(value * 100))
 	_slider("Champ de vision (FOV)", "fov", 50, 100, 1, func(value: float) -> String: return "%d°" % roundi(value))
+	var percent := func(value: float) -> String: return "%d %%" % roundi(value * 100)
+	_slider("Volume de la musique", "music", 0.0, 1.0, 0.05, percent)
+	_slider("Volume des bruitages", "sfx", 0.0, 1.0, 0.05, percent)
 	var grid := GridContainer.new()
 	_grid = grid
 	grid.columns = 3
@@ -37,6 +40,8 @@ func setup(make_button: Callable) -> void:
 		Controls.reset()
 		Game.sensitivity = 1.0
 		Game.fov = 75.0
+		Game.music = 1.0
+		Game.sfx = 1.0
 		Game.save_settings()
 		_wait_for(""))
 	grid.add_child(reset)

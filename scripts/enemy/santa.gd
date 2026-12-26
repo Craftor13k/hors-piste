@@ -8,14 +8,13 @@ signal spotted(victim: Node3D)
 
 enum State { PATROL, INVESTIGATE, CHASE, SEARCH, DAZED }
 
-const SPEED := {State.PATROL: 1.6, State.INVESTIGATE: 2.5, State.CHASE: 3.9, State.SEARCH: 2.0}
+const SPEED := {State.PATROL: 1.9, State.INVESTIGATE: 3.0, State.CHASE: 4.7, State.SEARCH: 2.4} ## Plus vite qu'un joueur qui marche, moins qu'un joueur qui court.
 const VIEW_DISTANCE := 10.0
 const VIEW_COS := 0.42
 const CATCH_DISTANCE := 1.3
 const CLOSET_DISTANCE := 2.1
 const STRIDE := 0.95 ## Mètres entre deux de ses pas, qui font trembler le plancher.
-const DAZE := 5.0 ## Secondes à genoux après une balle…
-const TOUGH := 20.0 ## … puis avant qu'une autre puisse l'arrêter.
+const DAZE := 5.0 ## Secondes à genoux après chaque balle.
 
 var state := State.PATROL
 var maze: Maze
@@ -39,7 +38,6 @@ var _airborne := false
 var _fall := Vector3.ZERO
 var _strode := 0.0
 var _dazed := 0.0
-var _tough := 0.0
 var _bow := 0.0 ## 1 : à genoux.
 
 
@@ -117,13 +115,12 @@ func reset_to(where: Vector3) -> void:
 	_wait = 1.0
 
 
-## Hôte : une balle le met à genoux. Faux s'il a encore la rage de la précédente.
+## Hôte : une balle le met à genoux, autant de fois qu'on tire.
 func daze() -> bool:
-	if not active or puppet or _tough > 0.0:
+	if not active or puppet:
 		return false
 	state = State.DAZED
 	_dazed = DAZE
-	_tough = DAZE + TOUGH
 	_path.clear()
 	_prey = null
 	return true
@@ -196,7 +193,6 @@ func _physics_process(dt: float) -> void:
 	if puppet:
 		_replay(dt)
 		return
-	_tough -= dt
 	if _towed > 0.0:
 		_towed -= dt
 		return

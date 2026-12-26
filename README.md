@@ -53,10 +53,11 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Bouger / tourner | W ou Z, Q, S, D, ou flèches | Stick gauche |
 | Regarder | Souris | Stick droit |
 | Interagir (viser l'objet) ; à maintenir pour réanimer | Clic droit | A |
-| Courir | X | Clic stick gauche |
+| Courir (ou avancer deux fois de suite) | X | Clic stick gauche |
 | S'accroupir | Maj gauche | B |
 | Glisser, allongé par terre | Maj gauche deux fois de suite | B deux fois |
 | Sauter | Espace | RB |
+| Roulade au sol, dash en l'air | Tab | Y |
 | Zoom (maintenir) ; molette : plus ou moins | V | LB |
 | Descendre d'un véhicule | Maj gauche (s'accroupir) | B |
 | Échanger l'objet tenu et celui de la seconde main | Z | |
@@ -78,6 +79,14 @@ Le téléphone ou la manette vibre quand on tombe, prend un coup, meurt ou explo
 
 Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**, dans le menu, permet de les déplacer et de changer leur taille.
 
+### Marcher, rouler, s'asseoir
+
+La marche, la course, le saut et le recul des coups suivent les nombres de Minecraft : 4,3 m/s en marchant, 5,6 en courant, 1,3 accroupi, un saut de 1,25 m. Accroupi, on ne tombe pas d'un rebord.
+
+La roulade est plus rapide que le dash, mais seulement au sol. Un seul dash par saut.
+
+**Agir** sur un banc, une table ou le télésiège : on s'y assoit. Avancer, sauter ou Agir relève.
+
 ### Glisser et skier
 
 S'accroupir deux fois de suite lance une glissade : deux fois plus vite pendant une seconde. Dans une pente de plus de 10 degrés, elle ne s'arrête plus et accélère jusqu'à trois fois notre vitesse. Après trois secondes, elle renverse ceux qui sont debout. Reculer ou s'accroupir encore l'arrête ; sauter garde l'élan.
@@ -86,18 +95,18 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 
 ### À trouver
 
-- **Sniper** : près de la tente de la station, et à l'étage du chalet. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes.
+- **Sniper** : près de la tente de la station, et à l'étage du chalet. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
 - **Bocal** : sur une table en terrasse du village. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet.
 
 ### Chutes
 
-Jusqu'à trois mètres environ, une chute ne fait rien ; plus haut, elle retire de la vie, et à partir de quatorze mètres elle est mortelle. L'armure en arrête une partie. En créatif, on ne craint rien.
+Jusqu'à trois mètres environ, une chute ne fait rien ; plus haut, elle retire de la vie, et à partir de seize mètres elle est mortelle. L'armure en arrête une partie. En créatif, on ne craint rien.
 
 ### Vie
 
 On tape jusqu'à trois mètres devant soi : le viseur devient rouge quand le coup touchera. On peut taper sans attendre, mais la barre sous le viseur repart de zéro à chaque coup : pleine, il retire 10 % de vie ; vide, 2 %. Barre pleine et en courant, il repousse plus loin. Donné en redescendant d'un saut, il est critique : une fois et demie les dégâts, et des étoiles.
 
-Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Un mort sur dix, joueur ou passant, est coupé en deux. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Admins
 
@@ -120,7 +129,7 @@ Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affic
 
 | Commande | Effet |
 |---|---|
-| `/gm 1` | Te passe en créatif : tu voles, le Père Noël t'ignore, et l'inventaire a un bouton **Créatif** avec tous les objets |
+| `/gm 1` | Te passe en créatif : tu te relèves sur place si tu es mort, tu voles, le Père Noël t'ignore, et l'inventaire a un bouton **Créatif** avec tous les objets |
 | `/gm 0` | Te remet en survie |
 | `/op <pseudo>` | Donne les droits d'admin à un joueur qui a un compte |
 | `/deop <pseudo>` | Retire ces droits (impossible pour Scorpion et Craftor) |
@@ -133,17 +142,17 @@ Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affic
 | `/reset <pseudo>` | Annule le mot de passe d'un compte et donne un code provisoire à transmettre au joueur (aussi dans **Profil**) |
 | `/screamer <joueur>` | Demande un fichier (image, GIF, vidéo ou son), qui surgit sur l'écran d'un joueur de la partie |
 
-`/screamer` garde les 10 premières secondes. Images, GIF, MP3, WAV et OGG marchent partout ; vidéos et autres sons, sur PC et dans un navigateur, pas depuis l'application Android. Le son de ce fichier est le seul du jeu.
+`/screamer` garde les 10 premières secondes. Images, GIF, MP3, WAV et OGG marchent partout ; vidéos et autres sons, sur PC et dans un navigateur, pas depuis l'application Android. Le son de ce fichier est le seul du jeu ; il suit le volume **Bruitages**, dans **Contrôles**.
 
 En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, on traverse les murs. Toutes les portes s'ouvrent, même s'il manque une clé ou une action, et la réanimation est immédiate. En vol, sauter fait monter et s'accroupir fait descendre.
 
 ## Déroulé
 
-1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
+1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le jour avance, une heure par minute : doré le matin, bleu à midi, rose le soir. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
 2. **Vestiaire** : on retire l'équipement.
 3. **Nuit** : station déserte, des lucioles, un chalet éclairé au loin.
 4. **Chalet** : trois niveaux, des clés, un coffre et des énigmes pour obtenir trois objets ; le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
-5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et percuté par des rennes ; courir allume une fusée, vite vidée et lente à recharger : cabré, elle fait monter, en piqué, elle fait foncer. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
+5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et attaqué par des rennes, qui font exploser l'aile ; courir allume une fusée, vite vidée et lente à recharger : cabré, elle fait monter, en piqué, elle fait foncer. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
 
 ## Développer
 

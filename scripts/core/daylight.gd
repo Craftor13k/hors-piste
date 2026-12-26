@@ -22,6 +22,7 @@ vec3 daylight(vec3 normal, mat4 view) {
 ## Dans un navigateur, même ce qui mériterait l'éclairage du moteur s'en passe.
 static var frugal := OS.has_feature("web")
 static var dome: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] ## Couleurs du ciel, en haut puis à l'horizon.
+static var _fitted: Array[WeakRef] = [] ## À raccorder quand l'heure tourne.
 static var _way := Vector3.UP
 static var _sun := Vector3.ZERO
 static var _sky := Vector3.ONE * 0.5
@@ -51,6 +52,19 @@ static func shader(code: String) -> Shader:
 
 ## Accorde une matière au lieu, à refaire quand on en change.
 static func fit(skin: ShaderMaterial) -> void:
+	if not _fitted.any(func(one: WeakRef) -> bool: return one.get_ref() == skin):
+		_fitted.append(weakref(skin))
+	_light(skin)
+
+
+## L'heure a changé : tout ce qui était accordé l'est de nouveau.
+static func refit() -> void:
+	_fitted = _fitted.filter(func(one: WeakRef) -> bool: return one.get_ref() != null)
+	for one in _fitted:
+		_light(one.get_ref())
+
+
+static func _light(skin: ShaderMaterial) -> void:
 	skin.set_shader_parameter("sun_way", _way)
 	skin.set_shader_parameter("sun_light", _sun)
 	skin.set_shader_parameter("sky_light", _sky)

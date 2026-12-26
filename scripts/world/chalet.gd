@@ -134,6 +134,7 @@ func _ready() -> void:
 
 
 func begin() -> void:
+	Fx.drift(player, Color("b5a48f"), 1.9, 30, 0.3).position.y = 0.24 # La poussière du plancher.
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
 	Game.chances = Game.MAX_CHANCES + Net.crew().size() - 1
@@ -339,6 +340,7 @@ func _dining_table() -> void:
 		lp.cyl(0.03, 0.04, 0.16, Vector3(x, 0.91, 0.05 * (i % 2)), Color("e9dfc6"), 6)
 	for side: float in [-1.0, 1.0]:
 		lp.box(Vector3(long - 0.5, 0.08, 0.34), Vector3(0, 0.45, side * 0.95), Color("6b4730"))
+		Seat.add(self, at + Vector3(0, 0.49, side * 0.95), long - 0.5, PI if side < 0.0 else 0.0)
 		for x: float in [-1.0, 1.0]:
 			lp.box(Vector3(0.1, 0.42, 0.3), Vector3(x * (long / 2 - 0.6), 0.21, side * 0.95), Color("4a3022"))
 	lp.node(self, at)

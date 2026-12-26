@@ -343,6 +343,41 @@ static func powder(parent: Node3D) -> CPUParticles3D:
 	return p
 
 
+## De grandes nuées qui rampent au sol : de la neige dehors, de la poussière dedans.
+static func drift(parent: Node3D, color: Color, wide: float, amount: int, solid: float) -> CPUParticles3D:
+	var p := _particles(parent, amount, 7.0, 1.0, color, true)
+	var quad := p.mesh as QuadMesh
+	quad.size = Vector2(wide, wide * 0.36)
+	quad.material = _puff_material().duplicate()
+	quad.material.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	quad.material.distance_fade_min_distance = 0.8
+	quad.material.distance_fade_max_distance = wide * 1.3
+	# Elles se fondent dans le sol au lieu d'y être tranchées net.
+	quad.material.proximity_fade_enabled = true
+	quad.material.proximity_fade_distance = wide * 0.07
+	p.preprocess = 7.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(wide * 4.0, wide * 0.03, wide * 4.0)
+	p.direction = Vector3.RIGHT
+	p.spread = 14
+	p.initial_velocity_min = wide * 0.1
+	p.initial_velocity_max = wide * 0.35
+	p.gravity = Vector3.ZERO
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.3
+	var grow := Curve.new()
+	grow.max_value = 2.0
+	grow.add_point(Vector2(0, 0.6))
+	grow.add_point(Vector2(1, 1.5))
+	p.scale_amount_curve = grow
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	fade.add_point(0.4, Color(1, 1, 1, solid))
+	p.color_ramp = fade
+	return p
+
+
 static func snowfall(parent: Node3D, amount := 220) -> CPUParticles3D:
 	var p := _particles(parent, amount, 5.0, 0.05, Color.WHITE)
 	p.preprocess = 5.0

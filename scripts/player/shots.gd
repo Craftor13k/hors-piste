@@ -65,7 +65,7 @@ func _ray(from: Vector3, to: Vector3) -> Dictionary:
 
 
 func _strike(sender: int, kind: int, key: Variant, spot: Vector3, way: Vector3) -> void:
-	var push := way * 5.0 + Vector3.UP * 1.5
+	var push := Vector3(way.x, 0, way.z).normalized() * Punch.MAX_PUSH
 	match kind:
 		GravityGun.PLAYER:
 			var victim := level.body_of(key)

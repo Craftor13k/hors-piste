@@ -11,9 +11,7 @@ const FULL := 0.6 ## Secondes pour charger entièrement un coup.
 const DAMAGE := 10.0 ## Vie retirée par un coup chargé, sur 100.
 const WEAK := 0.2 ## Part qui reste sans aucune charge.
 const CRITICAL := 1.5 ## En redescendant d'un saut.
-const PUSH := 4.5
-const SPRINT_PUSH := 8.5 ## Coup chargé, donné en courant.
-const MAX_PUSH := 10.0
+const MAX_PUSH := Stride.KNOCK + Stride.KNOCK_MORE
 const LATE := 150 ## Millisecondes de retard du réseau pardonnées.
 
 
@@ -21,8 +19,9 @@ static func damage(charge: float, critical: bool) -> float:
 	return DAMAGE * lerpf(WEAK, 1.0, charge * charge) * (CRITICAL if critical else 1.0)
 
 
+## Recul donné à la cible, à lire avec Stride.knock. way : de moi vers elle.
 static func push(way: Vector3, sprinting: bool) -> Vector3:
-	return way * (SPRINT_PUSH if sprinting else PUSH) + Vector3.UP * 2.8
+	return Vector3(way.x, 0, way.z).normalized() * (MAX_PUSH if sprinting else Stride.KNOCK)
 
 
 ## [dégâts, critique] lus dans un message reçu, ramenés à ce qui est possible.

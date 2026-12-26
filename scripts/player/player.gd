@@ -3,13 +3,17 @@ extends CharacterBody3D
 ## Joueur local, vu de l'intérieur, de dos ou de face : à pied, à ski, caché,
 ## immobilisé, renversé (ragdoll) ou mort.
 
-enum Mode { WALK, SKI, HIDDEN, FROZEN, DOWN, DEAD, RIDE }
+enum Mode { WALK, SKI, HIDDEN, FROZEN, DOWN, DEAD, RIDE, SIT }
 
-const GRAVITY := 18.0
-const WALK_SPEED := 3.0
-const RUN_SPEED := 4.7
-const CROUCH_SPEED := 1.5
-const JUMP_SPEED := 5.4
+## À pied, tout vient de Stride. À ski, on tombe plus doucement.
+const GRAVITY := Stride.PULL * Stride.RATE * Stride.RATE
+const WALK_SPEED := Stride.WALK_SPEED
+const RUN_SPEED := Stride.RUN_SPEED
+const JUMP_SPEED := Stride.JUMP * Stride.RATE
+const SKI_GRAVITY := 18.0
+const SKI_JUMP := 5.4
+const EDGE := 0.6 ## Accroupi, on ne tombe pas d'un bord plus haut que cela.
+const UNHURT := 500 ## Millisecondes entre deux reculs.
 const DOUBLE_TAP := 320 ## Millisecondes entre deux sauts pour s'envoler, ou deux accroupissements pour glisser.
 const FLY_SPEED := 9.0
 const FLY_FAST := 18.0
@@ -19,7 +23,7 @@ const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
 const DAMAGE := Punch.DAMAGE
 const REVIVE_TIME := 3.0
 const BLAST_DAMAGE := 80.0
-const WALL_PUSH := 4.4 ## Élan pris contre un mur.
+const WALL_PUSH := 8.0 ## Élan pris contre un mur.
 const VEHICLE_REACH := 3.4
 const BACK_SPEED := WALK_SPEED / 2.0 ## À reculons, sur les skis.
 const ZOOM := 0.3 ## Champ de vision pendant le zoom, par rapport au réglage.
@@ -80,6 +84,14 @@ var _in_hands: Array[String] = ["", ""]
 var _ghostly := false ## Mes mains sont déjà à moitié transparentes.
 var _tow := Vector3.ZERO ## Où m'emmène un gravity gun.
 var _tow_left := 0.0
+var dash := Dash.new() ## Roulade et dash.
+var bench: Seat ## Où je suis assis.
+var _spot := Vector3.ZERO ## Et à quelle place.
+var _beat := 0 ## Image du temps en cours, voir Stride.
+var _grounded := false ## Les pieds au sol au temps d'avant.
+var _dart := false ## « Avancer » pressé deux fois : on court.
+var _last_forward := -9999
+var _knocked_at := -9999
 var skid := Skid.new() ## Glissade au sol.
 var dust := Dust.new()
 var _shaker := Shake.new()
@@ -207,9 +219,12 @@ func set_mode(value: Mode) -> void:
 		land(true)
 	if vehicle and value != Mode.RIDE:
 		_let_go()
+	if value != Mode.SIT:
+		bench = null
 	mode = value
 	scoped = false
 	skid.stop()
+	dash.stop()
 	if value != Mode.DOWN and figure.down:
 		figure.reset()
 	if value != Mode.DOWN: # Renversé, on garde ses skis aux pieds.
@@ -240,8 +255,50 @@ func limp() -> Figure:
 	return figure if mode == Mode.DOWN and figure.limp() else null
 
 
+## S'asseoir à cette place.
+func sit(on: Seat, spot: Vector3) -> void:
+	if mode not in [Mode.WALK, Mode.SKI]:
+		return
+	set_mode(Mode.SIT)
+	bench = on
+	_spot = spot
+	crouching = false
+	rotation.y = on.global_rotation.y
+	_pitch = 0.0
+	camera.rotation = Vector3.ZERO
+	_last_jump = -9999
+	Game.say("Avance ou saute pour te relever.")
+
+
+## Se relever, devant le siège s'il y a la place.
+func stand() -> void:
+	if mode != Mode.SIT:
+		return
+	var from := bench if is_instance_valid(bench) else null
+	var here := global_position + Vector3.UP * (Seat.HIP + 0.05)
+	set_mode(standing())
+	global_position = here
+	if from:
+		var out := from.front(_spot) - here
+		var hit := move_and_collide(Vector3(out.x, 0, out.z), true)
+		global_position += Vector3(out.x, 0, out.z) if hit == null else hit.get_travel()
+
+
+func _sit(dt: float) -> void:
+	if not is_instance_valid(bench) or Game.move_vector().length() > 0.4:
+		stand()
+		return
+	global_position = bench.feet_at(_spot)
+	velocity = Vector3.ZERO
+	camera.position.y = lerpf(camera.position.y, 1.55, 10.0 * dt)
+	_tilt = lerpf(_tilt, 0.0, 8.0 * dt)
+	_widen = 0.0
+
+
 ## Projeté par un autre joueur : même ragdoll et même durée que les passants.
 func knock(impulse: Vector3) -> bool:
+	if _grace <= 0.0:
+		stand()
 	if mode not in [Mode.WALK, Mode.SKI] or _grace > 0.0 or Net.is_vanished(Net.me()):
 		return false
 	_before = mode
@@ -287,9 +344,11 @@ func _strap() -> void:
 
 
 ## Un coup reçu : il fait mal et repousse, mais ne renverse qu'à 0 % de vie.
+## impulse : voir Stride.knock.
 func hurt(impulse: Vector3, amount := DAMAGE) -> void:
-	if mode not in [Mode.WALK, Mode.SKI, Mode.DOWN] or _grace > 0.0 or Net.is_creative(Net.me()) or Net.is_vanished(Net.me()):
+	if mode not in [Mode.WALK, Mode.SKI, Mode.DOWN, Mode.SIT] or _grace > 0.0 or Net.is_creative(Net.me()) or Net.is_vanished(Net.me()):
 		return
+	stand()
 	var pieces := 0
 	for i in 4:
 		pieces += (Game.worn() >> i) & 1
@@ -297,21 +356,36 @@ func hurt(impulse: Vector3, amount := DAMAGE) -> void:
 	figure.redden()
 	shake(0.8)
 	if Game.health <= 0.0:
-		Net.share("fell", [impulse], true)
-	elif mode != Mode.DOWN:
-		velocity += Vector3(impulse.x, 0, impulse.z)
-		_slide = 0.35
+		Net.share("fell", [Stride.hurl(impulse)], true)
+	elif mode != Mode.DOWN and not impulse.is_zero_approx():
+		_recoil_from(impulse)
+
+
+## Repoussé comme dans Minecraft. Des coups trop rapprochés ne s'ajoutent pas.
+func _recoil_from(impulse: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _knocked_at < UNHURT:
+		return
+	_knocked_at = now
+	dash.stop()
+	skid.stop()
+	velocity = Stride.knock(velocity, impulse, is_on_floor() and not _leap)
+	_slide = 0.5
+	_beat = 1 # Le coup compte en entier avant d'être freiné.
+	if mode == Mode.SKI: # On y retombe plus lentement : moins haut suffit.
+		velocity.y = minf(velocity.y, SKI_JUMP)
 
 
 ## Tombé de haut, debout ou renversé : on perd de la vie.
 func _crash(speed: float) -> void:
-	var amount := Fall.damage(speed)
+	var amount := Fall.landing(speed) if mode == Mode.WALK else Fall.damage(speed)
 	if amount > 0.0:
 		hurt(Vector3.ZERO, amount)
 
 
 ## Pris dans l'explosion d'un obus.
 func blow(push: Vector3) -> void:
+	stand()
 	if mode not in [Mode.WALK, Mode.SKI]:
 		return
 	hurt(Vector3.ZERO, BLAST_DAMAGE)
@@ -345,7 +419,15 @@ func punch() -> void:
 	Net.share("punch")
 	var struck_one := _seek_foe()
 	if not struck_one.is_empty():
-		var push := Punch.push(-global_basis.z, full and _sprinting)
+		var hard := full and _sprinting
+		var foe_at: Vector3 = (struck_one[0] as Avatar).global_position if struck_one[0] is Avatar else struck_one[2]
+		var toward := foe_at - global_position
+		if Vector2(toward.x, toward.z).length() < 0.05:
+			toward = -global_basis.z
+		var push := Punch.push(toward, hard)
+		if hard: # Un coup donné en courant nous arrête.
+			velocity = Vector3(velocity.x * Stride.BRAKE, velocity.y, velocity.z * Stride.BRAKE)
+			_sprinting = false
 		if struck_one[0] is Avatar:
 			Net.share("hit", [(struck_one[0] as Avatar).peer, push] + blow, true)
 		else:
@@ -397,14 +479,56 @@ func _wall_jump() -> void:
 		_last_wall = out
 		_jumped = true
 		velocity = out * WALL_PUSH + Vector3.UP * JUMP_SPEED
-		_slide = 0.4
+		_beat = 1
 		dust.puff(0.6)
 		Game.noise(global_position, 7.0)
 		return
 
 
+## « Tab » : au sol une roulade, en l'air un dash. À ski, seulement en l'air.
+func tumble() -> void:
+	if mode not in [Mode.WALK, Mode.SKI] or flying or dragging or _tow_left > 0.0:
+		return
+	var grounded := is_on_floor() and not _leap
+	if mode == Mode.SKI and grounded:
+		return
+	var input := Game.move_vector()
+	var toward := basis * Vector3(input.x, 0, input.y) if input.length() > 0.3 else -basis.z
+	if not dash.start(toward, grounded):
+		return
+	skid.stop()
+	scoped = false
+	dust.puff(0.8)
+	Game.rumble(0.3, 0.12)
+	Game.noise(global_position, 9.0 if grounded else 6.0)
+
+
+## Une image de roulade ou de dash.
+func _dash(dt: float) -> void:
+	crouching = false
+	var rolling := dash.kind == Dash.ROLL
+	var flat := dash.step(dt) * speed_factor
+	velocity = Vector3(flat.x, _fall(dt, 4.0) if rolling else 0.0, flat.z)
+	_advance()
+	if is_on_wall() and get_wall_normal().dot(flat) < -0.5 * flat.length():
+		dash.stop()
+	if mode == Mode.SKI:
+		ski_speed = clampf(maxf(ski_speed, flat.dot(-basis.z)), 0.0, MAX_SKI_SPEED)
+	elif dash.kind == Dash.NONE: # On repart à sa vitesse de course.
+		velocity = Vector3(flat.x, velocity.y, flat.z).limit_length(RUN_SPEED * speed_factor) if rolling else velocity
+	_beat = 0
+	_grounded = is_on_floor()
+	camera.position.y = lerpf(camera.position.y, 0.75 if rolling else 1.5, 14.0 * dt)
+	_widen = 14.0
+	_shaker.rumble(0.35)
+	_tilt = lerpf(_tilt, 0.0, 8.0 * dt)
+
+
 ## Un saut ; en créatif, deux sauts rapprochés font voler ou retomber.
 func jump() -> void:
+	if mode == Mode.SIT:
+		stand()
+		return
 	if mode not in [Mode.WALK, Mode.SKI]:
 		return
 	var now := Time.get_ticks_msec()
@@ -419,12 +543,13 @@ func jump() -> void:
 		dragging = null
 		return
 	_last_jump = now
+	if dash.kind != Dash.NONE and not flying:
+		return
 	if not flying and is_on_floor() and dragging == null:
 		_leap = true
 		dust.puff(0.6)
 		if skid.on: # On garde l'élan de la glissade.
 			skid.stop()
-			_slide = 0.6
 		Game.noise(global_position, 6.0)
 	elif not flying and not is_on_floor() and dragging == null and mode == Mode.WALK:
 		_wall_jump()
@@ -438,7 +563,7 @@ func _crouch_tap() -> void:
 	if skid.on:
 		if skid.time > 0.25:
 			skid.stop()
-	elif twice and mode == Mode.WALK and not flying and is_on_floor() and dragging == null:
+	elif twice and dash.kind == Dash.NONE and mode == Mode.WALK and not flying and is_on_floor() and dragging == null:
 		_last_crouch = -9999
 		var flat := Vector3(velocity.x, 0, velocity.z)
 		var input := Game.move_vector()
@@ -785,6 +910,8 @@ func _use_gravity() -> void:
 
 ## Pris par le gravity gun d'un autre joueur : on le suit, sans pouvoir marcher.
 func tow(feet_at: Vector3) -> void:
+	stand()
+	dash.stop()
 	_tow = feet_at
 	_tow_left = 0.35
 
@@ -795,6 +922,7 @@ func toss(push: Vector3) -> void:
 	if mode not in [Mode.WALK, Mode.SKI]:
 		return
 	velocity = push
+	_beat = 1
 	_slide = 1.2
 	if push.length() > HURLED:
 		knock(push)
@@ -816,6 +944,7 @@ func warp(feet_at: Vector3, yaw: float, push: Vector3) -> void:
 	global_position = feet_at
 	rotation.y = yaw
 	velocity = push
+	_beat = 1
 	skid.way = Vector3(push.x, 0, push.z).normalized()
 	if mode == Mode.SKI:
 		ski_speed = clampf(push.dot(-global_basis.z), 0.0, MAX_SKI_SPEED)
@@ -846,6 +975,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Sur téléphone, un doigt imite aussi la souris : ce n'est pas un clic.
 	if Game.ui_open or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
+	if event.is_action_pressed("forward") and not event.is_echo():
+		var now := Time.get_ticks_msec()
+		if now - _last_forward < DOUBLE_TAP and mode == Mode.WALK:
+			_dart = true
+		_last_forward = now
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_look((event as InputEventMouseMotion).relative * 0.0022 * Game.sensitivity)
 	elif mode == Mode.RIDE:
@@ -870,8 +1004,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			interact()
 	elif event.is_action_pressed("jump"):
 		jump()
+	elif event.is_action_pressed("dash"):
+		tumble()
 	elif event.is_action_pressed("crouch"):
-		_crouch_tap()
+		if mode == Mode.SIT:
+			stand()
+		else:
+			_crouch_tap()
 	elif event.is_action_pressed("view"):
 		Game.view = (Game.view + 1) % 3
 
@@ -891,6 +1030,8 @@ func interact() -> void:
 		dragging = null
 	elif mode == Mode.HIDDEN and hide_spot:
 		hide_spot.use()
+	elif mode == Mode.SIT:
+		stand()
 	elif mode in [Mode.WALK, Mode.SKI] and target and is_instance_valid(target):
 		if target.get_parent() is Corpse and (target.get_parent() as Corpse).waiting():
 			if Net.is_creative(Net.me()):
@@ -1008,6 +1149,7 @@ func _physics_process(dt: float) -> void:
 	_grace -= dt
 	_punch_wait -= dt
 	_portal_wait -= dt
+	dash.wait(dt, is_on_floor())
 	Game.look_delta = Vector2.ZERO
 	match mode:
 		Mode.WALK, Mode.SKI:
@@ -1016,12 +1158,16 @@ func _physics_process(dt: float) -> void:
 				_towed(dt)
 			elif flying:
 				_fly(dt)
+			elif dash.kind != Dash.NONE:
+				_dash(dt)
 			elif mode == Mode.WALK:
 				_walk(dt)
 			else:
 				_ski(dt)
 		Mode.RIDE:
 			_ride(dt)
+		Mode.SIT:
+			_sit(dt)
 		Mode.DOWN:
 			if figure.body():
 				global_position = _floor(figure.body().global_position)
@@ -1043,7 +1189,7 @@ func _physics_process(dt: float) -> void:
 	if mode in [Mode.WALK, Mode.SKI] and not flying and is_on_floor():
 		_firm = global_position
 	dust.snowy = level != null and level.snowy
-	dust.follow(mode == Mode.WALK and _sprinting and _pace() > WALK_SPEED, mode == Mode.WALK and skid.on, is_on_floor() and not flying and _tow_left <= 0.0)
+	dust.follow(mode == Mode.WALK and _sprinting and _pace() > WALK_SPEED, mode == Mode.WALK and (skid.on or dash.kind == Dash.ROLL), is_on_floor() and not flying and _tow_left <= 0.0)
 	_find_target()
 	foe = _seek_foe() if mode in [Mode.WALK, Mode.SKI] and _boxes() and not Game.ui_open else []
 	_push_doors()
@@ -1051,7 +1197,8 @@ func _physics_process(dt: float) -> void:
 	_place_outer(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
-		var state := [global_position, rotation.y, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5), _carried()]
+		var facing := bench.global_rotation.y if mode == Mode.SIT and is_instance_valid(bench) else rotation.y
+		var state := [global_position, facing, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5) | (dash.kind << 6), _carried()]
 		if vehicle and seat == 0:
 			state.append([vehicle.id, vehicle.global_position, vehicle.rotation, vehicle.speed, vehicle.aim])
 		Net.send_state(state)
@@ -1106,7 +1253,7 @@ func _revive(dt: float) -> void:
 
 
 func third_person() -> bool:
-	return mode in [Mode.DOWN, Mode.DEAD] or (mode == Mode.RIDE and not _close) or (Game.view != 0 and not scoped and mode in [Mode.WALK, Mode.SKI])
+	return mode in [Mode.DOWN, Mode.DEAD] or (mode == Mode.RIDE and not _close) or (Game.view != 0 and not scoped and mode in [Mode.WALK, Mode.SKI, Mode.SIT])
 
 
 func _place_outer(dt: float) -> void:
@@ -1121,12 +1268,18 @@ func _place_outer(dt: float) -> void:
 			figure.pose(0.0, -0.5)
 		elif mode == Mode.RIDE:
 			figure.pose(1.2, 1.1)
+		elif mode == Mode.SIT:
+			figure.sit()
+		elif dash.kind != Dash.NONE:
+			figure.tumble(dash.kind, dash.part())
 		elif not skid.on:
 			figure.walk(dt, _pace())
 		if vehicle:
 			figure.transform = Transform3D.IDENTITY
 			figure.global_basis = vehicle.global_basis
-		else:
+		elif mode == Mode.SIT and is_instance_valid(bench):
+			figure.global_basis = Basis(Vector3.UP, bench.global_rotation.y)
+		elif dash.kind == Dash.NONE:
 			figure.lie(dt, skid.on, crouching, Figure.along(get_real_velocity(), global_rotation.y))
 	figure.fade(unseen())
 	figure.carry(holding_in(Game.selected), holding_in(Game.OFFHAND))
@@ -1195,12 +1348,12 @@ func _pace() -> float:
 	return 0.0 if flying else Vector2(velocity.x, velocity.z).length()
 
 
-func _fall(dt: float, grip: float) -> float:
+func _fall(dt: float, grip: float, pull := GRAVITY, jump_speed := JUMP_SPEED) -> float:
 	if _leap:
 		_leap = false
 		_jumped = true
-		return JUMP_SPEED
-	return -grip if is_on_floor() and velocity.y <= 0.0 else velocity.y - GRAVITY * dt
+		return jump_speed
+	return -grip if is_on_floor() and velocity.y <= 0.0 else velocity.y - pull * dt
 
 
 ## Vol créatif : sauter pour monter, s'accroupir pour descendre et se poser.
@@ -1235,11 +1388,13 @@ func _advance() -> void:
 	if is_on_floor():
 		_jumped = false
 	if airborne and is_on_floor():
-		_shaker.land(-falling)
-		if falling < -9.0:
+		# À pied, on tombe plus vite : le même saut ne doit pas secouer davantage.
+		var bump := -falling * (0.64 if mode == Mode.WALK else 1.0)
+		_shaker.land(bump)
+		if bump > 9.0:
 			Game.rumble(0.5, 0.15) # Chute de plus de deux mètres.
-		if falling < -2.5:
-			dust.puff(clampf(-falling / 12.0, 0.4, 1.0))
+		if bump > 2.5:
+			dust.puff(clampf(bump / 12.0, 0.4, 1.0))
 		# Une pente dans le sens de la chute amortit, comme pour un vrai skieur.
 		_crash(-before.dot(get_floor_normal()))
 
@@ -1292,22 +1447,54 @@ func _walk(dt: float) -> void:
 		_winded = true
 	elif stamina > 0.35:
 		_winded = false
-	var running := Game.held("run") and not crouching and dragging == null and not _winded and input.length() > 0.3
-	_sprinting = running
-	stamina = 1.0 if Net.is_creative(Net.me()) else clampf(stamina + (-0.22 if running else 0.16) * dt, 0.0, 1.0)
-	var speed := (CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)) * speed_factor * (0.6 if dragging or scoped else 1.0)
-	var wanted := basis * Vector3(input.x, 0, input.y) * speed
-	var grip := 28.0 if _slide <= 0.0 else 6.0
-	velocity.x = move_toward(velocity.x, wanted.x, grip * dt)
-	velocity.z = move_toward(velocity.z, wanted.z, grip * dt)
+	_choose_pace(input)
+	stamina = 1.0 if Net.is_creative(Net.me()) else clampf(stamina + (-0.22 if _sprinting else 0.16) * dt, 0.0, 1.0)
 	if is_on_floor():
 		_last_wall = Vector3.ZERO
-	velocity.y = _fall(dt, 1.0)
+	if _beat == 0:
+		_take_step(basis * Vector3(input.x, 0, input.y))
+	_beat = (_beat + 1) % Stride.BEAT
 	_advance()
-	_widen = 0.0
+	_widen = Game.fov * 0.15 if _sprinting else 0.0
 	_tilt = lerpf(_tilt, 0.0, 8.0 * dt)
 	camera.position.y = lerpf(camera.position.y, 0.95 if crouching else 1.6, 10.0 * dt)
-	_footsteps(dt, running)
+	_footsteps(dt, _sprinting)
+
+
+## On ne court que vers l'avant. Une fois lancé, on continue tant qu'on avance.
+func _choose_pace(input: Vector2) -> void:
+	var blocked := is_on_wall() and get_wall_normal().dot(-basis.z) < -0.8
+	if input.y > -0.3 or crouching or dragging != null or _winded or blocked or scoped:
+		_sprinting = false
+		_dart = _dart and input.y > -0.3 and Time.get_ticks_msec() - _last_forward < 100
+	elif Game.held("run") or _dart:
+		_sprinting = true
+		_dart = false
+
+
+## Un temps de marche, voir Stride.
+func _take_step(wish: Vector3) -> void:
+	var grounded := is_on_floor() and velocity.y <= 0.5
+	var leap := _leap and is_on_floor()
+	_leap = false
+	_jumped = _jumped or leap
+	if crouching:
+		wish *= Stride.SNEAK
+	velocity = Stride.step(velocity, wish, grounded or leap, _grounded, _sprinting, leap, -basis.z, speed_factor * (0.6 if dragging or scoped else 1.0))
+	_grounded = grounded
+	if crouching and grounded and not leap:
+		_hold_edge()
+
+
+## Accroupi, on s'arrête au bord du vide.
+func _hold_edge() -> void:
+	for axis: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+		var ahead_by := axis * velocity.dot(axis) / Stride.RATE
+		if not ahead_by.is_zero_approx() and not test_move(global_transform.translated(ahead_by), Vector3.DOWN * EDGE):
+			velocity -= axis * velocity.dot(axis)
+	var both := Vector3(velocity.x, 0, velocity.z) / Stride.RATE
+	if not both.is_zero_approx() and not test_move(global_transform.translated(both), Vector3.DOWN * EDGE):
+		velocity = Vector3(0, velocity.y, 0)
 
 
 ## Plus on transporte d'objets, plus chaque pas s'entend.
@@ -1332,7 +1519,7 @@ func _ski(dt: float) -> void:
 	rotation.y -= input.x * 1.5 * dt
 	var forward := -basis.z
 	var normal := get_floor_normal() if is_on_floor() else Vector3.UP
-	ski_speed += normal.dot(forward) * GRAVITY * 1.3 * dt
+	ski_speed += normal.dot(forward) * SKI_GRAVITY * 1.3 * dt
 	if input.y < -0.1 and ski_speed < 5.0:
 		ski_speed += 5.0 * dt
 	var braking := input.y > 0.1
@@ -1341,8 +1528,8 @@ func _ski(dt: float) -> void:
 		ski_speed = move_toward(ski_speed, -BACK_SPEED * speed_factor, 14.0 * dt)
 	ski_speed -= ski_speed * 0.12 * dt
 	ski_speed = clampf(ski_speed, -BACK_SPEED * speed_factor if braking else 0.0, MAX_SKI_SPEED * speed_factor)
-	var flat := Vector3(velocity.x, 0, velocity.z).lerp(forward * ski_speed, minf(1.0, 4.0 * dt))
-	velocity = Vector3(flat.x, _fall(dt, 2.0), flat.z)
+	var flat := Vector3(velocity.x, 0, velocity.z).lerp(forward * ski_speed, minf(1.0, (4.0 if _slide <= 0.0 else 1.0) * dt))
+	velocity = Vector3(flat.x, _fall(dt, 2.0, SKI_GRAVITY, SKI_JUMP), flat.z)
 	_advance()
 	if is_on_wall():
 		if ski_speed > 6.0:
@@ -1383,9 +1570,12 @@ func _push_doors() -> void:
 
 ## Il faut viser : un rayon part du centre de l'écran, les murs l'arrêtent.
 func _find_target() -> void:
+	var text_sit := ""
 	var best: Interactable
 	if mode == Mode.HIDDEN:
 		best = hide_spot
+	elif mode == Mode.SIT:
+		text_sit = "Se lever"
 	elif mode in [Mode.WALK, Mode.SKI] and dragging == null:
 		var eyes := camera.global_position
 		var hit := _aim(6.0, 1 | Interactable.LAYER)
@@ -1395,6 +1585,8 @@ func _find_target() -> void:
 				best = it
 	target = best
 	var text := "Lâcher le corps" if dragging else (best.prompt if best else "")
+	if not text_sit.is_empty():
+		text = text_sit
 	if _swarm() >= 0:
 		text = "Attraper les lucioles"
 	if reviving:

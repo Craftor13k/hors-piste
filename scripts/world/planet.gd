@@ -126,6 +126,14 @@ static func create(parent: Node3D, toward: Vector3, wide: float, sun: Vector3, h
 	return planet
 
 
+## La lumière tourne avec l'heure, et l'air de l'horizon change de couleur.
+func light_from(sun: Vector3, haze: Color) -> void:
+	var skin := material_override as ShaderMaterial
+	var local := basis.inverse() * sun.normalized()
+	skin.set_shader_parameter("light", Vector3(local.x, local.y, maxf(local.z, 0.35)))
+	skin.set_shader_parameter("haze", haze)
+
+
 ## En plein jour, le ciel clair noie son halo.
 func day() -> void:
 	(material_override as ShaderMaterial).set_shader_parameter("day", 1.0)

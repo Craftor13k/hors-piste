@@ -19,6 +19,7 @@ var _floor: Callable
 var _now := randf() * 60.0
 var _wisps: Array[Dictionary] = []
 var _powder: CPUParticles3D
+var _haze: CPUParticles3D ## Les nuées de neige qui rampent au sol.
 var _eye := Vector3.INF
 var _ahead := Vector3.FORWARD
 var _drive := Vector3.ZERO ## Vitesse de la caméra : on souffle devant elle.
@@ -29,6 +30,7 @@ static func create(level: Node3D, ground: Callable, day := false) -> Breeze:
 	var breeze := Breeze.new()
 	breeze._floor = ground
 	breeze._powder = Fx.powder(breeze)
+	breeze._haze = Fx.drift(breeze, Color("f4f9ff") if day else Color("a9bce0"), 6.0, 40, 0.55 if day else 0.3)
 	for i in 3 if Game.low_quality else 5:
 		var node := Node3D.new()
 		breeze.add_child(node)
@@ -71,6 +73,10 @@ func _process(dt: float) -> void:
 	var ground: float = _floor.call(eye.x, eye.z)
 	_powder.global_position = Vector3(eye.x - 4.0, ground + 0.25, eye.z) + _drive * 0.6
 	_powder.emitting = gust > 0.3 and eye.y - ground < NEAR_GROUND
+	_haze.global_position = Vector3(eye.x - 6.0, ground + 0.5, eye.z) + _drive * 0.6 + _ahead * 9.0
+	_haze.global_position.y = _floor.call(_haze.global_position.x, _haze.global_position.z) + 0.5
+	_haze.emitting = eye.y - ground < NEAR_GROUND
+	_haze.speed_scale = 0.8 + 0.9 * gust
 	if is_instance_valid(snow):
 		snow.gravity = Vector3(4.5 * gust, -0.6, 0.0)
 	_ahead = Vector3(-view.global_basis.z.x, 0.0, -view.global_basis.z.z).normalized()

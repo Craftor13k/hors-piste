@@ -313,7 +313,7 @@ func _tow(hold: Dictionary, dt: float) -> Vector3:
 			return level.vehicles.all[hold.key].tow(goal, dt) if level.vehicles.all.has(hold.key) else Vector3.INF
 		PLAYER:
 			var body := level.body_of(hold.key)
-			if body == null or body.mode not in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.DOWN]:
+			if body == null or body.mode not in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.DOWN, Player.Mode.SIT]:
 				return Vector3.INF
 			var figure: Figure = body.call("limp")
 			if figure:

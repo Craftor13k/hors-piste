@@ -27,6 +27,7 @@ func _ready() -> void:
 			room.box(Vector3(9, 0.44, 0.2), Vector3(0, 0.22 + row * 0.44, side * 4.5), tone.darkened(0.06))
 		LowPoly.solid_box(self, Vector3(0.4, 4, 9), Vector3(side * 4.6, 2, 0))
 		LowPoly.solid_box(self, Vector3(9, 4, 0.4), Vector3(0, 2, side * 4.6))
+	Seat.add(self, Vector3(0, 0.55, 0), 2.5)
 	_lockers(room)
 	_right_wall(room, glow)
 	# Banc central, bottes et flaques de neige fondue.
@@ -112,6 +113,7 @@ func _gear(text: String, at: Vector3) -> void:
 
 
 func begin() -> void:
+	Fx.drift(player, Color("c4b9aa"), 1.9, 24, 0.24).position.y = 0.24 # La poussière du plancher.
 	player.set_mode(Player.Mode.WALK)
 	Game.objective("Enlever l'équipement (0/3)")
 

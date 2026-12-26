@@ -184,6 +184,10 @@ func death(peer: int, push: Vector3, delay := 0.0) -> void:
 		_dying.erase(peer)
 		if not is_inside_tree():
 			return
+		if Net.is_creative(peer): # Passé en créatif juste à temps.
+			if peer == Net.me():
+				player.set_mode(player.standing())
+			return
 	var body := body_of(peer)
 	if body == null:
 		return
