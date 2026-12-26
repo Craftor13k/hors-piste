@@ -8,8 +8,8 @@ const LYING := 0 ## Un nombre positif est le joueur qui porte l'objet.
 const USED := -1
 const HIDDEN := -2 ## Enfermé : il apparaîtra quand on ouvrira sa cachette.
 const REACH := 1.25
-const MAX_CONJURED := 40
-const MAX_THINGS := 150 ## Avec les objets laissés par les véhicules détruits.
+const MAX_CONJURED := 400
+const MAX_THINGS := 500 ## Avec les objets laissés par les véhicules détruits.
 
 const GUNS: Array[String] = [Game.PORTALS, Game.GRAVITY, Game.SNIPER] ## Leur canon va vers -X.
 ## Le bout du canon, dans le repère de l'objet.
@@ -238,7 +238,7 @@ func request(sender: int, what: String, args: Array) -> bool:
 		"lose", "gain": # /invsee : voir Peek.
 			var kind: Variant = args[0 if what == "gain" else 1] if args.size() == 2 else null
 			var slot: Variant = args[1 if what == "gain" else 0] if args.size() == 2 else null
-			if not Net.may_edit(sender) or not kind is int or not slot is int or kind < 0 or kind >= Game.ITEMS.size():
+			if not (Net.may_edit(sender) or (what == "lose" and Net.is_creative(sender))) or not kind is int or not slot is int or kind < 0 or kind >= Game.ITEMS.size():
 				return true
 			if what == "gain" and things.size() < MAX_THINGS:
 				Net.event("gained", [kind, sender, slot])
@@ -248,6 +248,13 @@ func request(sender: int, what: String, args: Array) -> bool:
 			var kind: Variant = args[0] if args.size() == 1 else null
 			if Net.is_creative(sender) and kind is int and kind >= 0 and kind < Game.ITEMS.size() and things.size() < MAX_CONJURED:
 				Net.event("conjured", [kind, sender])
+		"stow", "unstow": # Le sac de conversion : [objet, combien]. Voir Pouch.
+			if args.size() != 2 or not args[0] is int or not args[1] is int or args[0] < 0 or args[0] >= Game.ITEMS.size() or args[1] < 1 or args[1] > Game.STACK:
+				return true
+			if what == "unstow" and things.size() < MAX_THINGS:
+				Net.event("unstowed", [args[0], sender, args[1]])
+			elif what == "stow":
+				Net.event("stowed", [args[0], sender, args[1]])
 		_:
 			return false
 	return true
@@ -258,7 +265,17 @@ func event(what: String, args: Array) -> bool:
 		"taken":
 			_taken(args[0], args[1])
 		"conjured":
-			_taken(add(Game.ITEMS[args[0]], Vector3.ZERO, HIDDEN), args[1])
+			# Celui qui l'a demandé l'a déjà au bout de la souris.
+			add(Game.ITEMS[args[0]], Vector3.ZERO, args[1])
+		"unstowed": # Déjà rangé chez celui qui l'a sorti de son sac de conversion.
+			for i: int in args[2]:
+				add(Game.ITEMS[args[0]], Vector3.ZERO, args[1])
+		"stowed":
+			for i: int in args[2]:
+				var index := held(args[1], Game.ITEMS[args[0]])
+				if index >= 0:
+					things[index].holder = USED
+					_refresh(index)
 		"gained":
 			add(Game.ITEMS[args[0]], Vector3.ZERO, args[1])
 			if args[1] == Net.me():
@@ -353,11 +370,11 @@ func _physics_process(dt: float) -> void:
 	_tick += 1
 	_fall(dt)
 	var player := level.player
-	if _tick % 5 != 0 or player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI] or not Game.has_room() or Net.is_vanished(Net.me()):
+	if _tick % 5 != 0 or player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI] or Net.is_vanished(Net.me()):
 		return
 	for i in things.size():
 		var it: Interactable = things[i].node
-		if not it.enabled or Time.get_ticks_msec() - _asked.get(i, -9999) < 700:
+		if not it.enabled or not Game.has_room(things[i].item) or Time.get_ticks_msec() - _asked.get(i, -9999) < 700:
 			continue
 		if _falling.has(i) or Time.get_ticks_msec() - things[i].get("towed", -9999) < 300:
 			continue

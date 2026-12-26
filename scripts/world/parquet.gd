@@ -80,7 +80,8 @@ void fragment() {
 	float graze = pow(1.0 - clamp(dot(normal, -look), 0.0, 1.0), 3.0);
 	vec2 rim = smoothstep(vec2(0.0), vec2(0.1), last) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - last);
 	ALBEDO = textureLod(screen, last, 0.0).rgb * vec3(1.0, 0.94, 0.86);
-	ALPHA = hit ? rim.x * rim.y * (0.42 + 0.45 * graze) * (0.9 + 0.2 * tilt) : 0.0;
+	// Un cinquième de reflet, à peine plus au ras du sol.
+	ALPHA = hit ? rim.x * rim.y * (0.18 + 0.05 * graze) * (0.9 + 0.2 * tilt) : 0.0;
 }
 "
 

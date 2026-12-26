@@ -48,11 +48,14 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
 		print("ECHECS : %d" % failures)
+	# Un son en cours à la sortie serait compté comme une fuite de mémoire.
+	main.jukebox.queue_free()
+	await _frames(20)
 	get_tree().quit(1 if failures > 0 else 0)
 
 
@@ -671,6 +674,22 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "u_pause", 0.8)
 		main.hud.hide_menu()
 		get_tree().paused = false
+	elif only == "sacs":
+		await _open("ski")
+		for spec: Array in [["Pile", 7], ["Marteau", 1], [Game.JAR, 3], ["Clé du garage", 1], ["Casque", 1]]:
+			for i in spec[1]:
+				Net.event("packed", [spec[0], 1])
+		Account.pouch._put(4, "Bougie", 12)
+		Account.pouch._put(20, "Tank", 1)
+		main.hud.hotbar.open()
+		await _shot(folder, "x_survie")
+		main.hud.hotbar.turn_page()
+		await _shot(folder, "x_conversion")
+		Net.creative[1] = true
+		main.hud.hotbar.turn_page()
+		main.hud.hotbar.catalog = true
+		await _shot(folder, "x_creatif")
+		Net.creative.clear()
 	elif only == "orbe":
 		await _orb_shots(folder)
 	elif only == "parquet":
@@ -1398,7 +1417,7 @@ func _sniper_shots(folder: String) -> void:
 		player.set_mode(Player.Mode.WALK)
 		Game.clear_items()
 		await _frames(2)
-		var gun: Node3D = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)[0].node
+		var gun: Node3D = _lay_rifle(level.ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16)
 		player.place(Transform3D(Basis.IDENTITY, level.ground(gun.position + Vector3(1.5, 0, 1.6)) + Vector3.UP * 0.1))
 		await _frames(10)
 		_aim_at(player, gun.global_position)
@@ -1439,7 +1458,7 @@ func _sniper_shots(folder: String) -> void:
 	await _open("chalet")
 	main.level.santa.active = false
 	Game.clear_items()
-	var spot: Vector3 = main.level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)[0].node.position
+	var spot: Vector3 = _lay_rifle(Maze.world(Maze.find("i")[2]) + Vector3.UP * 0.82).position
 	main.player.place(Transform3D(Basis.IDENTITY, Maze.world(main.level.maze.beside(Maze.cell_of(spot))) + Vector3.UP * 0.05))
 	await _frames(8)
 	_aim_at(main.player, spot)
@@ -1974,8 +1993,9 @@ func _test_new_keys() -> void:
 	check(french.forward == [KEY_Z, KEY_UP] and french.swap == [KEY_W] and french.view == [KEY_4] and not french.slot_4.has(KEY_4), "clavier français : W avance, Z change de main, ' change la vue")
 	for table: Dictionary in [french, Controls._defaults(false)]:
 		var all := []
-		for list: Array in table.values():
-			all.append_array(list)
+		for action: String in table:
+			if action not in Controls.INSIDE:
+				all.append_array(table[action])
 		check(all.all(func(code: int) -> bool: return all.count(code) == 1), "aucune touche pour deux actions")
 	# Un joueur de la 0.6 : ses choix restent, les touches d'origine changent.
 	var old := ConfigFile.new()
@@ -2768,10 +2788,11 @@ func _take_all() -> void:
 		Net.request("take", [i])
 
 
-func _click(at: Vector2, pressed: bool) -> void:
+func _click(at: Vector2, pressed: bool, shift := false, button := MOUSE_BUTTON_LEFT) -> void:
 	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_index = button
 	event.pressed = pressed
+	event.shift_pressed = shift
 	event.position = at
 	main.hud.hotbar._gui_input(event)
 
@@ -2900,6 +2921,138 @@ func _test_hotbar() -> void:
 	check(loot.things[1].holder == Loot.LYING, "tombé à ses pieds, il n'est pas repris aussitôt")
 	Game.item_thrown.emit(20)
 	check(loot.things.size() == IN_CHALET, "une case vide ne jette rien")
+
+
+## Les gestes de l'inventaire : piles, Maj + clic, balayage, touches, sac de conversion.
+func _test_bags() -> void:
+	await _open("ski")
+	var level: Level = main.level
+	var bar: Hotbar = main.hud.hotbar
+	await _until(func() -> bool: return level.loot.held(1, Game.SKIS) >= 0, 60)
+	for i in 5:
+		Net.event("packed", [Game.JAR, 1])
+	Net.event("packed", ["Casque", 1])
+	Net.event("packed", ["Fusible", 1])
+	check(Game.slots[0] == Game.JAR and Game.count_in(0) == 5 and Game.slots[1] == "Casque", "cinq bocaux tiennent dans une case")
+	bar.open()
+	_click(bar.cell(0).get_center(), true, false, MOUSE_BUTTON_RIGHT)
+	check(Game.count_in(0) == 2 and Game.count_in(Game.CURSOR) == 3, "clic droit : la pile est coupée en deux")
+	_click(bar.cell(10).get_center(), true, false, MOUSE_BUTTON_RIGHT)
+	check(Game.count_in(10) == 1 and Game.count_in(Game.CURSOR) == 2, "puis un seul à la fois")
+	for down: bool in [true, false]:
+		_click(bar.cell(0).get_center(), down)
+	check(Game.count_in(0) == 4 and bar.held().is_empty(), "les piles se rejoignent")
+	Game.use_item(Game.JAR)
+	Game.turn_into(Game.JAR, Game.LIT_JAR)
+	check(Game.items.count(Game.JAR) == 3 and Game.items.count(Game.LIT_JAR) == 1, "un seul de la pile se remplit")
+	_click(bar.cell(1).get_center(), true, true)
+	_click(bar.cell(1).get_center(), false)
+	check(Game.slots[Game.GEAR] == "Casque" and Game.slots[1].is_empty(), "Maj + clic enfile le casque")
+	Game.swap_slots(2, 30)
+	_click(bar.cell(30).get_center(), true, true)
+	_click(bar.cell(30).get_center(), false)
+	check(Game.slots.slice(0, 9).has("Fusible") and Game.slots[30].is_empty(), "ou l'envoie dans la barre")
+	for i in 9:
+		if Game.slots[i].is_empty():
+			Game.fill(i, "Pile", 16)
+	Game.fill(31, "Marteau", 1)
+	_click(bar.cell(31).get_center(), true, true)
+	_click(bar.cell(31).get_center(), false)
+	check(Game.slots[9] == "Marteau", "barre pleine : la case la plus en haut à gauche du sac (%s)" % Game.slots[9])
+	bar.send_to(3, bar.cell(9).get_center())
+	check(Game.slots[3] == "Marteau" and not Game.slots[9].is_empty(), "une touche de case échange la case visée et celle de la barre")
+	# Balayer avec Maj : comme un Maj + clic sur chaque case.
+	Game.clear_items()
+	for i in 4:
+		Game.fill(20 + i, ["Marteau", "Pile", "Bougie", "Tournevis"][i], 1)
+	_click(bar.cell(20).get_center(), true, true)
+	for i in [21, 22, 23]:
+		var move := InputEventMouseMotion.new()
+		move.position = bar.cell(i).get_center()
+		move.shift_pressed = true
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		bar._gui_input(move)
+	_click(bar.cell(23).get_center(), false)
+	check(Game.slots.slice(0, 4) == ["Marteau", "Pile", "Bougie", "Tournevis"], "balayer avec Maj range tout %s" % [Game.slots.slice(0, 5)])
+	# Le sac de conversion garde son contenu d'une partie à l'autre.
+	Game.clear_items()
+	for index in level.loot.carried(1):
+		level.loot.things[index].holder = Loot.USED
+	for i in 3:
+		Net.event("packed", ["Pile", 1])
+	var pouch: Pouch = Account.pouch
+	await _press(KEY_TAB)
+	check(bar.pouch_open(), "Tab ouvre le sac de conversion")
+	_click(bar.cell(0).get_center(), true, true)
+	_click(bar.cell(0).get_center(), false)
+	check(pouch.slots[0] == "Pile" and pouch.count_in(0) == 3 and Game.items.is_empty() and level.loot.held(1, "Pile") < 0, "les objets quittent la partie")
+	await _press(KEY_TAB)
+	check(bar.opened and not bar.pouch_open(), "Tab le referme, sans fermer l'inventaire")
+	await _open("chalet")
+	main.level.santa.active = false
+	check(pouch.count_in(0) == 3 and Game.items.is_empty(), "le sac est encore plein dans une autre partie")
+	bar.open()
+	bar.turn_page()
+	_click(bar.pouch_box(0).get_center(), true, false, MOUSE_BUTTON_RIGHT)
+	check(pouch.count_in(0) == 1 and Game.count_in(Game.CURSOR) == 2, "on en sort la moitié")
+	bar.close()
+	check(Game.items == ["Pile", "Pile"] and main.level.loot.carried(1).size() == 2, "fermer range ce que tenait la souris, et l'hôte est au courant")
+	bar.open()
+	bar.turn_page()
+	_click(bar.pouch_box(0).get_center(), true, true)
+	check(Game.items.count("Pile") == 3 and pouch.empty(), "Maj + clic le vide")
+	bar.close()
+
+
+func _test_music() -> void:
+	var box: Jukebox = main.jukebox
+	await _frames(3)
+	check(box.mood == "calme" and box.track in Jukebox.CALM and box._now.playing, "une musique calme au menu")
+	var heard: Array[String] = [box.track]
+	for i in 5:
+		box._now.finished.emit()
+		heard.append(box.track)
+	heard.sort()
+	check(heard == Jukebox.CALM, "les six s'enchaînent sans se répéter %s" % [heard])
+	await _open("chalet")
+	await _frames(3)
+	var santa: Santa = main.level.santa
+	santa.active = false
+	check(box.track == "horreur" and box._now.stream.loop, "l'horreur dans la maison du Père Noël, en boucle")
+	santa.state = Santa.State.CHASE
+	await _frames(3)
+	check(box.track == "chasse", "la poursuite a sa musique")
+	santa.state = Santa.State.PATROL
+	await _frames(3)
+	check(box.track == "chasse", "qui dure un peu quand il nous perd")
+	box._chased_at = -9999
+	await _frames(3)
+	check(box.track == "horreur", "puis s'arrête")
+	var before := [box.clicks, box.taps]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	Input.parse_input_event(click)
+	await _frames(2)
+	check(box.clicks == before[0] + 1, "un clic s'entend")
+	await _press(KEY_K)
+	check(box.taps == before[1], "une touche du jeu, non")
+	main.hud.chat.open("")
+	await _frames(2)
+	await _write(KEY_K, "k")
+	check(box.taps == before[1] + 1, "un caractère écrit dans le chat, oui")
+	main.hud.chat.close()
+
+
+## Une touche qui écrit ce caractère.
+func _write(key: Key, letter: String) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.keycode = key
+	event.unicode = letter.unicode_at(0)
+	event.pressed = true
+	Input.parse_input_event(event)
+	await _frames(2)
 
 
 func _fake_player(at: Vector3) -> Avatar:
@@ -3620,7 +3773,7 @@ func _test_creative() -> void:
 	check(not Net.is_creative(1), "/gm est réservée aux admins")
 	bar.open()
 	_click(bar.creative_button().get_center(), true)
-	check(not bar.catalog_open(), "en survie, pas de page créative")
+	check(not bar.catalog_open() and bar.pouch_open(), "en survie, pas de page créative, mais le sac de conversion")
 	bar.close()
 	Account.admin = true
 	await _type("/gm 2")
@@ -3661,17 +3814,26 @@ func _test_creative() -> void:
 	check(not level.santa.touches(player) and not level.santa.sees(player), "le Père Noël ignore un joueur créatif")
 	bar.open()
 	_click(bar.creative_button().get_center(), true)
-	check(bar.catalog_open() and Game.ITEMS.slice(0, 3) == level.LOCKS.keys(), "la page créative montre tous les objets")
-	for i in Game.BAG_SIZE: # Le sac est alors plein.
+	check(bar.catalog_open(), "la page créative montre tous les objets")
+	for down: bool in [true, false]:
+		_click(bar.catalog_box(3).get_center(), down)
+	check(bar.held() == Game.ITEMS[3] and Game.slots.slice(0, Game.BAG_SIZE).all(func(item: String) -> bool: return item.is_empty()), "cliquer un objet le met au bout de la souris, pas dans la barre")
+	for down: bool in [true, false]:
+		_click(bar.cell(4).get_center(), down)
+	check(bar.held().is_empty() and Game.slots[4] == Game.ITEMS[3] and level.loot.held(1, Game.ITEMS[3]) >= 0, "un second clic le pose dans la case choisie")
+	_click(bar.cell(4).get_center(), true, true)
+	_click(bar.cell(4).get_center(), false)
+	check(Game.items.is_empty() and level.loot.held(1, Game.ITEMS[3]) < 0, "Maj + clic, page créative ouverte : supprimé")
+	for i in 27:
 		for down: bool in [true, false]:
 			_click(bar.catalog_box(i).get_center(), down)
-	await _frames(2)
-	check(Game.items == Game.ITEMS.slice(0, Game.BAG_SIZE), "toucher un objet le donne %s" % [Game.items])
+		Game.pour(Game.CURSOR, i)
+	check(Game.items == Game.ITEMS.slice(0, 27), "tous se prennent %s" % [Game.items])
 	check(bar.catalog_box(Game.ITEMS.size() - 1).end.y < bar.size.y, "le dernier tient à l'écran")
 	bar.close()
 	check(not level.loot.things.slice(0, 5).any(func(thing: Dictionary) -> bool: return thing.item == Game.CAPE), "la cape n'est pas posée sur la carte")
 	check(level.loot.things.slice(0, 5).all(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]), "ceux du chalet restent à leur place")
-	check(Game.slots.size() == 32, "neuf cases, le sac, l'armure et la seconde main")
+	check(Game.slots.size() == 42 and Game.BAG_SIZE == 36, "neuf cases, vingt-sept de sac, l'armure, la seconde main et la souris")
 	await _type("/gm 0")
 	check(not Net.is_creative(1) and not player.flying, "/gm 0 revient en survie")
 	check(level.santa.touches(player), "le Père Noël redevient dangereux")
@@ -5122,19 +5284,23 @@ func _test_gravity() -> void:
 	Net.creative.clear()
 
 
+## Il ne se trouve plus dans le jeu : seul un joueur créatif le fait apparaître.
+func _lay_rifle(at: Vector3) -> Interactable:
+	return main.level.loot.things[main.level.loot.add(Game.SNIPER, at)].node
+
+
 func _test_sniper() -> void:
 	for phase: String in ["ski", "night", "chalet"]:
 		await _open(phase)
-		var found: Array = main.level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)
-		check(found.size() == 1 and found[0].holder == Loot.LYING and found[0].node.visible, "%s : un sniper à trouver" % phase)
-		var gleams: Array = found[0].node.find_children("*", "Gleam", true, false)
+		check(not main.level.loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER), "%s : aucun sniper ne traîne" % phase)
+		var gleams: Array = _lay_rifle(main.level.spawn().origin + Vector3(0, 0.2, 9)).find_children("*", "Gleam", true, false)
 		check(gleams.size() == 1 and gleams[0].find_children("*", "CPUParticles3D", true, false)[0].emitting, "%s : au sol, il a un contour et scintille" % phase)
 	check(Gleam.EDGE.contains("cull_front") and Rifle.LOOKS.metal[1] == 1.0 and Rifle.CODE.contains("reflect(") and Rifle.shape("Corps").get_surface_count() >= 5, "un métal miroir, et un contour jaune et orange")
 	await _on_foot()
 	var level: Node = main.level
 	var player: Player = main.player
 	var hud: Hud = main.hud
-	var lying: Interactable = level.loot.things[0].node
+	var lying := _lay_rifle(level.ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16)
 	player.place(Transform3D(Basis.IDENTITY, level.ground(lying.position + Vector3(0.5, 0, 0.6)) + Vector3.UP * 0.05))
 	check(await _until(func() -> bool: return player.holding() == Game.SNIPER, 90) and not lying.visible, "on le ramasse en passant")
 	await _frames(3)
@@ -6322,10 +6488,10 @@ func _test_peek() -> void:
 	theirs.resize(Game.slots.size())
 	theirs.fill("")
 	theirs[4] = "Fusible"
-	Net.peek._answer(["slots", theirs])
+	Net.peek._answer(["slots", theirs, theirs.map(func(item: String) -> int: return int(not item.is_empty()))])
 	await _frames(2)
-	check(hud.rummage.item_in(4) == "Fusible" and hud.rummage.item_in(Game.slots.size()) == Game.SNIPER, "le sien en haut, le mien en bas")
-	for i in Game.slots.size() * 2:
+	check(hud.rummage.item_in(4) == "Fusible" and hud.rummage.item_in(Rummage.SEEN) == Game.SNIPER, "le sien en haut, le mien en bas")
+	for i in Rummage.SEEN * 2:
 		if hud.rummage.cell_at(hud.rummage.cell(i).get_center()) != i or not hud.rummage.frame().encloses(hud.rummage.cell(i)):
 			check(false, "case %d mal placée" % i)
 	Net.peek._coming = 7
@@ -6629,9 +6795,7 @@ func _test_orb() -> void:
 	check(loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.ORB and thing.holder == Loot.LYING), "une orbe attend dans le village")
 	await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120)
 	Game.swap_slots(Game.GEAR + 3, 20)
-	Net.creative[1] = true
-	level.conjure(Game.ORB)
-	Net.creative.clear()
+	Net.event("packed", [Game.ORB, 1])
 	var orb := loot.held(1, Game.ORB)
 	Game.selected = Game.slots.find(Game.ORB)
 	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.05))

@@ -25,6 +25,7 @@ const HERE = 75_000; // Le jeu se signale toutes les 30 s ; au-delà, il est fer
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const random = (size) => hex(crypto.getRandomValues(new Uint8Array(size)));
+const BAG_SLOTS = 27;
 const digest = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 /** « Éric », « eric » et « ERIC » sont le même pseudo. */
 export const keyOf = (name) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -65,6 +66,7 @@ export class Accounts extends DurableObject {
 			CREATE TABLE IF NOT EXISTS resets (key TEXT PRIMARY KEY, author TEXT, changed INTEGER);
 			CREATE TABLE IF NOT EXISTS tiers (key TEXT PRIMARY KEY, tier INTEGER, author TEXT, changed INTEGER);
 			CREATE TABLE IF NOT EXISTS calls (line TEXT PRIMARY KEY, key TEXT, what TEXT, created INTEGER);
+			CREATE TABLE IF NOT EXISTS bags (uid TEXT PRIMARY KEY, data TEXT, rev INTEGER);
 			CREATE TABLE IF NOT EXISTS founders (origin TEXT PRIMARY KEY, key TEXT);
 		`);
 		this.upgrade();
@@ -160,6 +162,8 @@ export class Accounts extends DurableObject {
 				return this.invite(this.owner(token), keyOf(text("name", 40)), text("room", 6));
 			case "call":
 				return this.call(this.owner(token), keyOf(text("name", 40)), text("what", 20), text("room", 6));
+			case "bag":
+				return this.bag(this.owner(token), ask.rev, ask.items);
 			case "ops":
 				return this.listAdmins(token);
 			case "rooms":
@@ -458,6 +462,21 @@ export class Accounts extends DurableObject {
 		this.sql.exec("DELETE FROM calls WHERE created < ?", Date.now() - CALL_LIFE);
 		if (!told) this.sql.exec("INSERT INTO calls VALUES (?, ?, ?, ?)", line, player.key, what, Date.now());
 		return { ok: true, name: player.name, line, told: !!told };
+	}
+
+	/** Le sac de conversion, qui suit le joueur de partie en partie : le plus récent gagne. */
+	bag(mine, rev, items) {
+		if (!mine) return { error: "session" };
+		const saved = this.one("SELECT data, rev FROM bags WHERE uid = ?", mine.uid);
+		if (items !== undefined) {
+			const fine = Number.isSafeInteger(rev) && rev > 0 && Array.isArray(items) && items.length === BAG_SLOTS && items.every((slot) => slot === null || (Array.isArray(slot) && slot.length === 2 && typeof slot[0] === "string" && slot[0].length > 0 && slot[0].length <= 40 && Number.isInteger(slot[1]) && slot[1] > 0 && slot[1] <= 64));
+			if (!fine) return { error: "server" };
+			if (rev > (saved?.rev ?? 0)) {
+				this.sql.exec("INSERT INTO bags VALUES (?, ?, ?) ON CONFLICT (uid) DO UPDATE SET data = excluded.data, rev = excluded.rev", mine.uid, JSON.stringify(items), rev);
+				return { ok: true, rev };
+			}
+		}
+		return saved ? { ok: true, rev: saved.rev, items: JSON.parse(saved.data) } : { ok: true, rev: 0 };
 	}
 
 	/** Les appels qui attendent ce joueur. Chacun n'est dit qu'une fois. */

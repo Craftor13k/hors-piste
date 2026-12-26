@@ -60,6 +60,10 @@ var _quiet := false ## Ouvertures déjà faites avant notre arrivée.
 var _tick := 0
 
 
+func tune() -> String:
+	return "chasse" if santa.state == Santa.State.CHASE else "horreur"
+
+
 func spawn() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Maze.world(Maze.find("P")[0]) + Vector3.UP * 0.05)
 
@@ -119,11 +123,6 @@ func _ready() -> void:
 		_table(at)
 		loot.add(spec[0], at + Vector3.UP * 0.78)
 		taken.append(at)
-	# Une arme, à l'étage : elle arrête le Père Noël un moment, pas pour de bon.
-	var free := Maze.find("i").filter(func(cell: Vector2i) -> bool: return Maze.storey(cell) == 1 and Maze.world(cell) not in taken)
-	var rack := Maze.world(free[rng.randi_range(0, free.size() - 1)])
-	_table(rack)
-	loot.add(Game.SNIPER, rack + Vector3.UP * 0.82)
 	loot.taken.connect(func(_index: int, peer: int) -> void:
 		if peer == Net.me() and Game.items.size() == 1:
 			Game.say("Chaque objet porté fait du bruit quand tu marches…"))

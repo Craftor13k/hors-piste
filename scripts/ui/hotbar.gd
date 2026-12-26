@@ -1,7 +1,11 @@
 class_name Hotbar
 extends Control
 ## Les neuf cases en bas de l'écran, la barre de sprint et l'inventaire.
-## Les objets sont dans Game.slots : 0 à 8 la barre, 9 à 26 le sac.
+## Les objets sont dans Game.slots : 0 à 8 la barre, 9 à 35 le sac. Ce que tient la
+## souris est dans la case Game.CURSOR.
+##
+## Tab y ouvre une seconde page : tous les objets en créatif, le sac de conversion en
+## survie (Pouch). Leurs cases sont numérotées à partir de POUCH et de CATALOG.
 ##
 ## Ouvert, un grand cadre de la couleur du rang entoure le personnage, qui en dépasse :
 ## le rang en haut à gauche, le pseudo et le grade en haut à droite.
@@ -9,13 +13,17 @@ extends Control
 const CELL := 58.0
 const GAP := 6.0
 const SPACE := 18.0 ## Entre l'armure et la seconde main, et entre elle et la barre.
-const PER_ROW := 6 ## Objets par rangée de l'inventaire créatif.
+const PER_ROW := 14 ## Objets par rangée de l'inventaire créatif.
+const POUCH := 1000
+const CATALOG := 2000
 const YELLOW := Color("ffd52e") ## Barre de sprint.
 
 var player: Player
 var opened := false
 var catalog := false ## Page des objets du mode créatif, à la place du sac.
-var _held := -1 ## Case dont l'objet est au bout du doigt.
+var second := false ## Sac de conversion ouvert, au-dessus du sac.
+var _from := -1 ## Case où l'on vient de prendre, tant que le bouton reste enfoncé.
+var _swept: Array[int] = [] ## Cases déjà traitées en balayant avec Maj.
 var _name_left := 0.0
 var _back := Control.new() ## Le cadre, derrière mon personnage.
 var hero := HeroView.new() ## Moi, avec mon armure, derrière les cases.
@@ -70,7 +78,7 @@ func cell(index: int) -> Rect2:
 		return Rect2(second - Vector2(SPACE + CELL + after * (CELL + GAP), 0), Vector2.ONE * CELL)
 	var at := Vector2((size.x - width) / 2 + (index % 9) * (CELL + GAP), size.y - CELL - 12)
 	if index >= 9:
-		at.y -= SPACE + (3 - index / 9) * (CELL + GAP)
+		at.y -= SPACE + (4 - index / 9) * (CELL + GAP)
 	return Rect2(at, Vector2.ONE * CELL)
 
 
@@ -78,31 +86,60 @@ func cell(index: int) -> Rect2:
 func _row(number: int) -> Vector2:
 	var width := 9 * CELL + 8 * GAP
 	var low := frame().end.y - EDGE - 16.0 - CELL
-	return Vector2((size.x - width) / 2.0, low if number == 0 else low - SPACE - (3 - number) * (CELL + GAP) + GAP)
+	return Vector2((size.x - width) / 2.0, low if number == 0 else low - SPACE - (4 - number) * (CELL + GAP) + GAP)
 
 
-## Le bouton « Créatif » n'existe que dans ce mode.
+## Ouvre la seconde page : « Créatif », ou le sac de conversion.
 func creative_button() -> Rect2:
-	return Rect2(Vector2(frame().end.x - INSET - 122, frame().position.y + 214), Vector2(122, 42))
+	return Rect2(Vector2(frame().end.x - INSET - 178, frame().position.y + 214), Vector2(178, 42))
 
 
 func catalog_open() -> bool:
 	return opened and catalog and Net.is_creative(Net.me())
 
 
-## Les objets créatifs, avec leur nom.
+## Une case du sac de conversion.
+func pouch_box(index: int) -> Rect2:
+	return Rect2(_row(1) + Vector2((index % 9) * (CELL + GAP), (index / 9 - 3) * (CELL + GAP) - 40.0), Vector2.ONE * CELL)
+
+
+func pouch_open() -> bool:
+	return opened and second and not Net.is_creative(Net.me())
+
+
+## Les objets créatifs.
 func catalog_box(index: int) -> Rect2:
-	var width := 140.0
-	var left := cell(Game.GEAR).end.x + 22.0 + maxf(0.0, frame().size.x - 1190.0) / 2.0
 	var rows := ceili(Game.ITEMS.size() / float(PER_ROW))
-	return Rect2(Vector2(left + (index % PER_ROW) * (width + GAP), _row(0).y - SPACE - (rows - index / PER_ROW) * (CELL + GAP) + GAP), Vector2(width, CELL))
+	var left := (size.x - PER_ROW * (CELL + GAP) + GAP) / 2.0
+	return Rect2(Vector2(left + (index % PER_ROW) * (CELL + GAP), _row(0).y - SPACE - (rows - index / PER_ROW) * (CELL + GAP) + GAP), Vector2.ONE * CELL)
 
 
 func cell_at(point: Vector2) -> int:
-	for i in Game.slots.size() if opened else 9:
+	if catalog_open():
+		for i in Game.ITEMS.size():
+			if catalog_box(i).grow(GAP / 2).has_point(point):
+				return CATALOG + i
+	elif pouch_open():
+		for i in Pouch.SIZE:
+			if pouch_box(i).grow(GAP / 2).has_point(point):
+				return POUCH + i
+	for i in Game.CURSOR if opened else 9:
 		if (i < 9 or i >= Game.GEAR or not catalog_open()) and cell(i).grow(GAP / 2).has_point(point):
 			return i
 	return -1
+
+
+func item_in(index: int) -> String:
+	if index >= CATALOG:
+		return Game.ITEMS[index - CATALOG]
+	if index >= POUCH:
+		return Account.pouch.slots[index - POUCH]
+	return Game.slots[index] if index >= 0 else ""
+
+
+## Ce que tient la souris.
+func held() -> String:
+	return Game.slots[Game.CURSOR]
 
 
 ## Lâcher un objet hors du cadre le jette.
@@ -118,7 +155,8 @@ func select(index: int) -> void:
 func open() -> void:
 	opened = true
 	catalog = false
-	_held = -1
+	second = false
+	_from = -1
 	Game.ui_open = true
 	mouse_filter = MOUSE_FILTER_STOP
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -129,54 +167,146 @@ func close(grab := true) -> void:
 	if not opened:
 		return
 	opened = false
-	_held = -1
+	_from = -1
+	if not Game.let_go():
+		Game.item_thrown.emit(Game.CURSOR)
 	Game.ui_open = false
 	mouse_filter = MOUSE_FILTER_IGNORE
 	if not Game.touch and grab:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-## Glisser-déposer, ou un clic pour prendre puis un clic pour poser.
+## Tab : la page créative ou le sac de conversion, puis retour à son inventaire.
+func turn_page() -> void:
+	if Net.is_creative(Net.me()):
+		catalog = not catalog
+	else:
+		second = not second
+
+
+## Glisser-déposer, ou un clic pour prendre puis un clic pour poser. Clic droit : la
+## moitié d'une pile, puis un seul à la fois. Maj + clic, même en balayant : range vite.
 func _gui_input(event: InputEvent) -> void:
-	var click := event as InputEventMouseButton
-	if opened and click and click.pressed and click.button_index == MOUSE_BUTTON_RIGHT and _held < 0:
-		accept_event()
-		var piece := cell_at(click.position)
-		if piece >= 0:
-			Game.equip(piece)
+	if not opened:
 		return
-	if not opened or click == null or click.button_index != MOUSE_BUTTON_LEFT:
+	var move := event as InputEventMouseMotion
+	if move:
+		if move.shift_pressed and move.button_mask & MOUSE_BUTTON_MASK_LEFT and held().is_empty():
+			_sweep(cell_at(move.position))
+		return
+	var click := event as InputEventMouseButton
+	if click == null or click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
 	accept_event()
-	if click.pressed and Net.is_creative(Net.me()) and creative_button().has_point(click.position):
-		catalog = not catalog
-		_held = -1
-		return
-	if click.pressed and _held < 0 and catalog_open():
-		for i in Game.ITEMS.size():
-			if catalog_box(i).has_point(click.position):
-				Game.item_wanted.emit(Game.ITEMS[i])
-				return
 	var index := cell_at(click.position)
-	if click.pressed and _held < 0:
-		_held = index if index >= 0 and not Game.slots[index].is_empty() else -1
-		set_meta("fresh", true)
-	elif _held >= 0 and index >= 0 and index != _held:
-		Game.swap_slots(_held, index)
-		_held = -1
-	elif _held >= 0 and outside(click.position):
-		Game.item_thrown.emit(_held)
-		_held = -1
-	elif click.pressed or index < 0 or not get_meta("fresh", false):
-		_held = -1
+	if click.button_index == MOUSE_BUTTON_RIGHT:
+		if click.pressed:
+			_right(index)
+		return
+	if click.pressed:
+		_swept.clear()
+		_from = -1
+		if creative_button().has_point(click.position):
+			turn_page()
+		elif click.shift_pressed and held().is_empty() and index < CATALOG:
+			_sweep(index)
+		elif index >= CATALOG:
+			_conjure(item_in(index))
+		elif held().is_empty():
+			if index >= 0 and not item_in(index).is_empty():
+				_put(index, Game.CURSOR)
+				_from = index
+		elif index >= 0:
+			_put(Game.CURSOR, index)
+		elif outside(click.position):
+			Game.item_thrown.emit(Game.CURSOR)
+	elif _from >= 0 and not held().is_empty():
+		# Relâché ailleurs, c'était un glisser ; sur place, l'objet reste à la souris.
+		if index >= 0 and index < CATALOG and index != _from:
+			_put(Game.CURSOR, index)
+			if not held().is_empty(): # Échangé, ou refusé : l'autre objet va d'où l'on vient.
+				_put(Game.CURSOR, _from)
+		elif outside(click.position):
+			Game.item_thrown.emit(Game.CURSOR)
+		elif index != _from:
+			_put(Game.CURSOR, _from)
+		_from = -1
+
+
+## Déplace une case vers une autre, sac de conversion compris.
+func _put(from: int, to: int, many := Game.STACK) -> void:
+	if from >= POUCH and to >= POUCH:
+		Account.pouch.move(from - POUCH, to - POUCH)
+	elif from >= POUCH:
+		Account.pouch.trade(to, from - POUCH, false, many)
+	elif to >= POUCH:
+		Account.pouch.trade(from, to - POUCH, true, many)
 	else:
-		set_meta("fresh", false)
+		Game.pour(from, to, many)
 
 
-## Une touche de case, inventaire ouvert : y envoie l'objet sous la souris.
-func send_to(slot: int) -> void:
-	var index := cell_at(get_local_mouse_position())
-	if index >= 0 and index != slot:
+func _right(index: int) -> void:
+	if index >= CATALOG or index < 0:
+		return
+	if not held().is_empty():
+		_put(Game.CURSOR, index, 1)
+		return
+	var many := Account.pouch.count_in(index - POUCH) if index >= POUCH else Game.count_in(index)
+	if many > 1:
+		_put(index, Game.CURSOR, ceili(many / 2.0))
+	elif index < POUCH:
+		Game.equip(index)
+
+
+## Un clic sur la page créative met l'objet au bout de la souris.
+func _conjure(item: String) -> void:
+	if held() == item and Game.count_in(Game.CURSOR) >= Game.most(item):
+		return
+	if not held().is_empty() and held() != item:
+		_destroy(Game.CURSOR)
+	Game.fill(Game.CURSOR, item, Game.count_in(Game.CURSOR) + 1)
+	Game.item_wanted.emit(item)
+	Game.inventory_changed.emit()
+
+
+## Supprime toute une case : page créative ouverte seulement.
+func _destroy(slot: int) -> void:
+	var item := Game.slots[slot]
+	if item.is_empty():
+		return
+	Net.request("stow", [Game.ITEMS.find(item), Game.count_in(slot)])
+	Game.fill(slot, "", 0)
+	Game.inventory_changed.emit()
+
+
+## Maj + clic, ou Maj et le bouton enfoncé en passant dessus.
+func _sweep(index: int) -> void:
+	if index < 0 or index >= CATALOG or index in _swept:
+		return
+	_swept.append(index)
+	if item_in(index).is_empty():
+		return
+	if index >= POUCH:
+		Account.pouch.quick_out(index - POUCH)
+	elif catalog_open():
+		_destroy(index)
+	elif pouch_open():
+		Account.pouch.quick(index)
+	else:
+		var before := Game.slots.duplicate()
+		Game.quick(index)
+		# Il ne repart pas de là où il vient d'arriver.
+		for slot in Game.CURSOR:
+			if Game.slots[slot] != before[slot] and slot not in _swept:
+				_swept.append(slot)
+
+
+## Une touche de case, inventaire ouvert : échange la case visée et celle-là.
+func send_to(slot: int, point := get_local_mouse_position()) -> void:
+	var index := cell_at(point)
+	if index >= POUCH and index < CATALOG:
+		Account.pouch.trade(slot, index - POUCH, Account.pouch.slots[index - POUCH].is_empty())
+	elif index >= 0 and index < CATALOG and index != slot:
 		Game.swap_slots(index, slot)
 
 
@@ -184,7 +314,7 @@ func _process(dt: float) -> void:
 	_name_left -= dt
 	if _back.visible != opened:
 		_back.visible = opened
-		hero.visible = opened
+	hero.visible = opened and not pouch_open()
 	if opened:
 		# Sa tête dépasse du cadre, et ses pieds touchent presque le bas.
 		hero.position = Vector2(size.x / 2.0 - size.y * 0.45, 0)
@@ -198,12 +328,19 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	if opened:
 		_draw_names(font)
-		if Net.is_creative(Net.me()):
-			var button := creative_button()
-			_plate(button, Color("1b1826", 0.92), Tiers.color(tier()))
-			Fonts.write(self, font, button.position + Vector2(0, 28), "Mon sac" if catalog_open() else "Créatif", HORIZONTAL_ALIGNMENT_CENTER, button.size.x, 17)
+		var button := creative_button()
+		var page := "Mon sac" if catalog_open() or pouch_open() else ("Créatif" if Net.is_creative(Net.me()) else "Sac de conversion")
+		if not Game.touch:
+			page += " (%s)" % Controls.name_of("second_bag")
+		var letters := 17
+		while letters > 9 and font.get_string_size(page, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > button.size.x - 14.0:
+			letters -= 1
+		_plate(button, Color("1b1826", 0.92), Tiers.color(tier()))
+		Fonts.write(self, font, button.position + Vector2(0, 28), page, HORIZONTAL_ALIGNMENT_CENTER, button.size.x, letters)
 		if catalog_open():
 			_draw_catalog(font)
+		elif pouch_open():
+			_draw_pouch(font)
 		elif Game.items.is_empty():
 			var empty := cell(9).position + Vector2(0, -12)
 			Fonts.halo(self, font, empty, "Ton sac est vide pour l'instant.", HORIZONTAL_ALIGNMENT_CENTER, 9 * CELL + 8 * GAP, 15, Fonts.DARK, 1.6)
@@ -211,11 +348,11 @@ func _draw() -> void:
 		var side := cell(Game.GEAR)
 		Fonts.halo(self, font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Fonts.DARK, 1.6)
 		Fonts.write(self, font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c9d8f4"))
-		var second := cell(Game.OFFHAND)
+		var other := cell(Game.OFFHAND)
 		var name := "2e main" if Game.touch else "2e main (%s)" % Controls.name_of("swap")
-		Fonts.halo(self, font, second.position + Vector2(-70, -10), name, HORIZONTAL_ALIGNMENT_RIGHT, CELL + 70, 13, Fonts.DARK, 1.6)
-		Fonts.write(self, font, second.position + Vector2(-70, -10), name, HORIZONTAL_ALIGNMENT_RIGHT, CELL + 70, 13, Color("c9d8f4"))
-	for i in Game.slots.size():
+		Fonts.halo(self, font, other.position + Vector2(-70, -10), name, HORIZONTAL_ALIGNMENT_RIGHT, CELL + 70, 13, Fonts.DARK, 1.6)
+		Fonts.write(self, font, other.position + Vector2(-70, -10), name, HORIZONTAL_ALIGNMENT_RIGHT, CELL + 70, 13, Color("c9d8f4"))
+	for i in Game.CURSOR:
 		# Fermé, l'armure et la seconde main ne se montrent qu'occupées.
 		if i >= 9 and (not opened or (i < Game.GEAR and catalog_open())) and not (i >= Game.GEAR and not Game.slots[i].is_empty()):
 			continue
@@ -224,14 +361,19 @@ func _draw() -> void:
 		draw_rect(box, Color(0.11, 0.1, 0.16, 0.74) if opened else Color(0.07, 0.11, 0.23, 0.72))
 		var line := Color("8d86a3", 0.65) if opened else Color("8fb4f0", 0.55)
 		draw_rect(box, Color.WHITE if chosen else line, false, 3.0 if chosen else 1.5)
-		if i != _held:
-			_icon(Game.slots[i], box)
-		if i >= Game.GEAR and i < Game.OFFHAND and (Game.slots[i].is_empty() or i == _held):
+		_pile(font, Game.slots[i], Game.count_in(i), box)
+		if i >= Game.GEAR and i < Game.OFFHAND and Game.slots[i].is_empty():
 			_icon(Game.ARMOR[i - Game.GEAR], box)
 			draw_rect(box.grow(-2), Color(0.07, 0.11, 0.23, 0.78))
 
-	if _held >= 0:
-		_icon(Game.slots[_held], Rect2(get_local_mouse_position() - Vector2.ONE * CELL / 2, Vector2.ONE * CELL))
+	if opened:
+		var over := cell_at(get_local_mouse_position())
+		if held().is_empty() and over >= 0 and not item_in(over).is_empty() and not Game.touch:
+			var spot := get_local_mouse_position() + Vector2(16, -12)
+			spot.x = minf(spot.x, size.x - font.get_string_size(item_in(over), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x - 20.0)
+			Fonts.halo(self, font, spot, item_in(over), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Fonts.DARK, 2.0)
+			Fonts.write(self, font, spot, item_in(over), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
+		_pile(font, held(), Game.count_in(Game.CURSOR), Rect2(get_local_mouse_position() - Vector2.ONE * CELL / 2, Vector2.ONE * CELL))
 	var bar := Rect2(cell(0).position + Vector2(0, -20), Vector2(9 * CELL + 8 * GAP, 10))
 	if player and is_instance_valid(player) and not opened:
 		if not Net.is_creative(Net.me()):
@@ -321,36 +463,46 @@ func _draw_names(font: Font) -> void:
 		x += font.get_string_size(grade[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 	# Le pseudo rétrécit s'il est long : il ne doit pas passer sur le personnage.
 	var name := Net.title(Net.me())
-	var room := box.size.x / 2.0 - INSET - 165.0
+	var room := box.size.x / 2.0 - INSET - (165.0 if not pouch_open() else 300.0)
 	var letters := 48
 	while letters > 16 and font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > room:
 		letters -= 1
 	var at := Vector2(right - room, badge.end.y + 14 + font.get_ascent(letters))
 	Fonts.halo(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Fonts.LIGHT, 0.7)
 	Fonts.write(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Color("f3eee2"))
-	var help := ["Touche un objet", "pour le recevoir."] if catalog_open() else ["Glisse tes objets.", "Hors du cadre, ils sont jetés."]
+	var help := ["Clique un objet pour", "le prendre. Maj + clic", "sur un des tiens : supprimé."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors du cadre, ils sont jetés."])
 	for i in help.size():
 		Fonts.write(self, font, Vector2(right - room, badge.end.y + 98 + i * 21), help[i], HORIZONTAL_ALIGNMENT_RIGHT, room, 15, Color("b5aeca"))
 
 
-func _draw_catalog(font: Font) -> void:
+func _draw_catalog(_font: Font) -> void:
 	for i in Game.ITEMS.size():
-		var box := catalog_box(i)
-		var over := not Game.touch and box.has_point(get_local_mouse_position())
-		draw_rect(box, Color(0.07, 0.11, 0.23, 0.85) if not over else Color(0.16, 0.26, 0.5, 0.9))
-		draw_rect(box, Color.WHITE if over else Color("8fb4f0", 0.55), false, 1.5)
-		_icon(Game.ITEMS[i], Rect2(box.position, Vector2.ONE * CELL))
-		# Sur deux lignes au besoin, coupé à un espace.
-		var room := box.size.x - CELL - 6
-		var lines: Array[String] = [Game.ITEMS[i]]
-		var cut := Game.ITEMS[i].rfind(" ")
-		if cut > 0 and font.get_string_size(Game.ITEMS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room:
-			lines = [Game.ITEMS[i].left(cut), Game.ITEMS[i].substr(cut + 1)]
-		var letters := 15
-		while letters > 8 and lines.any(func(line: String) -> bool: return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > room):
-			letters -= 1
-		for k in lines.size():
-			Fonts.write(self, font, box.position + Vector2(CELL + 2, 35 + (k - (lines.size() - 1) / 2.0) * (letters + 3)), lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, letters)
+		_box(catalog_box(i))
+		_icon(Game.ITEMS[i], catalog_box(i))
+
+
+func _draw_pouch(font: Font) -> void:
+	var at := pouch_box(0).position + Vector2(0, -14)
+	Fonts.halo(self, font, at, "Sac de conversion", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Fonts.DARK, 1.6)
+	Fonts.write(self, font, at, "Sac de conversion", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("ffc25c"))
+	for i in Pouch.SIZE:
+		_box(pouch_box(i))
+		_pile(font, Account.pouch.slots[i], Account.pouch.count_in(i), pouch_box(i))
+
+
+func _box(box: Rect2) -> void:
+	var over := not Game.touch and box.has_point(get_local_mouse_position())
+	draw_rect(box, Color(0.07, 0.11, 0.23, 0.85) if not over else Color(0.16, 0.26, 0.5, 0.9))
+	draw_rect(box, Color.WHITE if over else Color("8fb4f0", 0.55), false, 1.5)
+
+
+## Un objet, et combien il y en a.
+func _pile(font: Font, item: String, many: int, box: Rect2) -> void:
+	_icon(item, box)
+	if many > 1:
+		var at := Vector2(box.position.x, box.end.y - 6)
+		Fonts.halo(self, font, at, str(many), HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 5, 18, Fonts.DARK, 1.6)
+		Fonts.write(self, font, at, str(many), HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 5, 18, Color.WHITE)
 
 
 func _icon(item: String, box: Rect2) -> void:

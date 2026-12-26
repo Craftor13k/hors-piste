@@ -111,6 +111,7 @@ jobs:
           test -s build/windows/HorsPiste.exe
           "$RUNNER_TEMP/godot" --headless --path . --export-release "Web" build/web/index.html
           test -s build/web/index.wasm
+          mkdir -p build/web/musique && cp assets/musique/*.mp3 build/web/musique/
           cat web/mise_a_jour.js >> build/web/index.service.worker.js
           (cd build/windows && zip -q ../hors-piste-windows.zip HorsPiste.exe)
       - name: Vérifier les APK

@@ -115,6 +115,11 @@ func on_peer_left(peer: int) -> void:
 	_check_wipe()
 
 
+## La musique de cette phase, voir Jukebox.
+func tune() -> String:
+	return "calme"
+
+
 func spawn() -> Transform3D:
 	return Transform3D.IDENTITY
 
@@ -129,15 +134,18 @@ func spawn_offset(slot: int) -> Vector3:
 	return Vector3([0.0, 1.3, -1.3, 2.6][slot % 4], 0, slot / 4 % 8 * 1.6 if snowy else 0.0)
 
 
-## Objet demandé dans l'inventaire créatif.
+## Objet pris dans l'inventaire créatif : il est déjà au bout de la souris.
 func conjure(item: String) -> void:
 	Net.request("conjure", [Game.ITEMS.find(item)])
 
 
-## Objet sorti de l'inventaire : il tombe devant soi.
+## Toute une case sortie de l'inventaire : elle tombe devant soi.
 func throw_away(slot: int) -> void:
-	var index := loot.held(Net.me(), Game.slots[slot])
-	if player and index >= 0 and player.mode in [Player.Mode.WALK, Player.Mode.SKI]:
+	if player == null or player.mode not in [Player.Mode.WALK, Player.Mode.SKI]:
+		return
+	var item := Game.slots[slot]
+	var mine := loot.carried(Net.me()).filter(func(index: int) -> bool: return loot.things[index].item == item)
+	for index: int in mine.slice(0, Game.count_in(slot)):
 		Net.request("throw", [index, player.throw_point()])
 
 

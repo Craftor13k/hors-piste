@@ -804,12 +804,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if rummage.opened:
 		if event.is_action_pressed("inventory"):
 			rummage.close()
+		for i in 9:
+			if event.is_action_pressed("slot_%d" % (i + 1)):
+				rummage.send_to(i)
 		return
 	if hotbar.opened:
 		if event.is_action_pressed("inventory"):
 			hotbar.close()
 		elif event.is_action_pressed("swap"):
 			hotbar.send_to(Game.OFFHAND)
+		elif event.is_action_pressed("second_bag"):
+			get_viewport().set_input_as_handled()
+			hotbar.turn_page()
 		for i in 9:
 			if event.is_action_pressed("slot_%d" % (i + 1)):
 				hotbar.send_to(i)

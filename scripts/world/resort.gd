@@ -299,7 +299,6 @@ func _village() -> void:
 	# La nuit, le feu est éteint : les flammes ne sont pas ajoutées au décor.
 	Scenery.campfire(_props.at(fire), LowPoly.new() if night else _glow.at(fire))
 	Scenery.tent(_put(-24, -360, 0.8), Color("d8662c"))
-	loot.add(Game.SNIPER, ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16) # Oublié devant la tente.
 	loot.add(Game.JAR, ground(Vector3(-25, 0, -322)) + Basis(Vector3.UP, 0.2) * Vector3(0.62, 1.0, 0.12)) # Sur une table.
 	loot.add(Game.ORB, ground(Vector3(-30, 0, -322)) + Vector3(0.62, 1.0, 0.12)) # Oubliée sur celle d'à côté.
 	if not night:

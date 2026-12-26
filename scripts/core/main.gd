@@ -17,6 +17,7 @@ const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799
 
 var hud := Hud.new()
 var screamer := Screamer.new()
+var jukebox := Jukebox.new()
 var level: Level
 var player: Player
 var phase := ""
@@ -41,6 +42,8 @@ func _ready() -> void:
 	add_child(hud)
 	screamer.hud = hud
 	add_child(screamer)
+	jukebox.main = self
+	add_child(jukebox)
 	hud.play_pressed.connect(_on_play)
 	hud.quit_pressed.connect(_on_quit)
 
@@ -170,9 +173,6 @@ func _knock(victim: Node3D, impulse: Vector3) -> void:
 
 func _on_item_wanted(item: String) -> void:
 	if player == null or not Net.is_creative(Net.me()):
-		return
-	if not Game.has_room():
-		Game.say("Ton sac est plein.")
 		return
 	level.conjure(item)
 
