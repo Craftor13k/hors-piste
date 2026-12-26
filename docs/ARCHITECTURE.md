@@ -255,11 +255,11 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 
 ## Publier une version
 
-1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
+1. Augmenter `config/version` dans `project.godot` (un simple numéro depuis la 21 : 21, 22, 23…), puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.21.0
-       git push origin v0.21.0
+       git tag v21
+       git push origin v21
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 
