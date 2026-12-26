@@ -239,7 +239,7 @@ func _name(peer: int) -> String:
 
 
 func look(peer: int) -> Array[int]:
-	return Game.look if peer == me() else Look.clean(_looks.get(peer))
+	return Look.allowed(Game.look if peer == me() else Look.clean(_looks.get(peer)), is_admin(peer))
 
 
 ## Un pseudo peut changer en pleine partie : les autres doivent le savoir.

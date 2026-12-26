@@ -176,6 +176,7 @@ func _kick_up() -> void:
 	var leaping := walking and _motion.y > Player.JUMP_SPEED * 0.65
 	if leaping and not _leaping:
 		dust.puff(0.6)
+		_figure.hop()
 	_leaping = leaping
 	dust.follow(walking and _speed > (Player.WALK_SPEED + Player.RUN_SPEED) / 2.0, walking and sliding, absf(_motion.y) < Player.JUMP_SPEED * 0.65)
 

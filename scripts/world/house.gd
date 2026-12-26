@@ -478,7 +478,7 @@ func _caught(peer: int) -> void:
 		push += (victim.feet() - santa.global_position).normalized() * 2.0
 	var meal := 0.0
 	if victim and not Game.fast:
-		meal = santa.devour(victim, Figure.dressed(Net.look(peer) if peer != Net.me() else Game.look))
+		meal = santa.devour(victim, Figure.dressed(Net.look(peer)))
 	var wait := maxf(0.7, meal - 0.1)
 	if peer != Net.me():
 		if meal > 0.0 and victim is Avatar:

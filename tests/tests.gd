@@ -1185,6 +1185,8 @@ func _screenshots(folder: String) -> void:
 		await _vehicle_shots(folder)
 	elif only == "gravite":
 		await _gravity_shots(folder)
+	elif only == "heros":
+		await _hero_shots(folder)
 	elif only in ["sniper", "lotus"]:
 		_gun = Game.LOTUS if only == "lotus" else Game.SNIPER
 		await _sniper_shots(folder)
@@ -1277,6 +1279,88 @@ func _menu_shots(folder: String) -> void:
 	await _shot(folder, "0_code")
 
 
+## Le modèle du joueur : ses tenues, puis chacun de ses mouvements.
+func _hero_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	var level: Node = main.level
+	var here: Vector3 = level.ground(Vector3(4, 0, -262))
+	main.player.set_mode(Player.Mode.WALK)
+	main.player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	_clear_people(level)
+	main.hud._root.visible = false
+	var row: Array[Hero] = []
+	var stands: Array[Node3D] = []
+	var line := func(looks: Array, wide: float, away: float, turn: float) -> void:
+		for one in stands:
+			one.queue_free()
+		stands.clear()
+		row.clear()
+		for i in looks.size():
+			var stand := Node3D.new()
+			level.add_child(stand)
+			stands.append(stand)
+			row.append(Figure.dressed(Look.clean(looks[i])) as Hero)
+			stand.add_child(row[i])
+			stand.position = level.ground(here + Vector3((i - (looks.size() - 1) / 2.0) * wide, 0, -away))
+			stand.rotation.y = PI + turn
+	line.call([[0, 1, 1, 1, 0, 0, 1], [1, 1, 1, 1, 0, 0, 1], [0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 1, 1, 0], [0, 1, 0, 1, 1, 1, 1]], 1.15, 3.4, 0.0)
+	await _shot(folder, "tenues")
+	line.call([[0, 1, 1, 1, 1, 1, 1], [1, 0, 0, 0, 0, 0, 0]], 0.9, 1.9, 0.2)
+	await _shot(folder, "visages")
+	var plain := [0, 1, 1, 1, 0, 0, 1]
+	var bare := [1, 0, 0, 0, 0, 0, 0]
+	line.call([plain, bare, plain, bare, plain, bare], 1.1, 4.2, -PI / 2 + 0.4)
+	for i in 40:
+		row[0].walk(0.02, 0.0)
+		row[1].walk(0.02, 4.3)
+		row[2].walk(0.02, 5.6)
+		for low in [3, 4]:
+			row[low].lie(0.02, false, true)
+			row[low].walk(0.02, 0.0 if low == 3 else 1.3)
+		if i == 10:
+			row[5].hop()
+		row[5].walk(0.02, 0.0)
+		await get_tree().process_frame
+	await _shot(folder, "marche")
+	line.call([plain, bare, plain, bare, plain, bare], 1.1, 4.2, -PI / 2 + 0.4)
+	for i in 40:
+		row[0].tumble(Dash.ROLL, 0.35)
+		row[1].tumble(Dash.DASH, 0.5)
+		row[2].lie(0.02, true, true)
+		row[3].sit()
+		row[4].pose(1.2, 1.1)
+		row[5].pose(0.0, -0.5)
+		await get_tree().process_frame
+	await _shot(folder, "poses")
+	line.call([plain, bare, plain, bare, plain, bare], 1.1, 4.2, 0.4)
+	var gear := [[Game.SNIPER, ""], [Game.LIT_JAR, "Fusible"], [Game.GRAVITY, ""], ["Fusible", ""], ["", ""], ["", ""]]
+	row[1].wear(15)
+	for i in 40:
+		for one in 6:
+			row[one].carry(gear[one][0], gear[one][1])
+			row[one].walk(0.02, 0.0 if one < 4 else 4.0)
+		if i % 12 == 0:
+			row[4].punch()
+		row[5].greet(true, 0.02)
+		row[3].dangle()
+		await get_tree().process_frame
+	await _shot(folder, "mains")
+	line.call([plain, bare, plain], 1.5, 3.6, 0.3)
+	row[1].wear(15)
+	await _frames(3)
+	row[0].outline(true)
+	row[0].cuff()
+	row[1].knock(Vector3(1, 3, -1))
+	row[2].knock(Vector3(1, 3, -1), true)
+	row[2].split()
+	await get_tree().create_timer(2.5).timeout
+	main.player.camera.rotation.x = -0.3
+	main.player._pitch = -0.3
+	await _shot(folder, "corps")
+
+
 ## Les personnages de près, assis, en roulade, coupés en deux, et l'inventaire.
 func _people_shots(folder: String) -> void:
 	main.hud.hide_menu()
@@ -1289,7 +1373,7 @@ func _people_shots(folder: String) -> void:
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
 	_clear_people(level)
 	main.hud._root.visible = false
-	var row: Array[Figure] = [Figure.dressed([0, 0, 0, 0, 0, 0]), Figure.dressed([2, 1, 1, 2, 2, 1]), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Noel.new()]
+	var row: Array[Figure] = [Figure.dressed([0, 1, 1, 1, 0, 0, 1]), Figure.dressed([1, 0, 0, 0, 1, 1, 0]), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Noel.new()]
 	for i in row.size(): # Un support : certaines poses déplacent la figure.
 		var stand := Node3D.new()
 		level.add_child(stand)
@@ -2808,7 +2892,7 @@ func _in_phase(name: String) -> bool:
 func _test_net(hosting: bool, online: bool) -> void:
 	print("== net ", "hôte" if hosting else "invité")
 	const TEST_PORT := 24599
-	Game.look[Look.COAT] = 2 if hosting else 4
+	Game.look[Look.SKIN] = 0 if hosting else 1
 	if not hosting: # Appareil lent : il charge chaque phase après l'hôte.
 		Net.travelling.connect(func(_next: String, _seed: int) -> void: OS.delay_msec(1500))
 	var lines: Array[String] = []
@@ -2827,7 +2911,7 @@ func _test_net(hosting: bool, online: bool) -> void:
 	if online:
 		check(await _until(func() -> bool: return Net.title(foe) == ("Testeur" if hosting else "Craftor"), 600), "chacun voit le pseudo de l'autre")
 		check(Net.is_admin(1) and Net.is_admin(foe) != hosting, "seul Craftor est admin")
-	check(await _until(func() -> bool: return Net.look(foe)[Look.COAT] == (4 if hosting else 2), 600), "chacun voit la tenue de l'autre")
+	check(await _until(func() -> bool: return Net.look(foe)[Look.SKIN] == (1 if hosting else 0), 600), "chacun voit la tenue de l'autre")
 	await get_tree().create_timer(0.5).timeout
 	if hosting:
 		main._on_play()
@@ -3900,7 +3984,7 @@ func _test_ranks() -> void:
 	check(spots == sorted and spots[0] < 0.0, "les morceaux se suivent")
 	# La tenue change en pleine partie.
 	var before := other.shape()
-	Net._looks[99] = Look.clean([3, 1, 2, 4, 0, 1])
+	Net._looks[99] = Look.clean([1, 0, 1, 0, 0, 1, 1])
 	Net.roster_changed.emit()
 	check(other.shape() != before and other.shape().get_parent() == other, "sa nouvelle tenue se voit")
 	var row: Array = hud.who.rows().filter(func(one: Array) -> bool: return one[0] == "Lila")[0] if Net.seen().has(99) else ["Lila", "", Color.WHITE, Net.is_admin(99), Net.tier(99)]
@@ -3997,7 +4081,7 @@ func _test_hero() -> void:
 	check(hud.wardrobe.is_visible_in_tree() and mirror.is_visible_in_tree(), "cliquer dessus ouvre le vestiaire")
 	var old := player.figure
 	var look := Game.look.duplicate()
-	Game.look[0] = (Game.look[0] + 1) % 5
+	Game.look[0] = 1 - Game.look[0]
 	hud.wardrobe.look_changed.emit()
 	check(player.figure != old and player.figure.get_parent() != null, "la nouvelle tenue se porte aussitôt en jeu")
 	await _press(KEY_ESCAPE)
@@ -4254,7 +4338,7 @@ func _test_life() -> void:
 	Game.last_rumble = 0.0
 	main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
 	check(Game.last_rumble == 0.6, "un coup fait vibrer")
-	var tinted := func(figure: Figure) -> bool: return (figure._parts[0] as MeshInstance3D).material_overlay != null
+	var tinted := func(figure: Figure) -> bool: return figure.pieces()[0].material_overlay != null
 	main._on_shared(99, "hit", [99, Vector3(1, 1, 0)])
 	check(tinted.call(player.figure) and tinted.call(other._figure) and hud._danger._blow.color.a == 0.5, "celui qui est frappé devient rouge")
 	await _frames(45)
@@ -4947,7 +5031,7 @@ func _test_creative() -> void:
 	check(player.invisible and not level.santa.touches(player) and not level.santa.sees(player), "clic droit : invisible, même pour le Père Noël")
 	Game.view = 1
 	await _frames(3)
-	check(player.outer.current and player.figure.visible and player.figure._parts[0].material_override == Figure.mist() and is_equal_approx(Figure.mist().albedo_color.a, 0.5), "on se voit encore, à moitié transparent")
+	check(player.outer.current and player.figure.visible and player.figure.pieces()[0].material_override == Figure.mist() and is_equal_approx(Figure.mist().albedo_color.a, 0.5), "on se voit encore, à moitié transparent")
 	Game.view = 0
 	player.target = null
 	player._unhandled_input(use)
@@ -5313,7 +5397,7 @@ func _test_passers() -> void:
 		level._punched.clear()
 		player.punch()
 		check(level._life.get(Vector2i(kind, 0)) == 90.0, "%s : un coup retire 10 %% de sa vie" % name)
-		check((who.node._parts[0] as MeshInstance3D).material_overlay != null, "%s : il devient rouge" % name)
+		check(who.node.pieces()[0].material_overlay != null, "%s : il devient rouge" % name)
 		await _frames(40)
 		check(who.node.position.z < from - 0.5, "%s : il recule" % name)
 		who.goal = who.node.position
@@ -5683,7 +5767,7 @@ func _sky_shots(folder: String) -> void:
 
 
 func _test_look() -> void:
-	check(Look.clean([1, 2, 99, "x", -1, 3]) == [1, 2, 6, 5, 1, 3], "une tenue reçue est vérifiée")
+	check(Look.clean([1, 0, 99, "x", -1, 1, 0]) == [1, 0, 1, 1, 0, 1, 0], "une tenue reçue est vérifiée")
 	check(Look.clean("n'importe quoi") == Look.DEFAULT, "une tenue illisible est ignorée")
 	main._title()
 	await _frames(3)
@@ -5692,7 +5776,7 @@ func _test_look() -> void:
 	main.hero.outline(true)
 	for i in 30:
 		main.hero.greet(true, 0.05)
-	check(main.hero._shell.size() == main.hero.pieces().size() and main.hero._shell[0].visible and main.hero._parts[Figure.ARM_R].rotation.z > 1.5, "il salue, avec un contour")
+	check(main.hero._shell.size() == main.hero.pieces().size() and main.hero._shell[0].visible and main.hero._clip == "coucou", "il salue, avec un contour")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -5700,13 +5784,30 @@ func _test_look() -> void:
 	main._unhandled_input(click)
 	check(main.hud.wardrobe.is_visible_in_tree(), "cliquer dessus ouvre le vestiaire")
 	var old: Figure = main.hero
-	main.hud.wardrobe.choose(Look.COAT, 3)
-	main.hud.wardrobe.choose(Look.HEAD, 3)
-	check(Game.look[Look.COAT] == 3 and main.hero != old, "la tenue change tout de suite")
+	var admin := Account.admin
+	Account.admin = false
+	var before := Game.look.duplicate()
+	main.hud.wardrobe.choose(Look.LUNETTES, 1)
+	main.hud.wardrobe.choose(Look.BRINDILLE, 1)
+	check(Game.look == before, "sans être admin, ni lunettes ni brindille")
+	Game.look[Look.LUNETTES] = 1
+	check(Net.look(Net.me())[Look.LUNETTES] == 0, "même en trichant avec ses réglages")
+	Account.admin = true
+	main.hud.wardrobe._refresh()
+	main.hud.wardrobe.choose(Look.BRINDILLE, 1)
+	main.hud.wardrobe.choose(Look.SKIN, 1)
+	main.hud.wardrobe.choose(Look.BONNET, 0)
+	check(Game.look == [1, 0, 1, 1, 1, 1, 1] and main.hero != old, "la tenue change tout de suite")
+	var shown := func(name: String) -> bool: return main.hero._bones.get_node(name).visible
+	check(shown.call("Lunettes") and shown.call("Brindille") and shown.call("Doudoune") and not shown.call("Bonnet"), "chaque accessoire se met et s'enlève seul")
+	Net._looks[99] = [0, 1, 1, 1, 1, 1, 1]
+	check(Net.look(99) == [0, 1, 1, 1, 0, 0, 1], "les autres ne voient pas les accessoires d'un joueur qui n'est pas admin")
+	Net._looks.erase(99)
 	main._on_leave_lobby()
 	check(main.hud.at_home(), "retour au menu")
 	await _open("chalet")
-	check(Net.look(1)[Look.COAT] == 3, "la tenue est portée en jeu")
+	check(Net.look(1)[Look.SKIN] == 1 and (main.level.player.figure as Hero).look[Look.SKIN] == 1, "la tenue est portée en jeu")
+	Account.admin = admin
 	Game.look = Look.DEFAULT.duplicate()
 
 
@@ -6087,7 +6188,7 @@ func _test_vanish() -> void:
 	# Ce que je vois de moi.
 	Game.view = 1
 	await _frames(3)
-	check(player.figure.visible and player.figure._parts[0].material_override == Figure.mist(), "je me vois à moitié transparent")
+	check(player.figure.visible and player.figure.pieces()[0].material_override == Figure.mist(), "je me vois à moitié transparent")
 	Game.view = 0
 	# Ni objets, ni Père Noël, ni coups.
 	var table: Interactable = level.loot.things[3].node
@@ -7127,7 +7228,7 @@ func _test_trio(who: int, online: bool) -> void:
 	check(peer._get_available_packet_count() == 1 and peer._get_packet_peer() == 6, "rien n'arrive d'un joueur déjà parti")
 	const CODE := "434343"
 	const TRIO_PORT := 24598
-	Game.look[Look.COAT] = who
+	Game.look[Look.SKIN] = who % 2
 	var enter := func() -> bool:
 		if online:
 			return Net.join_online(CODE)
@@ -7367,7 +7468,7 @@ func _test_punch() -> void:
 		var shade: Color = p.color_initial_ramp.sample(0.5) if p.color_initial_ramp else p.color
 		return shade.r > 4.0 * shade.g and shade.r > 4.0 * shade.b), "rouges")
 	check(glints.call() == 2, "des étoiles jaillissent de la cible")
-	var wide: float = other._figure._parts[0].mesh.get_aabb().size.x / 2.0
+	var wide: float = (other._figure as Hero)._boxes[0].x / 2.0
 	check(get_tree().get_nodes_in_group("critical").all(func(p: CPUParticles3D) -> bool: return p.emission_sphere_radius > wide + 0.1 and p.global_position.distance_to(other.global_position + Vector3.UP * 1.1) < 0.1), "autour de son corps, pas dedans")
 	check(_scattered(get_tree().get_nodes_in_group("critical")), "et se dispersent vraiment")
 	var before := level.find_children("*", "CPUParticles3D", true, false)
@@ -7725,17 +7826,17 @@ func _test_peek() -> void:
 	check(not other.visible, "la cape cache un joueur")
 	Net.creative[1] = true
 	await _frames(2)
-	check(other.visible and other._figure._parts[0].material_override == Figure.mist(), "en créatif, on le voit, à moitié transparent")
+	check(other.visible and other._figure.pieces()[0].material_override == Figure.mist(), "en créatif, on le voit, à moitié transparent")
 	Net.vanished[99] = true
 	await _frames(2)
 	check(not other.visible, "mais pas un admin caché")
 	Net.vanished[1] = true
 	other._apply(99, _state(other._goal))
 	await _frames(2)
-	check(other.visible and other._figure._parts[0].material_override == Figure.mist() and not other.can_fall(), "caché moi aussi, je le vois")
+	check(other.visible and other._figure.pieces()[0].material_override == Figure.mist() and not other.can_fall(), "caché moi aussi, je le vois")
 	Net.vanished.clear()
 	await _frames(2)
-	check(other.visible and other._figure._parts[0].material_override == null, "revenu, il est de nouveau opaque")
+	check(other.visible and other._figure.pieces()[0].material_override == null, "revenu, il est de nouveau opaque")
 	other.free()
 	Account.admin = false
 	Net.creative.clear()
@@ -8017,7 +8118,7 @@ func _noel_shots(folder: String) -> void:
 	await _shot(folder, "x_menotte", 0.1)
 	ogre.uncuff()
 	level.santa.rotation.y = -PI / 2 - 0.9
-	ogre.devour(Figure.dressed([0, 1, 1, 2, 2, 1]), Transform3D(Basis.IDENTITY, hall + Vector3(1.2, 0, 0.4)))
+	ogre.devour(Figure.dressed([0, 1, 1, 1, 0, 0, 1]), Transform3D(Basis.IDENTITY, hall + Vector3(1.2, 0, 0.4)))
 	for i in 6:
 		await _shot(folder, "x_repas_%d" % i, 0.42)
 	player.place(Transform3D(Basis(Vector3.UP, PI / 2), hall + Vector3(1.2, 0.05, 0)))

@@ -43,7 +43,7 @@ var mode := Mode.WALK
 var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les vues.
 var outer := Camera3D.new() ## Vue à la troisième personne.
 var figure: Figure
-var _worn: Array[int] = [] ## Ce que porte figure, pour le comparer à Game.look.
+var _worn: Array[int] = [] ## Ce que porte figure, pour le comparer à ma tenue.
 var dragging: Corpse
 var reviving: Corpse
 var _help := 0.0
@@ -161,14 +161,14 @@ func _ready() -> void:
 	add_child(dust)
 	_breath = Fx.breath(camera, Vector3(0, -0.2, -0.4))
 	_dress()
-	_worn = Game.look.duplicate()
+	_worn = Net.look(Net.me())
 	_make_arm()
 
 
 func _make_arm() -> void:
 	var arm := LowPoly.new()
-	arm.cyl(0.05, 0.07, 0.5, Vector3(0, 0, 0.25), Look.coat(Game.look), 7, Vector3(PI / 2, 0, 0))
-	arm.ball(0.07, Vector3(0, 0, -0.04), Look.CLOTH[Game.look[Look.HAT]].darkened(0.35))
+	arm.cyl(0.05, 0.07, 0.5, Vector3(0, 0, 0.25), Look.coat(Net.look(Net.me())), 7, Vector3(PI / 2, 0, 0))
+	arm.ball(0.07, Vector3(0, 0, -0.04), Look.glove(Net.look(Net.me())))
 	_arm = arm.node(camera)
 	_arm.visible = false
 
@@ -181,13 +181,13 @@ func change_clothes() -> void:
 	figure.queue_free()
 	_dress()
 	figure.show_skis(skis)
-	_worn = Game.look.duplicate()
+	_worn = Net.look(Net.me())
 	_arm.queue_free()
 	_make_arm()
 
 
 func _dress() -> void:
-	figure = Figure.dressed(Game.look, true)
+	figure = Figure.dressed(Net.look(Net.me()), true)
 	figure.show_skis(false)
 	figure.visible = false
 	figure.anchor = func(where: Vector3) -> void:
@@ -585,6 +585,7 @@ func jump() -> void:
 
 func _spring() -> void:
 	_leap = true
+	figure.hop()
 	dust.puff(0.6)
 	if skid.on: # On garde l'élan de la glissade.
 		skid.stop()
@@ -1330,7 +1331,7 @@ func _place_outer(dt: float) -> void:
 	if third != outer.current:
 		(outer if third else camera).make_current()
 	if not figure.down:
-		if _worn != Game.look:
+		if _worn != Net.look(Net.me()):
 			change_clothes()
 		figure.visible = third and mode != Mode.DEAD
 		if mode == Mode.SKI:

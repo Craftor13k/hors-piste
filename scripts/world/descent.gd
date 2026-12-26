@@ -164,7 +164,7 @@ func _ready() -> void:
 	Slope.peaks(_peaks)
 	add_child(_peaks)
 	_tracks = SnowTracks.create(self, "sled", 900)
-	_rig = _make_rig(Game.look)
+	_rig = _make_rig(Net.look(Net.me()))
 	_spray = Fx.spray(_rig, 70, 1.7)
 	_spray.position = Vector3(0, 0.15, 1.1)
 	breeze = Breeze.create(self, Slope.height)
@@ -936,7 +936,7 @@ func explode(why: String, again: Callable) -> void:
 	Game.rumble(1.0, 0.9)
 	Game.say(why)
 	Net.share("boom", [pos])
-	_blast(pos, Game.look)
+	_blast(pos, Net.look(Net.me()))
 
 
 ## L'explosion, la même pour tous, et le pilote projeté en l'air.
