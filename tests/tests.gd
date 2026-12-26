@@ -14,6 +14,7 @@ const IN_CHALET := 20 ## Objets posés ou enfermés dans le chalet.
 
 var failures := 0
 var main: Node
+var _gun := Game.SNIPER ## Celui que montrent les images.
 
 
 func _ready() -> void:
@@ -1184,7 +1185,8 @@ func _screenshots(folder: String) -> void:
 		await _vehicle_shots(folder)
 	elif only == "gravite":
 		await _gravity_shots(folder)
-	elif only == "sniper":
+	elif only in ["sniper", "lotus"]:
+		_gun = Game.LOTUS if only == "lotus" else Game.SNIPER
 		await _sniper_shots(folder)
 	elif only == "sang":
 		await _blood_shots(folder)
@@ -1912,7 +1914,7 @@ func _sniper_shots(folder: String) -> void:
 		await _frames(5)
 		_aim_at(player, gun.global_position)
 		await _shot(folder, "s_%s_loin" % phase)
-		Game.add_item(Game.SNIPER)
+		Game.add_item(_gun)
 		player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1))
 		await _frames(20)
 		_aim_at(player, player.global_position + Vector3(0.5, 1.4, -10))
@@ -1930,10 +1932,10 @@ func _sniper_shots(folder: String) -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(folder.path_join("s_%s_culasse.png" % phase))
 		var other := _fake_player(level.ground(Vector3(-1.2, 0, -293.4)) + Vector3.UP * 0.05)
-		other._apply(99, _state(other._goal, Player.Mode.WALK, 0, Game.ITEMS.find(Game.SNIPER) + 1))
+		other._apply(99, _state(other._goal, Player.Mode.WALK, 0, Game.ITEMS.find(_gun) + 1))
 		other.rotation.y = -PI / 2
 		await _frames(5)
-		other._apply(99, [other._goal, -PI / 2, 0.0, Player.Mode.WALK, false, 0.0, 0, Game.ITEMS.find(Game.SNIPER) + 1])
+		other._apply(99, [other._goal, -PI / 2, 0.0, Player.Mode.WALK, false, 0.0, 0, Game.ITEMS.find(_gun) + 1])
 		await _frames(60)
 		_aim_at(player, other.global_position + Vector3(0.5, 1.2, 0))
 		await _shot(folder, "s_%s_autre" % phase)
@@ -1949,7 +1951,7 @@ func _sniper_shots(folder: String) -> void:
 	await _frames(8)
 	_aim_at(main.player, spot)
 	await _shot(folder, "s_chalet")
-	Game.add_item(Game.SNIPER)
+	Game.add_item(_gun)
 	main.level.santa.global_position = main.player.global_position - main.player.global_basis.z * 2.2
 	main.level.santa.active = true
 	main.level.santa.daze()
@@ -6451,7 +6453,32 @@ func _test_gravity() -> void:
 
 ## Il ne se trouve plus dans le jeu : seul un joueur créatif le fait apparaître.
 func _lay_rifle(at: Vector3) -> Interactable:
-	return main.level.loot.things[main.level.loot.add(Game.SNIPER, at)].node
+	return main.level.loot.things[main.level.loot.add(_gun, at)].node
+
+
+## Le Sniper Lotus : un autre modèle, les mêmes gestes.
+func _try_lotus(player: Player) -> void:
+	Game.clear_items()
+	Game.selected = 0
+	Game.add_item(Game.LOTUS)
+	await _frames(3)
+	var gun := player._hands[0] as Rifle
+	check(gun != null and gun.kind == Game.LOTUS and gun._bolt.mesh != Rifle.shape("Culasse"), "le Sniper Lotus a son propre modèle")
+	check(Rifle.shape("Corps", Game.LOTUS).get_aabb().size.x > 1.2 and Rifle.shape("Corps", Game.LOTUS).get_aabb().position.x < -0.7, "à la taille du jeu, le canon devant")
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(3)
+	check(player.scoped, "il a une lunette")
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(3)
+	var rest := gun._bolt.position.x
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(player._kick > 0.5 and player._reload > 0.0, "il tire et se cabre")
+	var back := 0.0
+	for i in 70:
+		await _frames(1)
+		back = maxf(back, gun._bolt.position.x - rest)
+	check(back > 0.07 and gun._case != null and is_equal_approx(gun._bolt.position.x, rest), "la culasse recule, éjecte l'étui et revient")
 
 
 func _test_sniper() -> void:
@@ -6532,6 +6559,9 @@ func _test_sniper() -> void:
 	await _frames(3)
 	check(not player.scoped, "ranger l'arme aussi")
 	Game.selected = 0
+	await _try_lotus(player)
+	Game.clear_items()
+	Game.add_item(Game.SNIPER)
 	# Un joueur tire sur moi.
 	var other := _fake_player(here + Vector3(0, 0, -20))
 	var chest := player.global_position + Vector3.UP

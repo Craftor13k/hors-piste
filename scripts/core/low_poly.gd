@@ -185,6 +185,16 @@ static func lit() -> ShaderMaterial:
 	return m
 
 
+## La même matière, avec les couleurs d'une image. Une par image.
+static func cloth(path: String) -> ShaderMaterial:
+	if not _materials.has(path):
+		var m := lit()
+		m.set_shader_parameter("cloth", load(path))
+		m.set_shader_parameter("dressed", 1.0)
+		_materials[path] = m
+	return _materials[path]
+
+
 ## Le mode de détails a changé.
 static func refresh() -> void:
 	if _lit == null:

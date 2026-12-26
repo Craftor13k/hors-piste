@@ -436,7 +436,7 @@ func plunging() -> bool:
 
 ## Avec ces armes, « Taper » tire.
 func _boxes() -> bool:
-	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY, Game.BALL]
+	return holding() not in [Game.PORTALS, Game.SNIPER, Game.LOTUS, Game.GRAVITY, Game.BALL]
 
 
 func punch() -> void:
@@ -937,7 +937,7 @@ func recoil() -> void:
 
 ## La lunette se range avec l'arme ; on y voit bouger sa propre respiration.
 func _aim_down(dt: float) -> void:
-	if scoped and (holding() != Game.SNIPER or _tow_left > 0.0 or level.downed.has(Net.me())):
+	if scoped and (holding() not in Game.SNIPERS or _tow_left > 0.0 or level.downed.has(Net.me())):
 		scoped = false
 	var wide := 0.0
 	if scoped:
@@ -1045,7 +1045,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var free := target == null or event is InputEventMouseButton
 		if holding() == Game.PORTALS and free:
 			shoot(1)
-		elif holding() == Game.SNIPER and free:
+		elif holding() in Game.SNIPERS and free:
 			_peer_in(event is InputEventMouseButton)
 		elif holding() == Game.GRAVITY and (free or not target.auto):
 			level.gravity.start(0)
@@ -1068,7 +1068,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("hit") and (Game.touch or Game.aiming()):
 		if holding() == Game.GRAVITY:
 			level.gravity.toggle()
-		elif holding() == Game.SNIPER:
+		elif holding() in Game.SNIPERS:
 			_snipe()
 		elif holding() == Game.BALL:
 			_hurl()
@@ -1143,10 +1143,12 @@ func _hold(thing: Node3D, item: String, side: float) -> void:
 		thing.position = Vector3(0.22 * side, -0.16, -0.46)
 		thing.rotation = Vector3(-0.25, PI + 0.45 * side, 0) # Le bouton vers soi.
 		thing.scale = Vector3.ONE * 0.72
-	elif item == Game.SNIPER:
+	elif item in Game.SNIPERS:
 		var back := _kick * _kick
 		thing.position = Vector3(0.17 * side, -0.165 + 0.012 * back, -0.36 + 0.085 * back)
 		thing.basis = Basis.from_euler(Vector3(0.11 * back, 0.035 * side, 0.02 * side)) * Basis(Vector3.UP, -PI / 2).scaled(Vector3.ONE * 0.8)
+		if item == Game.LOTUS: # Sa crête monte plus haut : tenu plus bas, plus loin.
+			thing.position += Vector3(0.03 * side, -0.045, -0.13)
 
 
 ## La première fois qu'on tient un objet qui a ses propres gestes, le jeu les dit.
@@ -1160,7 +1162,7 @@ func _explain(item: String) -> void:
 		Game.GRAVITY:
 			text = "%s, maintenu : rayon bleu, pour déplacer ce que tu vises.\n%s : rayon orange, qui tient tout seul." % [second, first]
 			text += "" if Game.touch else "  Molette : distance."
-		Game.SNIPER:
+		Game.SNIPER, Game.LOTUS:
 			text = "%s : tirer.  %s : lunette.%s" % [first, second, "" if Game.touch else "\nMolette : grossir."]
 		Game.JAR:
 			text = "La nuit, vise des lucioles et %s : elles entrent dans le bocal." % ("touche « Agir »" if Game.touch else "appuie sur %s" % second)

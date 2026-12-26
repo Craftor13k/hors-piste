@@ -464,14 +464,14 @@ func carry(main: String, off: String) -> void:
 		var size := 0.6
 		if item in Loot.GUNS: # Le canon prolonge le bras, le dessus vers le ciel.
 			turn = Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT)
-			size = 1.12 if item == Game.SNIPER else 1.0
+			size = 1.12 if item in Game.SNIPERS else 1.0
 		elif item in [Game.JAR, Game.LIT_JAR]:
 			turn = Basis(Vector3.RIGHT, -JAR_ARM) # Droit, quel que soit le bras.
 			size = 1.0
 		elif item == Game.BALL:
 			size = 1.0
 		# La crosse du sniper vient contre l'épaule.
-		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item == Game.SNIPER else -0.62, 0))
+		prop.transform = Transform3D(turn.scaled_local(Vector3.ONE * size), Vector3(0, -0.5 if item in Game.SNIPERS else -0.62, 0))
 		prop.position.y += ELBOW
 		_shins[3 - i].add_child(prop)
 		_props[i] = prop
@@ -488,7 +488,7 @@ func _present() -> void:
 		elif _carried[i] in [Game.JAR, Game.LIT_JAR]:
 			_parts[ARM_R - i].rotation.x = JAR_ARM
 			_shins[3 - i].rotation.x = 0.0
-	if _carried[0] == Game.SNIPER: # Trop long pour une seule main.
+	if _carried[0] in Game.SNIPERS: # Trop long pour une seule main.
 		var kick := 0.2 * maxf(0.0, 1.0 - (Time.get_ticks_msec() - _kicked) / 280.0)
 		_parts[ARM_R].rotation.x += kick
 		_parts[ARM_L].rotation.x = PI / 2 + aim - 0.1 + kick

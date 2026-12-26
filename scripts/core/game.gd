@@ -21,7 +21,7 @@ const SFX := &"Bruitages"
 const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
-const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER,
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER, LOTUS,
 	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, BALL,
 	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
@@ -36,6 +36,8 @@ const CAPE := "Cape d'invisibilité"
 const PORTALS := "Pistolet à portails"
 const GRAVITY := "Gravity gun"
 const SNIPER := "Sniper" ## Se trouve aussi dans la station et dans le chalet.
+const LOTUS := "Sniper Lotus" ## Le même, sculpté comme un dragon.
+const SNIPERS: Array[String] = [SNIPER, LOTUS]
 const SKIS := "Skis" ## Se portent à la place des bottes.
 const JAR := "Bocal"
 const LIT_JAR := "Bocal de lucioles"

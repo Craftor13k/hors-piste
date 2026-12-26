@@ -946,7 +946,7 @@ func _name_touch(player: Player) -> void:
 		if player.vehicle.flies():
 			names.merge({"jump": "Monter", "run": "Baisser"})
 	elif player:
-		var gun: Array = {Game.SNIPER: ["Tirer", "Viser"], Game.GRAVITY: ["Orange", "Bleu"], Game.PORTALS: ["Orange", "Bleu"], Game.BALL: ["Lancer", "Agir"]}.get(player.holding(), [])
+		var gun: Array = {Game.SNIPER: ["Tirer", "Viser"], Game.LOTUS: ["Tirer", "Viser"], Game.GRAVITY: ["Orange", "Bleu"], Game.PORTALS: ["Orange", "Bleu"], Game.BALL: ["Lancer", "Agir"]}.get(player.holding(), [])
 		if not gun.is_empty():
 			names["hit"] = gun[0]
 			if player.target == null:

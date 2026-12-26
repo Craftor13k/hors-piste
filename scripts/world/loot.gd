@@ -11,9 +11,9 @@ const REACH := 1.25
 const MAX_CONJURED := 400
 const MAX_THINGS := 500 ## Avec les objets laissés par les véhicules détruits.
 
-const GUNS: Array[String] = [Game.PORTALS, Game.GRAVITY, Game.SNIPER] ## Leur canon va vers -X.
+const GUNS: Array[String] = [Game.PORTALS, Game.GRAVITY, Game.SNIPER, Game.LOTUS] ## Leur canon va vers -X.
 ## Le bout du canon, dans le repère de l'objet.
-const TIPS := {Game.PORTALS: Vector3(-0.33, 0, 0), Game.GRAVITY: Vector3(-0.42, 0, 0), Game.SNIPER: Vector3(-0.8, 0.03, 0)}
+const TIPS := {Game.PORTALS: Vector3(-0.33, 0, 0), Game.GRAVITY: Vector3(-0.42, 0, 0), Game.SNIPER: Vector3(-0.8, 0.03, 0), Game.LOTUS: Vector3(-0.82, 0.03, 0)}
 
 signal taken(index: int, peer: int)
 
@@ -42,9 +42,9 @@ func _dress(index: int) -> void:
 		things[index].shape.queue_free()
 	var shape := prop(item)
 	shape.position.y = -0.08
-	if item == Game.SNIPER: # Couché sur le flanc, il attire l'œil de loin.
+	if item in Game.SNIPERS: # Couché sur le flanc, il attire l'œil de loin.
 		shape.transform = Transform3D(Basis.from_euler(Vector3(1.3, 0.4, 0)), Vector3(0.12, -0.1, 0))
-		shape.add_child(Gleam.create(Rifle.shape("Coque")))
+		shape.add_child(Gleam.create(Rifle.shape("Coque", item)))
 	if shape is Ball:
 		shape.position.y = -0.055
 	it.prompt = "Prendre : " + item
@@ -355,8 +355,8 @@ func _physics_process(dt: float) -> void:
 
 ## L'objet complet : sa forme, et ce qui luit en lui.
 static func prop(item: String) -> Node3D:
-	if item == Game.SNIPER:
-		return Rifle.new()
+	if item in Game.SNIPERS:
+		return Rifle.new(item)
 	if item == Game.BALL:
 		return Ball.create()
 	if item in [Game.JAR, Game.LIT_JAR]:

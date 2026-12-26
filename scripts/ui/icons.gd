@@ -64,6 +64,14 @@ static func paint(on: Control, item: String, box: Rect2) -> void:
 			on.draw_line(c + Vector2(-6, 6), c + Vector2(-3, 14), Color("39424e"), 4.0, true)
 			on.draw_line(c + Vector2(-8, -5), c + Vector2(6, -10), Color("20242c"), 6.0, true)
 			on.draw_line(c + Vector2(-20, 5), c + Vector2(4, -4), Color("ffb02e"), 1.5, true)
+		Game.LOTUS:
+			on.draw_line(c + Vector2(-22, 7), c + Vector2(20, -9), Color("ffab1f"), 5.0, true)
+			on.draw_line(c + Vector2(12, -6), c + Vector2(22, -10), Color("c3182a"), 6.0, true)
+			on.draw_line(c + Vector2(-22, 11), c + Vector2(-9, 5), Color("d6bd86"), 6.0, true)
+			on.draw_polyline([c + Vector2(-21, 12), c + Vector2(-16, 19), c + Vector2(-9, 15), c + Vector2(-8, 6)], Color("d6bd86"), 2.5, true)
+			on.draw_line(c + Vector2(-3, 4), c + Vector2(-1, 13), Color("8e1420"), 4.0, true)
+			on.draw_polyline([c + Vector2(-17, -2), c + Vector2(-8, -9), c + Vector2(4, -10), c + Vector2(0, -4)], Color("c3182a"), 5.0, true)
+			on.draw_line(c + Vector2(9, -3), c + Vector2(14, 9), Color("d6bd86"), 2.5, true)
 		Game.BALL:
 			on.draw_circle(c, 16.0, Color("131c3c"))
 			var dome := PackedVector2Array()
