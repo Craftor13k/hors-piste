@@ -12,6 +12,8 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/controls.gd` | Touches personnalisables |
 | `scripts/core/account.gd` | Pseudo, compte et session du joueur |
 | `scripts/core/tiers.gd` | Rangs du classement, badge des admins, et leur dessin |
+| `scripts/core/pouch.gd` | Sac de conversion, gardé par le serveur (`bag`) et sur l'appareil |
+| `scripts/core/jukebox.gd` | Musiques et bruitages, les seuls sons avec celui de `/screamer` |
 | `scripts/core/friends.gd` | Liste d'amis et présence |
 | `scripts/core/commands.gd` | Commandes d'admin du chat |
 | `scripts/core/web_text.gd` | Saisie de texte sur téléphone dans un navigateur |
@@ -40,6 +42,11 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/nature/` | Brise, oiseaux, papillons, lucioles, bocal, créature des orbes (`tisonnet.gd`), et les traînées de vent du deltaplane (`ribbon.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
+| `scripts/world/house.gd` | Bâtiment à étages avec quelqu'un qui rôde : ce que le chalet et la prison partagent |
+| `scripts/world/maze.gd` | Plan d'un bâtiment, en texte, et recherche de chemin |
+| `scripts/world/chalet.gd`, `prison.gd` | Les énigmes, les cachettes et les sorties de chacun |
+| `scripts/world/things.gd` | Forme et image des petits objets |
+| `scripts/world/slope.gd`, `descent.gd`, `arrest.gd` | La montagne ; la course ; l'arrestation, tout en bas |
 | `scripts/world/pets.gd` | Créatures sorties de leur orbe |
 | `scripts/world/parquet.gd` | Parquet ciré, où la pièce se reflète |
 | `scripts/world/portals.gd` | Paires de portails, une par joueur |
@@ -67,7 +74,7 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/ui/scope.gd` | Lunette du sniper |
 | `scripts/ui/petals.gd` | Traînée de vent et pétales de la souris, dans les menus |
 | `scripts/ui/rummage.gd`, `icons.gd` | Fenêtre de `/invsee` ; dessin de chaque objet |
-| `scripts/ui/screamer.gd` | `/screamer` : choix du fichier, affichage, et seul son du jeu |
+| `scripts/ui/screamer.gd` | `/screamer` : choix du fichier, affichage et son |
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
 Le plan du chalet est un simple texte dans `maze.gd`, un par niveau : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible. L'origine de chaque objet est décrite en tête de `chalet.gd`. La suite `puzzles` joue douze parties en n'utilisant que ce qui est déjà atteignable : une clé enfermée derrière sa propre serrure la ferait échouer.
@@ -180,6 +187,14 @@ Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `device
 
 `fonts.gd` cherche `assets/fonts/LEMONMILK-Bold.otf` (titres et boutons) et `assets/fonts/RUVA.ttf` (textes). Si l'une manque, l'autre la remplace, puis la police de Godot. LEMON MILK : © 2020 MARSNEV, tous droits réservés ; ajoutée par le propriétaire du projet, qui déclare avoir le droit de la diffuser.
 
+## Prison
+
+L'hôte tient l'appel (`roll`) et lance l'alerte (`alarm`) si `missing()` trouve quelqu'un hors de la cellule sans mannequin complet. Chaque joueur signale lui-même la caméra qui le filme (`filmed`), l'hôte décide. Les conduits sont le niveau 0 du plan : on y entre et on en sort par des grilles, et le gardien ne peut que marcher au-dessus. `_deal` retire les objets au sort jusqu'à ce que `_rounds` prouve que tout peut s'obtenir ; la suite `prison` le vérifie en jouant.
+
+## Musiques et bruitages
+
+`assets/musique` et `assets/sons` ont été fournis par le propriétaire du projet, qui déclare avoir le droit de les diffuser. Chaque phase choisit sa musique avec `Level.tune()` ; la prison n'en a pas. La version web ne les embarque pas : elle les charge depuis `musique/`, à côté de la page.
+
 ## Nuages
 
 `tools/clouds.gd` empile des boules pour former six cumulus et n'en garde que la surface, enregistrée dans `assets/clouds` avec la liste des boules. `Cumulus` les peint par aplats : trois tons, et la couleur de l'heure seulement du côté du soleil. Ils sont dessinés après l'encrage, donc sans trait noir. `Cumulus.inside` mesure à quelle profondeur l'œil est dans une boule : `CloudMist` remplit alors l'écran de brume. Pas de calcul volumique à chaque pixel, donc utilisable sur téléphone.
@@ -222,7 +237,7 @@ Une application iPhone native demande un Mac et un compte Apple Developer payant
 
 1. **tests** : toutes les suites en parallèle, dont des parties à deux et trois processus, en local et par le vrai relais ;
 2. **build** : APK (arm64 et universel) et versions Windows et web, signature vérifiée ;
-3. **smoke** : les versions Windows et web démarrent et chargent les cinq phases ;
+3. **smoke** : les versions Windows et web démarrent et chargent chaque phase ;
 4. **pages** : sur `main`, la version web est mise en ligne.
 
 L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela reste à faire à la main.
@@ -232,8 +247,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.15.0
-       git push origin v0.15.0
+       git tag v0.16.0
+       git push origin v0.16.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

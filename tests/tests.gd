@@ -2915,13 +2915,38 @@ func _test_net(hosting: bool, online: bool) -> void:
 	Net.lost.connect(func(reason: String) -> void: reasons.append(reason))
 	if hosting:
 		main.level.stage = main.level.Stage.DONE
-		Net.ready_for("win")
+		Net.ready_for("prison")
 		await get_tree().create_timer(0.6).timeout
-		check(main.phase == "descent", "la fin attend le dernier joueur")
+		check(main.phase == "descent", "la prison attend le dernier joueur")
 	else:
 		await get_tree().create_timer(1.6).timeout
 		main.level.stage = main.level.Stage.DONE
-		Net.ready_for("win")
+		Net.ready_for("prison")
+	check(await _in_phase("prison"), "en prison ensemble")
+	var jail: Prison = main.level
+	if hosting:
+		jail.santa.active = false
+	check(await _until(func() -> bool: return get_tree().get_nodes_in_group("avatars").size() == 1, 900), "dans la même cellule")
+	await get_tree().create_timer(1.0).timeout
+	if hosting:
+		check(await _until(func() -> bool: return jail.missing().is_empty(), 60), "personne ne manque à l'appel")
+	else:
+		await get_tree().create_timer(2.5).timeout
+		for i in 3:
+			Net.request("work", ["brick"])
+	check(await _until(func() -> bool: return jail.opened.has("brick") and jail.loot.things[0].holder != Loot.HIDDEN, 900), "la brique tombe chez les deux")
+	if hosting:
+		check(await _until(func() -> bool: return jail.missing() == [foe], 900), "l'autre a quitté la cellule")
+		jail.santa.active = true
+		jail.roll = 0.05
+	else:
+		await get_tree().create_timer(0.5).timeout
+		jail._crawl(Vector2i(1, 5))
+	check(await _until(func() -> bool: return jail.alarm > 0.0, 900), "l'alerte sonne chez les deux")
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		jail.santa.active = false
+		Net.travel("win")
 	check(await _until(func() -> bool: return main.phase == "menu", 900), "fin commune")
 	if online and hosting:
 		await get_tree().create_timer(0.5).timeout
@@ -3202,16 +3227,17 @@ func _test_screamer() -> void:
 	await _open("ski")
 	var voices := func() -> int: return get_tree().root.find_children("*", "AudioStreamPlayer", true, false).size() + get_tree().root.find_children("*", "AudioStreamPlayer3D", true, false).size()
 	var screamer: Screamer = main.screamer
-	check(voices.call() == 0, "aucun lecteur de son dans le jeu")
+	var music: int = voices.call() # Les musiques et les bruitages, voir Jukebox.
+	check(main.screamer.find_children("*", "AudioStreamPlayer", true, false).is_empty(), "aucun lecteur de son hors de l'écran")
 	screamer.play(film)
 	await get_tree().process_frame
-	check(screamer._root.visible and screamer._front.texture != null and screamer._night.visible and voices.call() == 1, "la vidéo s'affiche, avec son son")
+	check(screamer._root.visible and screamer._front.texture != null and screamer._night.visible and voices.call() == music + 1, "la vidéo s'affiche, avec son son")
 	screamer._began -= 1500
 	await get_tree().process_frame
 	check(screamer._index == 1, "les images défilent")
 	screamer._began -= 1600
-	await _until(func() -> bool: return voices.call() == 0, 60)
-	check(screamer.reel == null and not screamer._root.visible and voices.call() == 0, "puis tout disparaît")
+	await _until(func() -> bool: return voices.call() == music, 60)
+	check(screamer.reel == null and not screamer._root.visible and voices.call() == music, "puis tout disparaît")
 	screamer.play(ghost)
 	check(not screamer._night.visible, "derrière une image à trous, on voit le jeu")
 	screamer.play(tone)
@@ -5321,17 +5347,14 @@ func _test_gates() -> void:
 	check(await _in_phase("descent"), "elle s'ouvre quand même")
 	await _open("chalet")
 	main.level.santa.active = false
-	var front: Interactable
-	for node in get_tree().get_nodes_in_group("interactable"):
-		if (node as Interactable).prompt == "Ouvrir la porte" and main.level.is_ancestor_of(node):
-			front = node
+	var front: Interactable = main.level.front_door
 	Net.creative.clear()
 	front.use()
 	await _frames(3)
 	check(main.phase == "chalet", "en survie, la porte d'entrée reste verrouillée")
 	Net.creative[1] = true
 	front.use()
-	check(await _in_phase("night"), "en créatif, elle ramène dehors")
+	check(await _in_phase("descent"), "en créatif, elle s'ouvre malgré ses cinq verrous")
 	Net.creative.clear()
 
 
@@ -6482,7 +6505,8 @@ func _test_trio(who: int, online: bool) -> void:
 			await wait.call(0.5)
 			Net.event("opened", ["levers"])
 			Net.event("dials", [[4, 2, 7]])
-			Net.event("dropped", [1, Vector3.ZERO])
+			if main.level.loot.things[0].holder == Loot.HIDDEN: # Selon le tirage, il est enfermé.
+				main.level.loot.reveal(0)
 		else:
 			await _until(func() -> bool: return main.level.loot.things[0].holder == Loot.LYING, 600)
 			Net.request("take", [0])

@@ -1,7 +1,7 @@
 # Hors-Piste
 
 Jeu d'horreur low-poly pour PC, iPhone (navigateur) et Android, jouable seul ou à plusieurs par internet, sans limite de joueurs. Fait avec Godot 4.8 (GDScript).
-Univers, personnages, niveaux et modèles originaux : tout est généré par le code du projet. Le jeu est muet.
+Univers, personnages, niveaux et modèles originaux : tout est généré par le code du projet, sauf les musiques et deux bruitages.
 
 ## Jouer
 
@@ -66,6 +66,7 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
 | Inventaire | B | Select |
 | Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
+| Dans l'inventaire : inventaire créatif (en créatif) ou sac de conversion (en survie) | Tab | |
 | Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
 | Chat ; flèches haut et bas : messages précédents ; Tab : complète une commande ou un pseudo | T | |
 | Créatif / survie (admins) | F3 et F4 ensemble | |
@@ -78,6 +79,13 @@ Sur un clavier AZERTY, « ' » et 4 sont la même touche : le chiffre 4 change d
 Le téléphone ou la manette vibre quand on tombe, prend un coup, meurt ou explose en motoneige (pas sur iPhone, où le navigateur ne le permet pas).
 
 Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**, dans le menu, permet de les déplacer et de changer leur taille.
+
+### Inventaire
+
+- **Clic gauche** prend ou pose une pile ; **clic droit** en prend la moitié.
+- **Maj + clic** équipe l'objet, sinon l'envoie dans la barre, sinon dans l'inventaire. Garder Maj et le clic enfoncés en passant sur d'autres objets fait de même pour chacun. Quand l'inventaire créatif est ouvert, cela les supprime.
+- **La touche d'une case de la barre**, en visant un objet, échange les deux.
+- **Sac de conversion** : ses 27 cases suivent le joueur d'une partie à l'autre.
 
 ### Marcher, rouler, s'asseoir
 
@@ -95,7 +103,7 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 
 ### À trouver
 
-- **Sniper** : près de la tente de la station, et à l'étage du chalet. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
+- **Sniper** : introuvable sur la carte, seulement dans l'inventaire créatif. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
 - **Bocal** : sur une table en terrasse du village, et six au vestiaire. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet, où le Père Noël finit par couper la lumière.
 - **Orbe de Tisonnet** : sur la table voisine. Clic gauche la lance : Tisonnet, un petit bélier de braise, en sort, suit celui qui l'a lancée et l'éclaire. L'orbe vide se ramasse ; lancée sur une créature, elle la capture.
 
@@ -144,7 +152,7 @@ Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affic
 | `/invsee <joueur>` | Ouvre l'inventaire d'un joueur, de cette partie ou d'une autre : on y prend, range, déplace ou supprime des objets |
 | `/screamer <joueur>` | Demande un fichier (image, GIF, vidéo ou son), qui surgit sur l'écran d'un joueur, de cette partie ou d'une autre |
 
-`/screamer` garde les 10 premières secondes. Images, GIF, MP3, WAV et OGG marchent partout ; vidéos et autres sons, sur PC et dans un navigateur, pas depuis l'application Android. Le son de ce fichier est le seul du jeu ; il suit le volume **Bruitages**, dans **Contrôles**.
+`/screamer` garde les 10 premières secondes. Images, GIF, MP3, WAV et OGG marchent partout ; vidéos et autres sons, sur PC et dans un navigateur, pas depuis l'application Android. Le son de ce fichier suit le volume **Bruitages**, dans **Contrôles**.
 
 En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, on traverse les murs. Toutes les portes s'ouvrent, même s'il manque une clé ou une action, et la réanimation est immédiate. En vol, sauter fait monter et s'accroupir fait descendre.
 
@@ -153,15 +161,20 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
 1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le jour avance, une heure par minute : doré le matin, bleu à midi, rose le soir. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
 2. **Vestiaire** : on retire ses skis, on les pose au râtelier, puis le reste de son équipement. Des bocaux vides attendent sur une table.
 3. **Nuit** : station déserte, des lucioles, un chalet éclairé au loin.
-4. **Chalet** : trois niveaux, des clés, un coffre et des énigmes pour obtenir trois objets ; le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
-5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et attaqué par des rennes, qui font exploser l'aile ; courir allume une fusée, vite vidée et lente à recharger : cabré, elle fait monter, en piqué, elle fait foncer. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
+4. **Chalet** : trois niveaux et onze cachettes, chacune avec son énigme. Deux sorties : la porte d'entrée et ses cinq verrous, ou le garage et la voiture à réparer. Les objets changent de place à chaque partie. Le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
+5. **Descente** : une montagne à dévaler, tour à tour en motoneige sur la neige et en deltaplane au-dessus des rochers.
+   - De la motoneige à l'aile : sauter avant les rochers, puis sauter encore pour l'ouvrir.
+   - De l'aile à la motoneige : viser une motoneige au sol, puis s'accroupir deux fois pour lâcher l'aile.
+   - À la fin du premier vol, un renne déchire la voile. Une aile neuve est dans le sac : il faut l'enfiler soi-même, à la place du plastron.
+   - Le Père Noël charge droit derrière nous, en alternance avec les rennes ; des oiseaux arrivent en groupe. Courir allume une fusée.
+6. **Prison** : la police nous attend en bas, et préfère croire le Père Noël. Il faut sortir de la cellule par les conduits, y être à chaque appel ou laisser un mannequin dans le lit, éviter le gardien et les caméras, puis s'évader par la grande grille ou par le toit. Repéré ou absent, des lumières rouges clignotent et le gardien accourt.
 
 ## Développer
 
 1. Installer [Godot 4.8](https://godotengine.org/download).
 2. Ouvrir `project.godot`, puis appuyer sur F5.
 
-Démarrer sur une phase précise (`ski`, `locker`, `night`, `chalet`, `descent`) :
+Démarrer sur une phase précise (`ski`, `locker`, `night`, `chalet`, `descent`, `prison`) :
 
     godot --path . -- --phase=chalet
 
