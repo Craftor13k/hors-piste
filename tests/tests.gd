@@ -3990,22 +3990,27 @@ func _test_shake() -> void:
 			shake.step(1.0 / 60.0, pace)
 			far = maxf(far, shake.offset.length())
 		return far
-	var calm: float = most.call(Shake.new(), 0.0, 200)
-	var walking: float = most.call(Shake.new(), 3.0, 200)
-	var running: float = most.call(Shake.new(), 4.7, 200)
+	# Le souffle est tiré au hasard : ici, toujours le même.
+	var steady := func() -> Shake:
+		var shake := Shake.new()
+		shake._noise.seed = 1
+		return shake
+	var calm: float = most.call(steady.call(), 0.0, 200)
+	var walking: float = most.call(steady.call(), 3.0, 200)
+	var running: float = most.call(steady.call(), 4.7, 200)
 	check(calm > 0.002 and calm < 0.02, "immobile, à peine un souffle (%.3f m)" % calm)
 	check(walking > calm * 1.5 and running > walking and running < 0.09, "les pas balancent la vue, la course davantage (%.3f puis %.3f m)" % [walking, running])
-	var jolted := Shake.new()
+	var jolted: Shake = steady.call()
 	jolted.hit(1.0)
 	var blow: float = most.call(jolted, 0.0, 20)
 	most.call(jolted, 0.0, 60)
 	check(blow > 0.06 and most.call(jolted, 0.0, 60) < 0.02, "un choc secoue fort, puis tout se calme (%.2f m)" % blow)
-	var fallen := Shake.new()
+	var fallen: Shake = steady.call()
 	fallen.land(9.0)
 	var low := 0.0
 	for i in 20:
 		fallen.step(1.0 / 60.0, 0.0)
-		low = minf(low, fallen.offset.y)
+		low = minf(low, fallen._dip) # Sans le souffle, qui peut la masquer.
 	check(low < -0.03, "une réception plie les genoux (%.2f m)" % low)
 	await _open("chalet")
 	var player: Player = main.player
