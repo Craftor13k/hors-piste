@@ -169,6 +169,8 @@ Le chat de proximité (`Net.near_chat`) n'est envoyé qu'aux joueurs à moins de
 
 La voix (`scripts/core/voice.gd`) suit la même règle, jusqu'à `Voice.REACH` mètres et huit auditeurs. Paquets de 60 ms à 16 kHz, compressés en ADPCM, envoyés directement aux joueurs proches sur un canal sans garantie ; rien n'est enregistré. Le micro ne s'ouvre qu'à la première prise de parole. Dans un navigateur, la page s'occupe du micro, de la compression et de l'écoute (`PAGE`) : les deux versions de la compression doivent rester identiques.
 
+En jeu, `Main._hold_mouse` reprend la souris sans clic. Un navigateur la refuse juste après Échap, puis tant qu'aucune touche n'est pressée : on redemande quatre fois par seconde, et `Game.mouse_free` laisse la souris tourner la vue en attendant. Tester `Game.aiming()`, pas `Input.mouse_mode`.
+
 Les modes de détails sont dans `scripts/core/quality.gd`. Un nœud décoratif passe par `Quality.extra()` pour disparaître en Minimum ; `Game.low_quality` allège ce qui se construit au chargement. Ultra écrit `user://rendu.cfg`, que Godot lit au lancement (`project_settings_override`) pour passer à Forward+. `--details=0`, `1` ou `2` force un mode, sans l'enregistrer.
 
 En survie, l'hôte vérifie avec `Level.armed()` qu'un joueur porte bien l'objet dont il se sert.
@@ -255,8 +257,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.19.0
-       git push origin v0.19.0
+       git tag v0.20.0
+       git push origin v0.20.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

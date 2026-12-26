@@ -51,6 +51,16 @@ static func create(label: String, letters: int, what: Kind) -> GlowButton:
 	return button
 
 
+## Dans une liste qui défile, le doigt posé sur un bouton doit pouvoir la faire glisser.
+func _enter_tree() -> void:
+	var above := get_parent()
+	while above is Control:
+		if above is ScrollContainer:
+			mouse_filter = MOUSE_FILTER_PASS
+			return
+		above = above.get_parent()
+
+
 ## Glisse depuis le côté, un peu après le précédent.
 func enter(delay: float) -> void:
 	if Game.fast:

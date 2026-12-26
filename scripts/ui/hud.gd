@@ -26,6 +26,7 @@ var _dim := ColorRect.new() ## En pause, assombrit le jeu derrière le menu.
 var _shade := TextureRect.new() ## Ombre à gauche, sous les boutons.
 var _wide := false ## Un grand panneau est ouvert.
 var _escaped := false ## On ferme le menu avec Échap.
+var escaped_at := -9999 ## Dernier appui sur Échap.
 var _deaf_until := 0
 var who := PlayerList.new()
 var _title := Label.new()
@@ -82,6 +83,11 @@ var people := GamesPanel.new()
 var publics := GamesPanel.new()
 var _create: Button
 var _public := _switch("", 22) ## Partie publique ou privée.
+var _mute := _switch("Muet", 20) ## Mon micro, dans le menu pause.
+var _mute_row := MarginContainer.new() ## L'aligne avec les textes du menu.
+var _sheet := ScrollContainer.new() ## Un menu plus haut que l'écran défile.
+var _margin := MarginContainer.new()
+var _shown: Array = [] ## Ce que le menu affiche.
 var _vanish := _switch("Vanish", 20) ## Pour les admins, sur tous les menus.
 var editor := TouchEditor.new()
 var _code := ""
@@ -198,8 +204,16 @@ func _place_menu() -> void:
 	_dim.visible = _menu.visible and (not _home or (_wide and not wardrobe.visible))
 	_frame_hero(wardrobe.visible)
 	var screen := _root.size
-	_menu.size = _menu.get_combined_minimum_size()
-	_menu.position = Vector2(56, maxf(8.0, (screen.y - _menu.size.y) / 2.0))
+	var need := _menu.get_combined_minimum_size()
+	var long := need.y > screen.y - 16.0
+	# Un menu qui tient à l'écran laisse passer les clics et les lueurs autour de lui.
+	_sheet.mouse_filter = Control.MOUSE_FILTER_STOP if long else Control.MOUSE_FILTER_IGNORE
+	_sheet.clip_contents = long
+	_sheet.size = Vector2(minf(screen.x, need.x + 112.0), screen.y)
+	var room := 24 if long else floori((screen.y - need.y) / 2.0)
+	for side: String in ["margin_top", "margin_bottom"]:
+		if _margin.get_theme_constant(side) != room:
+			_margin.add_theme_constant_override(side, room)
 
 
 ## En pause, mon personnage est à droite, centré en hauteur ; au vestiaire, on ne
@@ -233,7 +247,7 @@ func _build_menu() -> void:
 	_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_head)
 	_menu.visibility_changed.connect(func() -> void:
-		for behind: Control in [_head, _shade, _dim]:
+		for behind: Control in [_head, _shade, _dim, _sheet]:
 			behind.visible = _menu.visible
 		mirror.visible = mirror.visible and _menu.visible
 		_objective.visible = not _menu.visible)
@@ -327,7 +341,7 @@ func _build_menu() -> void:
 
 	_head.add_child(_title)
 	_head.add_child(_subtitle)
-	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks, _note]:
+	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 
@@ -346,7 +360,21 @@ func _build_menu() -> void:
 	wardrobe.look_changed.connect(func() -> void:
 		if mirror.visible:
 			mirror.dress())
-	_root.add_child(_menu)
+	_sheet.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_sheet.follow_focus = true
+	_sheet.scroll_deadzone = 12
+	_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_margin.add_theme_constant_override("margin_left", 56)
+	_margin.add_theme_constant_override("margin_right", 40)
+	_margin.add_child(_menu)
+	_sheet.add_child(_margin)
+	_root.add_child(_sheet)
+	_mute.tooltip_text = "Les autres ne t'entendent plus"
+	_mute.custom_minimum_size = Vector2(214, 48)
+	_mute.toggled.connect(Net.voice.mute)
+	_mute_row.add_theme_constant_override("margin_left", 34)
+	_mute_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mute_row.add_child(_mute)
 	_vanish.tooltip_text = "Personne ne te voit, et rien ne parle de toi"
 	_vanish.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_vanish.position = Vector2(-242, 96)
@@ -511,7 +539,7 @@ func _home_buttons() -> Array:
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + [_quit]
+	return [_subtitle, _mute_row, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + [_quit]
 
 
 func _build_keypad() -> void:
@@ -574,13 +602,16 @@ func _name_public(on: bool) -> void:
 
 func _show_only(nodes: Array) -> void:
 	var late := 0
-	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks]:
+	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks]:
 		var fresh := node in nodes and not node.is_visible_in_tree()
 		node.visible = node in nodes
 		if fresh and node is GlowButton:
 			(node as GlowButton).enter(late * 0.035)
 			late += 1
 	(_address.get_parent() as Control).visible = _address.visible
+	if nodes != _shown: # Un autre écran commence en haut.
+		_shown = nodes.duplicate()
+		_sheet.scroll_vertical = 0
 	_note.text = ""
 	_subtitle.visible = _subtitle in nodes and not _subtitle.text.is_empty()
 	# Les panneaux larges prennent la place du titre.
@@ -657,8 +688,6 @@ func close_panels() -> bool:
 	chat.close()
 	hotbar.close(not Game.on_web)
 	rummage.close(not Game.on_web)
-	if Game.on_web and not Game.touch:
-		Game.say("Clique dans le jeu pour reprendre la souris.")
 	return true
 
 
@@ -684,7 +713,7 @@ func hide_menu(aiming := true) -> void:
 	_crosshair.visible = aiming
 	_touch.visible = Game.touch
 	# Un navigateur relâche la souris qu'on vient de lui prendre avec Échap, ce qui
-	# remettait en pause aussitôt : on attend alors un clic dans le jeu.
+	# remettait en pause aussitôt : Main la reprend un peu plus tard.
 	if not _touch.visible and not (Game.on_web and _escaped):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_escaped = false
@@ -771,11 +800,12 @@ func _process(dt: float) -> void:
 	who.visible = not menu_open() and Game.held("players")
 	_vanish.visible = Account.admin and ((_menu.visible and not editor.opened) or hotbar.opened)
 	_vanish.set_pressed_no_signal(Net.vanishing)
+	_mute.set_pressed_no_signal(Net.voice.is_mute())
 	_vanish.position = Vector2(_root.size.x - 242.0, 96)
 	if hotbar.opened and not _menu.visible:
 		_vanish.position = hotbar.frame().position + Vector2(Hotbar.INSET, 142)
-	elif _paused and _play.visible: # Juste au-dessus de « Reprendre ».
-		_vanish.position = _menu.position + _play.position + Vector2(34, -62)
+	elif _paused and _mute_row.visible: # Juste au-dessus de « Muet ».
+		_vanish.position = _mute.global_position - _root.global_position + Vector2(0, -58)
 	_objective.visible = not _menu.visible and not hotbar.opened
 	_health.visible = hotbar.visible and not hotbar.alone and not hotbar.opened and not menu_open() and not Net.is_creative(Net.me())
 	_version.visible = at_home()
@@ -800,6 +830,11 @@ func _process(dt: float) -> void:
 
 ## Chat, inventaire et cases de la barre. Les joueurs à pied et à ski s'en servent.
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("mute") and not event.is_echo() and (_mute_row.is_visible_in_tree() or not (menu_open() or Game.ui_open)):
+		_mute.button_pressed = not Net.voice.is_mute()
+		if not menu_open():
+			Game.say("Micro coupé." if Net.voice.is_mute() else "Micro rétabli.")
+		return
 	if menu_open() or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
 	var key := event as InputEventKey
@@ -900,7 +935,7 @@ func _build_touch() -> void:
 ## En véhicule, ou avec une arme en main, des boutons changent de rôle et de nom.
 func _name_touch(player: Player) -> void:
 	var talk: TouchPad = _touch.get_children().filter(func(child: Node) -> bool: return child.get_meta("id", "") == "talk")[0]
-	talk.visible = editor.opened or (Net.online and Game.mic == Voice.Mode.HOLD)
+	talk.visible = editor.opened or (Net.online and Game.mic == Voice.Mode.HOLD and not Game.muted)
 	if not _touch.visible or editor.opened:
 		return
 	var names := {"run": "Fusée"} if Game.rocket >= 0.0 else {}
@@ -1017,6 +1052,8 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	_escaped = escape
+	if escape:
+		escaped_at = Time.get_ticks_msec()
 	if escape and pressed.echo and closed_now():
 		get_viewport().set_input_as_handled() # Toujours le même appui.
 		return

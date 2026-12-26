@@ -1010,12 +1010,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if now - _last_forward < DOUBLE_TAP and mode == Mode.WALK:
 			_dart = true
 		_last_forward = now
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and Game.aiming():
 		_glance((event as InputEventMouseMotion).relative)
 	elif mode == Mode.RIDE:
 		if event.is_action_pressed("crouch"):
 			get_off()
-		elif event.is_action_pressed("hit") and (Game.touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+		elif event.is_action_pressed("hit") and (Game.touch or Game.aiming()):
 			_fire()
 		elif event.is_action_pressed("view"):
 			_close = not _close
@@ -1044,7 +1044,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("view"):
 		Game.view = (Game.view + 1) % 3
 
-	elif event.is_action_pressed("hit") and (Game.touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+	elif event.is_action_pressed("hit") and (Game.touch or Game.aiming()):
 		if holding() == Game.GRAVITY:
 			level.gravity.toggle()
 		elif holding() == Game.SNIPER:

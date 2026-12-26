@@ -255,9 +255,23 @@ static func loudness(distance: float) -> float:
 
 # --- Parler -------------------------------------------------------------------------
 
+func is_mute() -> bool:
+	return Game.muted or Game.mic == Mode.OFF
+
+
+## Coupe ou rétablit mon micro. Rétablir un micro réglé sur « coupé » le remet
+## sur « maintenir » : il ne s'ouvre jamais tout seul.
+func mute(on: bool) -> void:
+	Game.muted = on
+	if not on and Game.mic == Mode.OFF:
+		Game.mic = Mode.HOLD
+	Game.save_settings()
+	changed.emit()
+
+
 ## Il y a quelqu'un à qui parler, et on n'est pas dans un menu.
 func _may_talk() -> bool:
-	return Net.online and Net.playing and Game.mic != Mode.OFF and not get_tree().paused
+	return Net.online and Net.playing and not is_mute() and not get_tree().paused
 
 
 func _process(dt: float) -> void:

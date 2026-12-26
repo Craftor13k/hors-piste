@@ -69,6 +69,8 @@ var items: Array[String]:
 		return all
 var look: Array[int] = Look.DEFAULT.duplicate()
 var view := 0 ## 0 première personne, 1 de dos, 2 de face.
+## Navigateur : il n'a pas encore rendu la souris, mais elle tourne déjà la vue.
+var mouse_free := false
 var ui_open := false ## Chat ou inventaire ouvert : le personnage n'obéit plus.
 var explained: Array[String] = [] ## Objets dont le mode d'emploi a déjà été dit.
 var chances := MAX_CHANCES
@@ -104,6 +106,7 @@ var sfx := 1.0:
 		_set_bus(SFX, value)
 var voices := 1.0 ## Volume de la voix des autres.
 var mic := Voice.Mode.HOLD
+var muted := false ## Micro coupé d'une touche ou depuis la pause, quel que soit son mode.
 var last_rumble := 0.0
 var rocket := -1.0 ## Réserve de la fusée du deltaplane, -1 ailleurs.
 var _listening := false ## La page suit l'inclinaison du téléphone.
@@ -158,6 +161,7 @@ func _ready() -> void:
 		music = _number(settings.get_value("son", "volume_musique", minf(1.0, _number(settings.get_value("son", "musique", 1.0), 0.0, 1.0, 1.0) / LOUDEST)), 0.0, 1.0, 1.0)
 		sfx = _number(settings.get_value("son", "bruitages", 1.0), 0.0, 1.0, 1.0)
 		voices = _number(settings.get_value("son", "voix", 1.0), 0.0, 1.0, 1.0)
+		muted = settings.get_value("son", "muet", false) == true
 		mic = int(_number(settings.get_value("son", "micro", Voice.Mode.HOLD), 0.0, 2.0, 0.0)) as Voice.Mode
 		quality = int(_number(settings.get_value("affichage", "détails", Quality.Mode.MEDIUM), 0.0, 2.0, 1.0)) as Quality.Mode
 		look = Look.clean(settings.get_value("joueur", "look", []))
@@ -183,6 +187,11 @@ func _set_bus(bus: StringName, volume: float) -> void:
 
 func _number(value: Variant, low: float, high: float, other: float) -> float:
 	return clampf(value, low, high) if (value is float or value is int) and is_finite(value) else other
+
+
+## La souris tourne la vue et tape : elle ne sert pas à un menu.
+func aiming() -> bool:
+	return mouse_free or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 
 func _page(question: String) -> bool:
@@ -257,6 +266,7 @@ func save_settings() -> void:
 	settings.set_value("son", "bruitages", sfx)
 	settings.set_value("son", "voix", voices)
 	settings.set_value("son", "micro", mic)
+	settings.set_value("son", "muet", muted)
 	Controls.save_to(settings)
 	settings.save(SETTINGS)
 

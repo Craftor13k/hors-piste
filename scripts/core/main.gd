@@ -36,6 +36,7 @@ var _pause_asked := false ## Échap appuyé pendant un fondu.
 var _held_mouse := false ## La souris était capturée à l'image précédente.
 var _resumed_at := -9999
 var _asking := false
+var _grab_at := 0 ## Prochain essai pour reprendre la souris.
 
 
 func _ready() -> void:
@@ -228,8 +229,6 @@ func _on_play() -> void:
 		get_tree().paused = false
 		_resumed_at = Time.get_ticks_msec()
 		hud.hide_menu(phase != "descent")
-		if Game.on_web and not Game.touch and level.needs_player:
-			_remind_mouse()
 		return
 	if busy or _nameless():
 		return
@@ -237,13 +236,6 @@ func _on_play() -> void:
 		hud.note("L'hôte doit lancer la partie.")
 		return
 	Net.travel("ski")
-
-
-## Les navigateurs refusent parfois de reprendre la souris juste après Échap.
-func _remind_mouse() -> void:
-	await get_tree().create_timer(0.3).timeout
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not hud.menu_open():
-		Game.say("Clique dans le jeu pour reprendre la souris.")
 
 
 func _on_quit() -> void:
@@ -562,14 +554,40 @@ func _process(dt: float) -> void:
 func _watch_mouse() -> void:
 	var held := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if Game.on_web and not Game.touch and _held_mouse and not held and not Game.ui_open and not hud.menu_open() and not hud.closed_now():
-		if Time.get_ticks_msec() - _resumed_at < 700:
-			Game.say("Clique dans le jeu pour reprendre la souris.") # Reprise refusée, pas une pause.
-		else:
+		if Time.get_ticks_msec() - _resumed_at >= 700: # Sinon c'est une reprise refusée, pas une pause.
 			_pause()
 			hud.ignore_escape()
 	elif Game.on_web and _held_mouse and not held and hud.chat.opened:
 		hud.close_panels()
 	_held_mouse = held
+	_hold_mouse(held)
+
+
+## En jeu, la souris revient toute seule, sans clic. Juste après Échap, un navigateur
+## refuse de la rendre, puis attend une touche : on redemande donc sans cesse, et en
+## attendant elle tourne quand même la vue.
+func _hold_mouse(held: bool) -> void:
+	var wanted := phase not in ["", "menu"] and level != null and not Game.touch and not Game.ui_open and not hud.menu_open()
+	var free := wanted and not held and Game.on_web
+	if free != Game.mouse_free:
+		Game.mouse_free = free
+		if OS.has_feature("web"):
+			JavaScriptBridge.eval("document.documentElement.classList.toggle('sans-souris', %s)" % free, true)
+	if held and Game.on_web and (hud.menu_open() or hud.hotbar.opened or hud.rummage.opened):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE # Rendue trop tard : un menu s'est ouvert.
+	var now := Time.get_ticks_msec()
+	if not wanted or held or now < _grab_at or now - hud.escaped_at < 350 or not DisplayServer.window_is_focused():
+		return
+	_grab_at = now + 250
+	if OS.has_feature("web"):
+		# Pas par Input : un refus y serait une erreur dans la page.
+		JavaScriptBridge.eval("""(function() {
+			if (document.pointerLockElement || !document.hasFocus()) return;
+			const asked = document.getElementById("canvas").requestPointerLock();
+			if (asked && asked.catch) asked.catch(function() {});
+		})()""", true)
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:

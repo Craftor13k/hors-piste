@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -1115,6 +1115,24 @@ func _screenshots(folder: String) -> void:
 		Net.online = true
 		await _shot(folder, "voix_doigt")
 		Net.online = false
+	elif only == "menus":
+		main._title()
+		main.hud._controls.pressed.emit()
+		await _shot(folder, "menus_haut")
+		main.hud._sheet.scroll_vertical = 9999
+		await _shot(folder, "menus_bas")
+		Account.admin = true
+		await _open("ski")
+		main._pause()
+		await _shot(folder, "menus_pause")
+		main.hud._mute.button_pressed = true
+		main.hud.go_back()
+		Net.online = true
+		Net.playing = true
+		await _shot(folder, "menus_muet")
+		Net.playing = false
+		Net.online = false
+		Account.admin = false
 	elif only == "details":
 		var speed := func(name: String) -> void:
 			await get_tree().create_timer(1.0).timeout
@@ -4547,6 +4565,106 @@ func _test_details() -> void:
 	check(Game.quality == Quality.Mode.LOW, "puis revient au premier")
 	Game.quality = Quality.Mode.MEDIUM
 	main._title()
+
+
+## Les menus trop longs défilent, le micro se coupe, la souris revient sans clic.
+func _test_menus() -> void:
+	main._title()
+	var hud: Hud = main.hud
+	await _frames(3)
+	check(hud._sheet.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud._sheet.get_v_scroll_bar().max_value <= hud._sheet.size.y, "un menu qui tient à l'écran ne défile pas")
+	var size := get_window().size
+	get_window().content_scale_size = Vector2i(1280, 420) # Un petit écran.
+	get_window().size = Vector2i(1280, 420)
+	hud._controls.pressed.emit()
+	await _frames(4)
+	var before: float = hud._menu.global_position.y
+	check(hud._menu.size.y > hud._sheet.size.y and before >= 8.0, "Contrôles est plus haut que l'écran, et commence en haut")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.factor = 1.0
+	wheel.position = hud._panel._sliders.values()[0].global_position + Vector2(20, 5)
+	wheel.global_position = wheel.position
+	var sound: float = hud._panel._sliders.values()[0].value
+	hud.get_viewport().push_input(wheel, true)
+	await _frames(3)
+	check(hud._menu.global_position.y < before, "la molette le fait défiler")
+	check(hud._panel._sliders.values()[0].value == sound, "sans toucher à la réglette sous la souris")
+	hud._sheet.scroll_vertical = 99999
+	await _frames(3)
+	check(hud._back.get_global_rect().end.y <= hud._sheet.size.y, "on atteint le bouton Retour")
+	check(hud._panel._mic.mouse_filter == Control.MOUSE_FILTER_PASS, "un doigt posé sur un bouton fait aussi défiler")
+	hud.go_back()
+	await _frames(3)
+	check(hud._sheet.scroll_vertical == 0, "l'écran suivant commence en haut")
+	get_window().content_scale_size = Vector2i(1280, 720)
+	get_window().size = size
+	# Le micro.
+	await _open("ski")
+	hud = main.hud
+	var key: Key = Controls.keys.mute[0]
+	check(not Game.muted and Controls._defaults(true).mute == [KEY_SEMICOLON] and Controls._defaults(false).mute == [KEY_M], "la touche M, sur tous les claviers")
+	Net.online = true
+	Net.playing = true
+	check(Net.voice._may_talk(), "le micro peut s'ouvrir")
+	await _press(key)
+	check(Game.muted and not Net.voice._may_talk(), "la touche le coupe")
+	await _frames(2)
+	check(hud._voices.cut, "et l'écran le montre")
+	main._pause()
+	await _frames(3)
+	check(hud._mute.is_visible_in_tree() and hud._mute.button_pressed, "l'interrupteur est dans la pause, déjà activé")
+	check(hud._mute.get_global_rect().end.y <= hud._play.global_position.y, "au-dessus de Reprendre")
+	Account.admin = true
+	await _frames(2)
+	check(hud._vanish.visible and hud._vanish.get_global_rect().end.y <= hud._mute.global_position.y, "et sous Vanish")
+	Account.admin = false
+	hud._mute.button_pressed = false
+	check(not Game.muted and Net.voice._may_talk() == not get_tree().paused, "un clic le rétablit")
+	await _press(key)
+	check(Game.muted, "la touche marche aussi dans la pause")
+	hud._mute.button_pressed = false
+	Game.mic = Voice.Mode.OFF
+	await _frames(2)
+	check(hud._mute.button_pressed, "un micro réglé sur coupé est muet")
+	hud._mute.button_pressed = false
+	check(Game.mic == Voice.Mode.HOLD, "le rétablir ne l'ouvre pas : il faut maintenir Parler")
+	hud._controls.pressed.emit()
+	check(not hud._mute.is_visible_in_tree(), "les autres écrans ne l'ont pas")
+	hud.go_back()
+	main._on_play()
+	hud.chat.open("")
+	await _press(key)
+	check(not Game.muted, "écrire un M dans le chat ne coupe rien")
+	hud.chat.close()
+	Net.online = false
+	Net.playing = false
+	# La souris, dans un navigateur qui ne l'a pas encore rendue.
+	Game.on_web = true
+	hud.escaped_at = -9999
+	main._hold_mouse(false)
+	check(Game.mouse_free and Game.aiming(), "reprise refusée : la souris tourne quand même la vue")
+	var player: Player = main.player
+	player._stepped = Time.get_ticks_msec()
+	var facing := player.rotation.y
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(60, 0)
+	player._unhandled_input(motion)
+	check(player.rotation.y != facing, "sans avoir cliqué")
+	main._grab_at = 0
+	main._hold_mouse(false)
+	check(main._grab_at > Time.get_ticks_msec(), "et le jeu la redemande")
+	hud.escaped_at = Time.get_ticks_msec()
+	main._grab_at = 0
+	main._hold_mouse(false)
+	check(main._grab_at == 0, "mais pas pendant l'appui sur Échap")
+	main._pause()
+	main._hold_mouse(false)
+	check(not Game.mouse_free, "dans un menu, elle redevient un curseur")
+	Game.on_web = false
+	hud._deaf_until = 0
+	main._on_play()
 
 
 ## Une voix de synthèse : des voyelles qui montent et descendent. part : de 0 à 1.
