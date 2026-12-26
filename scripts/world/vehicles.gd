@@ -40,10 +40,16 @@ func request(sender: int, what: String, args: Array) -> bool:
 	if body == null or level.downed.has(sender):
 		return true
 	if what == "park":
-		if args.size() != 3 or not args[0] is int or not _fine(args[1]) or not args[2] is float or not Net.is_creative(sender):
+		if args.size() != 3 or not args[0] is int or not _fine(args[1]) or not args[2] is float:
 			return true
 		if args[0] < 0 or args[0] >= Game.VEHICLES.size() or body.global_position.distance_to(args[1]) > 20.0:
 			return true
+		# En survie, le véhicule posé quitte l'inventaire ; détruit, il redevient un objet.
+		var index := level.loot.held(sender, Game.VEHICLES[args[0]])
+		if not Net.is_creative(sender):
+			if index < 0:
+				return true
+			Net.event("spent", [index])
 		if all.size() >= MAX:
 			var free := all.values().filter(func(v: Vehicle) -> bool: return v.empty())
 			if free.is_empty():

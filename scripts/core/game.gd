@@ -14,6 +14,8 @@ signal noise_made(position: Vector3, radius: float)
 
 const MAX_CHANCES := 3
 const MUSIC := &"Musique" ## Pistes du son, voir _set_bus().
+const JOLT := 400.0 ## Au-delà, en un seul mouvement de souris, c'est un à-coup du navigateur.
+const STUCK := 250 ## Un gel plus long, en ms, a accumulé des mouvements.
 const LOUDEST := 0.3 ## Force réelle de la musique quand son réglage est à 100 %.
 const SFX := &"Bruitages"
 const SETTINGS := "user://settings.cfg"
@@ -25,7 +27,7 @@ const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Cl�
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
 	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
-## À poser par terre, eux aussi réservés à l'inventaire créatif.
+## À poser par terre, eux aussi introuvables sur la carte.
 const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
 const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
@@ -326,6 +328,14 @@ func steer() -> float:
 	if ui_open:
 		return 0.0
 	return roll(sensor) if touch and sensor.length() > 1.0 else move_vector().x
+
+
+## Mouvement de souris, en radians. Un navigateur en envoie parfois un énorme d'un coup,
+## ou rend d'un bloc tous ceux d'un gel : la vue sauterait. stepped : dernier pas de jeu, en ms.
+func glance(move: Vector2, stepped: int) -> Vector2:
+	if on_web and (move.length() > JOLT or Time.get_ticks_msec() - stepped > STUCK):
+		return Vector2.ZERO
+	return move * 0.0022 * sensitivity
 
 
 ## Stick droit de la manette, en radians par seconde. Doux près du centre.

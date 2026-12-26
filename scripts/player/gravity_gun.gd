@@ -34,9 +34,6 @@ func on() -> bool:
 
 ## Allume mon rayon, ou change sa couleur sans lâcher la prise.
 func start(color: int) -> void:
-	if not Net.is_creative(Net.me()):
-		Game.say("Le gravity gun ne marche qu'en mode créatif.")
-		return
 	if on():
 		holds[Net.me()].color = color
 		return
@@ -90,10 +87,10 @@ func _end(peer: int) -> void:
 func hear(sender: int, what: String, args: Array) -> void:
 	if what == "release":
 		_end(sender)
-		if args.size() == 4 and _known(args[0], args[1]) and _near(sender, args[2]) and Vehicles._fine(args[3]) and Net.is_creative(sender):
+		if args.size() == 4 and _known(args[0], args[1]) and _near(sender, args[2]) and Vehicles._fine(args[3]) and level.armed(sender, Game.GRAVITY):
 			_toss(args[0], args[1], args[2], (args[3] as Vector3).limit_length(FLING), sender)
 		return
-	if args.size() != 4 or not args[0] is int or not _near(sender, args[3]) or not Net.is_creative(sender):
+	if args.size() != 4 or not args[0] is int or not _near(sender, args[3]) or not level.armed(sender, Game.GRAVITY):
 		return
 	if args[1] is int and args[1] == NOTHING or _known(args[1], args[2]):
 		if not holds.has(sender):

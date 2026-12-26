@@ -149,7 +149,7 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 			if from.global_position.distance_to(level.downed[args[0]].torso().global_position) < 6.0:
 				level.revive(args[0])
 		"portal":
-			if args.size() == 3 and args[0] is int and args[1] is Vector3 and args[1].is_finite() and args[2] is Vector3 and args[2].is_finite() and Net.is_creative(sender):
+			if args.size() == 3 and args[0] is int and args[1] is Vector3 and args[1].is_finite() and args[2] is Vector3 and args[2].is_finite() and level.armed(sender, Game.PORTALS):
 				level.portals.open(sender, clampi(args[0], 0, 1), args[1], args[2])
 		"hold", "release":
 			level.gravity.hear(sender, what, args)

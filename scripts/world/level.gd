@@ -191,6 +191,17 @@ func shot(_kind: int, _key: Variant, _spot: Vector3, _push: Vector3) -> void:
 	pass
 
 
+## Où se trouve un joueur, pour le chat de proximité. INF si on ne le sait pas.
+func spot(peer: int) -> Vector3:
+	var body := body_of(peer)
+	return body.global_position if body else Vector3.INF
+
+
+## Peut-il se servir de cet objet ? En survie, il faut l'avoir sur soi.
+func armed(peer: int, item: String) -> bool:
+	return Net.is_creative(peer) or loot.held(peer, item) >= 0
+
+
 func peer_of(node: Node3D) -> int:
 	return (node as Avatar).peer if node is Avatar else Net.me()
 

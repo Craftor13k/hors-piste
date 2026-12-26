@@ -1,11 +1,14 @@
 class_name ChatBox
 extends Control
 ## Chat de la partie. Un message qui commence par « / » est une commande.
+## near : chat de proximité, lu seulement par les joueurs proches (Net.near_chat).
 
 const MAX_LINES := 60
+const CLOSE := Color("8fe3b0") ## Couleur du chat de proximité.
 const SHOWN := 6 ## Propositions de Tab affichées ensemble.
 
 var opened := false
+var near := false ## Ce qu'on écrit ne va qu'aux joueurs proches.
 var entry := LineEdit.new()
 var _log := RichTextLabel.new()
 var _quiet := 99.0
@@ -56,6 +59,11 @@ func _ready() -> void:
 	_hint.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_hint)
 	Net.chat_received.connect(add_line)
+	Net.near_received.connect(func(author: String, text: String, color: Color, admin: bool, tier: int) -> void:
+		_log.push_color(CLOSE)
+		_log.add_text("[Proche] ")
+		_log.pop()
+		add_line(author, text, color, admin, tier))
 	visible = false
 
 
@@ -105,7 +113,10 @@ func send(text: String) -> void:
 		_sent.append(text)
 		if _sent.size() > 50:
 			_sent.pop_front()
-	Net.chat(text)
+	if near and not text.begins_with("/"):
+		Net.near_chat(text)
+	else:
+		Net.chat(text)
 
 
 ## Flèche du haut : message précédent. Flèche du bas : suivant, puis le brouillon.
@@ -149,10 +160,14 @@ func add_line(author: String, text: String, color: Color, admin := false, tier :
 		_log.remove_paragraph(0)
 
 
-func open(start := "") -> void:
+func open(start := "", close := false) -> void:
+	near = close
+	var title := "Message aux joueurs proches" if near else "Message, ou /commande"
+	entry.placeholder_text = title
+	entry.add_theme_color_override("font_color", CLOSE if near else Color.WHITE)
 	if WebText.needed():
 		Game.ui_open = true
-		WebText.ask("Message, ou /commande", start, false, Net.CHAT_LENGTH, func(text: Variant) -> void:
+		WebText.ask(title, start, false, Net.CHAT_LENGTH, func(text: Variant) -> void:
 			Game.ui_open = false
 			if text != null:
 				send(str(text)))

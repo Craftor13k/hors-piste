@@ -165,6 +165,10 @@ Toute commande passe par `Net._command`, qui refuse les non-admins : une nouvell
 
 Exception : `/op`, `/deop` et `/op list` partent directement de celui qui les tape vers le serveur, avec son propre jeton, que l'hôte ne doit pas voir. C'est le serveur qui vérifie ses droits. Seul un compte peut devenir admin, car un pseudo d'invité peut changer de propriétaire. Après un changement, le jeu envoie `rights` : le salon relit les droits de ses joueurs et les annonce à tous. La table `ops` garde les anciens admins.
 
+Le chat de proximité (`Net.near_chat`) n'est envoyé qu'aux joueurs à moins de `Net.NEAR` mètres : les autres ne reçoivent rien. Chaque phase dit où est un joueur avec `Level.spot()`.
+
+En survie, l'hôte vérifie avec `Level.armed()` qu'un joueur porte bien l'objet dont il se sert.
+
 Le mode créatif est décidé par l'hôte (`Net.creative`) et s'arrête quand on quitte la partie.
 
 L'hôte fait autorité sur sa partie : un hôte qui modifie son jeu peut tricher dans son propre salon, mais ni prendre un pseudo, ni devenir admin chez les autres.
@@ -247,8 +251,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.16.1
-       git push origin v0.16.1
+       git tag v0.17.0
+       git push origin v0.17.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

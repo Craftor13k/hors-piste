@@ -15,8 +15,6 @@ const SKI_JUMP := 5.4
 const EDGE := 0.6 ## Accroupi, on ne tombe pas d'un bord plus haut que cela.
 const UNHURT := 500 ## Millisecondes entre deux reculs.
 const DOUBLE_TAP := 320 ## Millisecondes entre deux sauts pour s'envoler, ou deux accroupissements pour glisser.
-const JOLT := 400.0 ## Au-delà, en un seul mouvement de souris, c'est un à-coup du navigateur.
-const STUCK := 250 ## Un gel plus long, en ms, a accumulé des mouvements.
 const FLY_SPEED := 9.0
 const FLY_FAST := 18.0
 const CLIMB_SPEED := 7.0
@@ -779,9 +777,6 @@ func holds_vehicle() -> bool:
 
 ## Pose le véhicule tenu sur le sol visé, assez loin pour ne pas être dedans.
 func _park() -> void:
-	if not Net.is_creative(Net.me()):
-		Game.say("Les véhicules se posent en mode créatif.")
-		return
 	var kind: String = Game.slots[tool()]
 	var length: float = Vehicle.KINDS[kind].size.z
 	var hit := _aim(10.0, 1)
@@ -939,7 +934,7 @@ func _aim_down(dt: float) -> void:
 ## Le rayon s'éteint si on relâche le clic, ou si on range l'arme.
 func _use_gravity() -> void:
 	var gun := level.gravity
-	if gun.on() and (holding() != Game.GRAVITY or not Net.is_creative(Net.me()) or (gun.holds[Net.me()].color == 0 and not Game.held("interact"))):
+	if gun.on() and (holding() != Game.GRAVITY or (gun.holds[Net.me()].color == 0 and not Game.held("interact"))):
 		gun.stop()
 
 
@@ -1169,12 +1164,8 @@ func throw_point() -> Vector3:
 	return _floor(global_position + ahead * far) + Vector3.UP * 0.13
 
 
-## Un mouvement de souris. Un navigateur en envoie parfois un énorme d'un coup, ou rend
-## d'un bloc tous ceux d'un gel : la vue sauterait.
 func _glance(move: Vector2) -> void:
-	if Game.on_web and (move.length() > JOLT or Time.get_ticks_msec() - _stepped > STUCK):
-		return
-	_look(move * 0.0022 * Game.sensitivity)
+	_look(Game.glance(move, _stepped))
 
 
 func _look(delta: Vector2) -> void:
