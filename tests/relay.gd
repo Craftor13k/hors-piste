@@ -3,6 +3,7 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/relay.gd -- --port=8787
 
 const MAX_PLAYERS := 4
+const MAX_MESSAGE := 32 * 1024
 const SILENCE_MS := 20000
 const ADMINS := ["scorpion", "craftor"]
 
@@ -24,6 +25,7 @@ class Client:
 	var kind := ""
 	var account := false
 	var greeted := false
+	var vanish := false
 	var seen := Time.get_ticks_msec()
 
 
@@ -55,6 +57,9 @@ func _initialize() -> void:
 func _process(_dt: float) -> bool:
 	while _server.is_connection_available():
 		var client := Client.new()
+		# Les 64 Ko habituels de Godot ne tiendraient pas un envoi de /screamer.
+		client.ws.inbound_buffer_size = 1 << 20
+		client.ws.outbound_buffer_size = 1 << 20
 		if client.ws.accept_stream(_server.take_connection()) == OK:
 			_clients.append(client)
 	for client: Client in _clients.duplicate():
@@ -192,6 +197,8 @@ func _text(client: Client, text: String) -> void:
 		for uid: String in banned.keys():
 			if banned[uid].to_lower() == text.trim_prefix("unban:").to_lower():
 				banned.erase(uid)
+	elif client.admin and text.begins_with("vanish:"):
+		client.vanish = text == "vanish:1"
 	elif client.host and text.begins_with("white:"):
 		_doors[client.room].white = text == "white:1"
 	elif text == "ping":
@@ -204,6 +211,10 @@ func _text(client: Client, text: String) -> void:
 
 func _forward(client: Client, packet: PackedByteArray) -> void:
 	if client.id == 0 or packet.size() < 5:
+		return
+	if packet.size() > MAX_MESSAGE:
+		printerr("ERROR: message de %d octets" % packet.size())
+		_leave(client)
 		return
 	var target := packet.decode_s32(0)
 	packet.encode_s32(0, client.id)
@@ -363,18 +374,23 @@ func _games(mine: String) -> Dictionary:
 	var list := []
 	for client in _clients:
 		if client.host:
-			list.append({"kind": "net", "room": client.room, "players": _room(client.room).map(func(c: Client) -> String: return c.name), "phase": client.phase})
+			list.append({"kind": "net", "room": client.room, "players": _shown(client.room), "phase": client.phase})
 	for uid: String in _doing:
 		if _players.has(uid) and _doing[uid].contains(":"):
 			list.append({"kind": _doing[uid].get_slice(":", 0), "room": "", "players": [_players[uid].name], "phase": _doing[uid].get_slice(":", 1)})
 	return {"ok": true, "list": list}
 
 
+## Pseudos des joueurs d'un salon, sans les admins cachés.
+func _shown(room: String) -> Array:
+	return _room(room).filter(func(c: Client) -> bool: return not (c.vanish and c.admin)).map(func(c: Client) -> String: return c.name)
+
+
 func _publics() -> Dictionary:
 	var list := []
 	for client in _clients:
-		if client.host and client.id != 0 and client.open and not _doors[client.room].white:
-			list.append({"kind": "net", "room": client.room, "players": _room(client.room).map(func(c: Client) -> String: return c.name), "phase": client.phase})
+		if client.host and client.id != 0 and client.open and not _doors[client.room].white and not _shown(client.room).is_empty():
+			list.append({"kind": "net", "room": client.room, "players": _shown(client.room), "phase": client.phase})
 	return {"ok": true, "list": list}
 
 
@@ -467,8 +483,9 @@ func _answer(ask: Dictionary) -> Dictionary:
 			if _is_admin(uid):
 				return {"error": "op"}
 			if ask.op == "freeze":
-				_players[uid].frozen = ask.active
-				return {"ok": true, "name": _players[uid].name, "active": ask.active}
+				# Bloquer deux fois débloque.
+				_players[uid].frozen = ask.active and not _players[uid].get("frozen", false)
+				return {"ok": true, "name": _players[uid].name, "active": _players[uid].frozen}
 			_players[uid].password = "CODE%d" % randi_range(100000, 999999)
 			_players[uid].renew = true
 			_close_sessions(uid)

@@ -13,24 +13,24 @@ const STALL := 0.4 ## Part de la vitesse maximale sous laquelle l'avion tombe.
 ## hauteur, longueur. wheels : [position, rayon, largeur].
 const KINDS := {
 	"Moto": {"move": Move.ROAD, "top": 24.0, "pull": 11.0, "turn": 2.0, "size": Vector3(0.7, 1.1, 2.1), "seats": [Vector3(0, 0.86, 0.2), Vector3(0, 0.94, 0.68)],
-		"wheels": [[Vector3(0, 0.34, -0.8), 0.34, 0.13], [Vector3(0, 0.34, 0.78), 0.34, 0.17]], "sound": 1.25},
+		"wheels": [[Vector3(0, 0.34, -0.8), 0.34, 0.13], [Vector3(0, 0.34, 0.78), 0.34, 0.17]], "loud": true},
 	"Vélo": {"move": Move.ROAD, "top": 9.0, "pull": 5.0, "turn": 2.3, "size": Vector3(0.6, 1.1, 1.8), "seats": [Vector3(0, 0.98, 0.3)],
-		"wheels": [[Vector3(0, 0.36, -0.62), 0.36, 0.05], [Vector3(0, 0.36, 0.58), 0.36, 0.05]], "sound": 0.0},
+		"wheels": [[Vector3(0, 0.36, -0.62), 0.36, 0.05], [Vector3(0, 0.36, 0.58), 0.36, 0.05]]},
 	"Avion": {"move": Move.PLANE, "top": 34.0, "pull": 10.0, "turn": 1.1, "size": Vector3(1.4, 1.7, 6.2), "seats": [Vector3(0, 1.25, -0.2), Vector3(0, 1.25, 1.0)],
-		"wheels": [[Vector3(-0.7, 0.28, -1.3), 0.28, 0.14], [Vector3(0.7, 0.28, -1.3), 0.28, 0.14]], "sound": 1.0},
+		"wheels": [[Vector3(-0.7, 0.28, -1.3), 0.28, 0.14], [Vector3(0.7, 0.28, -1.3), 0.28, 0.14]], "loud": true},
 	"Car": {"move": Move.ROAD, "top": 16.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.4, 3.1, 8.4),
 		"seats": [Vector3(-0.6, 1.3, -3.0), Vector3(0.6, 1.3, -1.6), Vector3(-0.6, 1.3, -1.6), Vector3(0.6, 1.3, 0.0)],
-		"wheels": [[Vector3(-1.1, 0.5, -2.6), 0.5, 0.3], [Vector3(1.1, 0.5, -2.6), 0.5, 0.3], [Vector3(-1.1, 0.5, 2.4), 0.5, 0.3], [Vector3(1.1, 0.5, 2.4), 0.5, 0.3]], "sound": 0.6},
-	"Bateau": {"move": Move.ROAD, "top": 18.0, "pull": 7.0, "turn": 1.3, "size": Vector3(1.9, 1.3, 4.8), "seats": [Vector3(0, 0.85, 0.3), Vector3(-0.45, 0.8, 1.3), Vector3(0.45, 0.8, 1.3)], "wheels": [], "sound": 0.85},
-	"Hélicoptère": {"move": Move.FLOAT, "top": 22.0, "pull": 9.0, "turn": 1.4, "size": Vector3(1.9, 2.4, 5.4), "seats": [Vector3(-0.42, 1.0, -0.7), Vector3(0.42, 1.0, -0.7), Vector3(-0.42, 1.0, 0.4), Vector3(0.42, 1.0, 0.4)], "wheels": [], "sound": 0.75},
-	"Cheval": {"move": Move.HORSE, "top": 11.0, "pull": 9.0, "turn": 2.2, "size": Vector3(0.8, 1.7, 2.3), "seats": [Vector3(0, 1.5, 0.0), Vector3(0, 1.5, 0.52)], "wheels": [], "sound": 0.0},
-	"Dauphin": {"move": Move.FLOAT, "top": 15.0, "pull": 10.0, "turn": 1.9, "size": Vector3(0.9, 1.1, 2.8), "seats": [Vector3(0, 1.0, 0.05)], "wheels": [], "sound": 0.0},
-	"Sous-marin": {"move": Move.FLOAT, "top": 10.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.0, 2.2, 4.6), "seats": [Vector3(0, 1.75, -0.3), Vector3(0, 1.75, 0.6)], "wheels": [], "sound": 0.5},
+		"wheels": [[Vector3(-1.1, 0.5, -2.6), 0.5, 0.3], [Vector3(1.1, 0.5, -2.6), 0.5, 0.3], [Vector3(-1.1, 0.5, 2.4), 0.5, 0.3], [Vector3(1.1, 0.5, 2.4), 0.5, 0.3]], "loud": true},
+	"Bateau": {"move": Move.ROAD, "top": 18.0, "pull": 7.0, "turn": 1.3, "size": Vector3(1.9, 1.3, 4.8), "seats": [Vector3(0, 0.85, 0.3), Vector3(-0.45, 0.8, 1.3), Vector3(0.45, 0.8, 1.3)], "wheels": [], "loud": true},
+	"Hélicoptère": {"move": Move.FLOAT, "top": 22.0, "pull": 9.0, "turn": 1.4, "size": Vector3(1.9, 2.4, 5.4), "seats": [Vector3(-0.42, 1.0, -0.7), Vector3(0.42, 1.0, -0.7), Vector3(-0.42, 1.0, 0.4), Vector3(0.42, 1.0, 0.4)], "wheels": [], "loud": true},
+	"Cheval": {"move": Move.HORSE, "top": 11.0, "pull": 9.0, "turn": 2.2, "size": Vector3(0.8, 1.7, 2.3), "seats": [Vector3(0, 1.5, 0.0), Vector3(0, 1.5, 0.52)], "wheels": []},
+	"Dauphin": {"move": Move.FLOAT, "top": 15.0, "pull": 10.0, "turn": 1.9, "size": Vector3(0.9, 1.1, 2.8), "seats": [Vector3(0, 1.0, 0.05)], "wheels": []},
+	"Sous-marin": {"move": Move.FLOAT, "top": 10.0, "pull": 5.0, "turn": 1.0, "size": Vector3(2.0, 2.2, 4.6), "seats": [Vector3(0, 1.75, -0.3), Vector3(0, 1.75, 0.6)], "wheels": [], "loud": true},
 	"Voiture": {"move": Move.ROAD, "top": 26.0, "pull": 10.0, "turn": 1.7, "size": Vector3(1.8, 1.4, 4.0), "seats": [Vector3(-0.42, 0.72, 0.1), Vector3(0.42, 0.72, 0.1), Vector3(-0.42, 0.78, 1.05), Vector3(0.42, 0.78, 1.05)],
-		"wheels": [[Vector3(-0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(-0.82, 0.36, 1.25), 0.36, 0.24], [Vector3(0.82, 0.36, 1.25), 0.36, 0.24]], "sound": 1.0},
+		"wheels": [[Vector3(-0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(0.82, 0.36, -1.25), 0.36, 0.24], [Vector3(-0.82, 0.36, 1.25), 0.36, 0.24], [Vector3(0.82, 0.36, 1.25), 0.36, 0.24]], "loud": true},
 	"Tank": {"move": Move.ROAD, "tracks": true, "top": 12.0, "pull": 7.0, "turn": 1.2, "size": Vector3(2.5, 2.1, 4.6), "seats": [Vector3(0, 1.75, 0.5), Vector3(0, 1.4, 1.95)],
 		"wheels": [[Vector3(-1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(-1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 1.5), 0.3, 0.46],
-			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "sound": 0.45},
+			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "loud": true},
 }
 const TURRET := Vector3(0, 1.2, 0.3) ## Axe de la tourelle du tank.
 const BARREL := Vector3(0, 0.32, -0.75) ## Départ du canon, dans la tourelle.
@@ -54,13 +54,14 @@ var _model := Node3D.new()
 var _turning: Array[Array] = [] ## [nœud, rayon] des roues ; rayon 0 pour une hélice.
 var _legs: Array[Node3D] = []
 var _tail: Node3D
-var _sound: AudioStreamPlayer3D
 var _goal := Vector3.ZERO
 var _goal_turn := Vector3.ZERO
 var _goal_speed := 0.0
 var _gait := 0.0
 var _settled := false
 var _noise := 0.0
+var _towed := 0.0 ## Secondes pendant lesquelles un gravity gun le tient encore.
+var _drift := Vector3.ZERO ## Élan reçu en étant lâché.
 
 
 static func create(number: int, what: String, at: Vector3, turn: Vector3) -> Vehicle:
@@ -126,9 +127,6 @@ func _ready() -> void:
 	_moving_parts()
 	var size: Vector3 = spec.size
 	handle = Interactable.create(self, Vector3(0, size.y / 2 + 0.1, 0), "", func() -> void: Net.request("ride", [id]), 5.0, size + Vector3.ONE * 0.3)
-	if spec.sound > 0.0:
-		_sound = Sfx.emitter(self, "engine", -8.0)
-		_sound.max_distance = 70.0
 	_label_handle()
 	if health < 100.0:
 		_show_health()
@@ -175,6 +173,39 @@ func flies() -> bool:
 	return spec.move in [Move.PLANE, Move.FLOAT]
 
 
+func bounds() -> AABB:
+	var size: Vector3 = spec.size
+	return AABB(Vector3(-size.x / 2.0, 0.0, -size.z / 2.0), size)
+
+
+## Tenu par un gravity gun : il suit le rayon et n'obéit plus à son conducteur.
+## goal est son centre, comme la valeur renvoyée.
+func tow(goal: Vector3, dt: float) -> Vector3:
+	var middle: Vector3 = Vector3.UP * spec.size.y / 2.0
+	if driver() in [0, Net.me()]: # Un autre conducteur le déplace chez lui.
+		_towed = 0.25
+		_settled = false
+		speed = move_toward(speed, 0.0, 20.0 * dt)
+		velocity = ((goal - middle - global_position) * 6.0).limit_length(32.0)
+		floor_snap_length = 0.0
+		move_and_slide()
+		rotation.x = lerpf(rotation.x, 0.0, minf(1.0, 4.0 * dt))
+		rotation.z = lerpf(rotation.z, 0.0, minf(1.0, 4.0 * dt))
+		_animate(dt)
+	return global_position + middle
+
+
+## Lâché avec cet élan : il retombe et glisse encore un peu.
+func toss(at: Vector3, push: Vector3) -> void:
+	_towed = 0.0
+	if driver() == 0:
+		global_position = at - Vector3.UP * spec.size.y / 2.0
+	if driver() in [0, Net.me()]:
+		velocity = push
+		_drift = Vector3(push.x, 0, push.z)
+		_settled = false
+
+
 func empty() -> bool:
 	return riders.all(func(peer: int) -> bool: return peer == 0)
 
@@ -209,6 +240,9 @@ func follow(where: Vector3, turn: Vector3, pace: float) -> void:
 
 ## Conduite. steer et throttle vont de -1 à 1, lift de même pour la hauteur.
 func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
+	if _towed > 0.0:
+		_towed -= dt
+		return
 	var top: float = spec.top
 	var pull: float = spec.pull
 	var floored := is_on_floor()
@@ -239,7 +273,8 @@ func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
 				fall = 7.0 if spec.move == Move.HORSE and lift > 0.0 else -1.0
 	rotation.y += turn * dt
 	var flat := Basis(Vector3.UP, rotation.y) * Vector3.FORWARD * speed
-	velocity = Vector3(flat.x, fall, flat.z)
+	_drift = _drift.move_toward(Vector3.ZERO, (16.0 if floored else 2.0) * dt)
+	velocity = Vector3(flat.x, fall, flat.z) + _drift
 	floor_snap_length = 0.0 if fall > 0.0 or flies() else 0.5
 	var before := global_position
 	move_and_slide()
@@ -250,7 +285,7 @@ func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
 	_lean(dt, steer, floored)
 	_animate(dt)
 	_noise -= dt
-	if spec.sound > 0.0 and _noise <= 0.0 and absf(speed) > 1.0:
+	if spec.has("loud") and _noise <= 0.0 and absf(speed) > 1.0:
 		_noise = 0.8
 		Game.noise(global_position, 16.0)
 
@@ -280,14 +315,18 @@ func _physics_process(dt: float) -> void:
 		return
 	if _settled:
 		return
+	if _towed > 0.0:
+		_towed -= dt
+		return
 	# Personne aux commandes : il ralentit et retombe.
 	speed = move_toward(speed, 0.0, 9.0 * dt)
-	var flat := Basis(Vector3.UP, rotation.y) * Vector3.FORWARD * speed
+	_drift = _drift.move_toward(Vector3.ZERO, (16.0 if is_on_floor() else 1.0) * dt)
+	var flat := Basis(Vector3.UP, rotation.y) * Vector3.FORWARD * speed + _drift
 	velocity = Vector3(flat.x, velocity.y - GRAVITY * dt if not is_on_floor() else -1.0, flat.z)
 	move_and_slide()
 	_lean(dt, 0.0, is_on_floor())
 	_animate(dt)
-	if is_on_floor() and speed == 0.0 and absf(rotation.z) < 0.01:
+	if is_on_floor() and speed == 0.0 and _drift == Vector3.ZERO and absf(rotation.z) < 0.01:
 		_settled = true
 
 
@@ -305,12 +344,6 @@ func _animate(dt: float) -> void:
 		_legs[i].rotation.x = sin(_gait * 1.7 + (0.0 if i in [0, 3] else PI)) * clampf(absf(speed) / 6.0, 0.0, 0.7)
 	if _tail:
 		_tail.rotation.x = sin(Time.get_ticks_msec() * 0.004 + _gait * 0.9) * (0.12 + clampf(absf(speed) * 0.03, 0.0, 0.35))
-	if _sound:
-		if driver() != 0 and not _sound.playing:
-			_sound.play()
-		elif driver() == 0 and _sound.playing:
-			_sound.stop()
-		_sound.pitch_scale = maxf(0.2, spec.sound * (0.65 + 0.6 * absf(speed) / spec.top))
 
 
 # --- Modèles --------------------------------------------------------------------

@@ -1,5 +1,7 @@
 # Architecture
 
+Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
+
 ## Code
 
 | Fichier ou dossier | Rôle |
@@ -12,21 +14,30 @@
 | `scripts/core/friends.gd` | Liste d'amis et présence |
 | `scripts/core/commands.gd` | Commandes d'admin du chat |
 | `scripts/core/web_text.gd` | Saisie de texte sur téléphone dans un navigateur |
+| `scripts/core/parcels.gd` | Gros envois d'un joueur à un autre, en morceaux |
+| `scripts/core/reel.gd` | Contenu d'un `/screamer` : images, son, ou les deux |
+| `scripts/core/gif.gd`, `windows_film.gd`, `web_file.gd` | Lecture des GIF et WebP animés, des vidéos sous Windows, et des fichiers dans un navigateur |
 | `relay/` | Serveur (Cloudflare Workers) : relais `worker.js`, comptes `accounts.js` |
 | `web/mise_a_jour.js` | Ajouté au site à la publication : le navigateur passe seul à la nouvelle version |
 | `scripts/core/game.gd` | État du joueur local (objets, chances), signaux, touches |
-| `scripts/core/sfx.gd` | Musiques et bruitages synthétisés |
-| `scripts/core/low_poly.gd` | Maillages facettés, sapins, forêts, terrain |
+
+| `scripts/core/low_poly.gd` | Maillages facettés et leur matière, sapins, forêts, terrain |
+| `scripts/core/daylight.gd` | Lumière du lieu, pour les matières qui s'éclairent elles-mêmes |
 | `scripts/core/figure.gd` | Personnages, animations et ragdolls |
 | `scripts/core/fx.gd`, `snow_tracks.gd` | Particules et traces dans la neige |
 | `scripts/core/interactable.gd` | Objet utilisable, à viser |
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
+| `scripts/player/skid.gd`, `shake.gd` | Glissade au sol ; secousses de la caméra |
+| `scripts/player/gravity_gun.gd`, `beam.gd` | Gravity gun : prises et messages ; ses deux rayons |
+| `scripts/player/rifle.gd`, `shots.gd` | Sniper : modèle et métal miroir ; balles |
+| `scripts/nature/` | Brise, oiseaux, papillons, lucioles, bocal, et les traînées de vent du deltaplane (`ribbon.gd`) |
 | `scripts/enemy/santa.gd` | IA : ronde, enquête, poursuite, recherche, capture |
 | `scripts/world/` | Une phase par fichier, dérivée de `Level` ; décors dans `scenery.gd` |
 | `scripts/world/portals.gd` | Paires de portails, une par joueur |
 | `scripts/world/vehicle.gd`, `vehicles.gd` | Un véhicule (modèle, conduite) ; ceux d'une phase (poser, monter, ranger) |
 | `scripts/ui/fonts.gd` | Polices des titres et des textes |
 | `scripts/world/loot.gd` | Objets posés, portés, enfermés ou lâchés |
+| `scripts/world/gleam.gd` | Contour jaune et étincelles d'un objet précieux au sol |
 | `scripts/world/block_cloud.gd` | Ciel de nuages en blocs ; formes calculées d'avance par `tools/clouds.gd` |
 | `scripts/world/sun_shafts.gd` | Rayons de soleil entre les nuages |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
@@ -36,6 +47,9 @@
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/glow_button.gd` | Boutons des menus, avec leur lueur sous la souris |
 | `scripts/ui/player_list.gd` | Liste des joueurs de la partie |
+| `scripts/ui/scope.gd` | Lunette du sniper |
+| `scripts/ui/petals.gd` | Traînée de vent et pétales de la souris, dans les menus |
+| `scripts/ui/screamer.gd` | `/screamer` : choix du fichier, affichage, et seul son du jeu |
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
 Le plan du chalet est un simple texte dans `maze.gd`, un par niveau : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible. L'origine de chaque objet est décrite en tête de `chalet.gd`. La suite `puzzles` joue douze parties en n'utilisant que ce qui est déjà atteignable : une clé enfermée derrière sa propre serrure la ferait échouer.
@@ -57,7 +71,22 @@ Un joueur héberge, les autres se connectent (4 joueurs), en réseau local (ENet
 - `Net.share("hit", …)` : entre joueurs, dans toutes les phases (coups, corps traînés) ; reçu dans `main._on_shared`, qui vérifie la distance.
 - `Net.effect("tp", …)` : effet d'une commande d'admin, décidé par l'hôte ; reçu dans `main._on_effect`.
 - `Net.ready_for("chalet")` : la phase change quand tous les joueurs sont prêts.
-- Chaque joueur envoie sa position 20 fois par seconde ; `Avatar` l'affiche.
+- `Net.parcels.send(…)` : un gros envoi à un seul joueur, que l'hôte doit d'abord lui annoncer. Le relais renvoie un joueur dont un message dépasse 32 Ko : tout ce qui est gros passe par là.
+- Chaque joueur envoie sa position 20 fois par seconde ; `Avatar` l'affiche. Le message contient aussi son mode, sa lampe, son allure, ce qu'il a en mains et des drapeaux : cape, armure, glissade.
+
+### Gravity gun et sniper
+
+Celui qui tient une prise envoie la destination (`share("hold")`), douze fois par seconde ; chacun y amène son exemplaire, puis `share("release")` donne l'élan. Un joueur, ou un véhicule conduit, se déplace chez celui qui le dirige. Sans nouvelles pendant 0,9 s, la prise est lâchée. Pour rendre autre chose saisissable dans une phase : `Level.grabbable()`, `tow()` et `toss()`.
+
+Le tireur cherche ce qu'il touche (`GravityGun.seek`) et l'annonce par `share("shot")`. La victime perd sa vie chez elle ; l'hôte s'occupe des passants, des véhicules et du Père Noël. Tous vérifient la distance, l'arme en main, le rechargement et les murs.
+
+### Vanish
+
+L'interrupteur envoie `_vanish` à l'hôte, qui vérifie que le joueur est admin puis l'annonce à tous. `Net.is_vanished(peer)` sert partout où un joueur est montré, touché ou nommé : `Net.seen()` donne ceux que je peux connaître, `Net.crew()` ceux qui comptent pour changer de phase. **Un message ou un effet qui nomme un joueur doit passer par là.** Le relais retient aussi qui est caché, pour les amis et les listes de parties.
+
+### Lucioles et bocal
+
+Les essaims sont au même endroit chez tous (graine de la phase). Le joueur demande `request("catch")` ; l'hôte répond par `event("caught")`, qui change son bocal et éteint l'essaim. Au changement de phase, `event("packed")` redonne les bocaux portés.
 
 ### Hôte, arrivées et départs
 
@@ -130,6 +159,12 @@ Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `device
 
 `sun_shafts.gd` dessine d'abord une petite carte vue du ciel : où sont les ombres des nuages, et leurs trouées. Un seul rectangle plein écran avance ensuite dans la brume, pixel par pixel, et additionne la lumière des trouées, plus vive face au soleil. Le nombre de pas est écrit en dur dans le shader : avec une valeur variable, les navigateurs sous Windows se figent plusieurs secondes à la compilation. Le principe vient de l'observation de « Create: Sky » ; le code est original.
 
+## Matières et navigateurs
+
+À la première visite, un navigateur sous Windows se fige environ trois secondes pour chaque shader que le moteur éclaire : il doit le traduire et le compiler. Tout le décor partage donc le même, `LowPoly.LIT`, réglé par ses paramètres : éclats de neige, arbres et herbes que le vent penche. Les petites choses qui ont leur propre shader (ailes, verre du bocal) sont `unshaded` et calculent leur lumière avec `Daylight`, ce qui ne coûte presque rien ; le sniper et la silhouette de la cape font de même, mais seulement dans un navigateur (`Daylight.frugal`). La suite de tests `matter` échoue si une deuxième matière éclairée apparaît.
+
+Pour voir ces matières allégées sur un PC : `godot --path . --rendering-method gl_compatibility res://tests/tests.tscn -- --web --shots=<dossier>`.
+
 ## iPhone
 
 Une application iPhone native demande un Mac et un compte Apple Developer payant. Le jeu est donc publié en version web (moteur « Compatibility », sans threads), installable sur l'écran d'accueil. Un navigateur ne permet que le jeu par internet, pas le Wi-Fi local.
@@ -150,8 +185,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.10.1
-       git push origin v0.10.1
+       git tag v0.11.0
+       git push origin v0.11.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 
@@ -159,5 +194,5 @@ La release est créée seulement si ces étapes réussissent. Le secret `ANDROID
 
 - Une branche par fonctionnalité, puis une pull request relue vers `main`.
 - Un bug corrigé s'accompagne d'un test qui échouait avant la correction.
-- Modèles, images et sons binaires passent par Git LFS.
+- Modèles et images binaires passent par Git LFS. `assets/sniper.glb` est fabriqué par `tools/sniper.py`, à lancer dans Blender : changer le script plutôt que le fichier.
 - N'ajouter que des ressources créées pour le projet ou sous licence compatible, en notant leur source.

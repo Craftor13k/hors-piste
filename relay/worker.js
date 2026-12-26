@@ -42,7 +42,9 @@ export class Room extends DurableObject {
 	summary() {
 		const all = this.players().map((ws) => ws.deserializeAttachment()).sort((a, b) => a.since - b.since);
 		const host = all.find((o) => o.host);
-		return host ? { players: all.map((o) => o.name), phase: host.phase ?? "", host: host.uid ?? "", open: !!host.open && !host.white } : null;
+		// Un admin caché (vanish) n'y figure pas ; s'il est seul, sa partie n'est pas publique.
+		const seen = all.filter((o) => !o.vanish);
+		return host ? { players: seen.map((o) => o.name), phase: host.phase ?? "", host: host.uid ?? "", open: !!host.open && !host.white && seen.length > 0 } : null;
 	}
 
 	/** Exclus et liste blanche. Gardés avec le salon : ils survivent au départ de l'hôte. */
@@ -147,6 +149,11 @@ export class Room extends DurableObject {
 		if (!me?.id || this.tooFast(me.id)) return this.drop(ws);
 		if (typeof message === "string") {
 			if (message === "rights") return this.refreshRights(true);
+			if (me.admin && (message === "vanish:1" || message === "vanish:0")) {
+				ws.serializeAttachment({ ...me, vanish: message === "vanish:1" });
+				this.report(me.room);
+				return;
+			}
 			// Seul l'hôte peut expulser, fermer ou rouvrir son salon.
 			if (me.host && message.startsWith("kick:")) {
 				const out = this.players().find((other) => other !== ws && other.deserializeAttachment().id === Number(message.slice(5)));
@@ -220,7 +227,7 @@ export class Room extends DurableObject {
 			const now = who.uid && found[uids.indexOf(who.uid)];
 			const account = now?.kind === "account";
 			if (!now || (who.admin === now.admin && who.base === now.name && who.account === account)) continue;
-			ws.serializeAttachment({ ...who, admin: now.admin, base: now.name, account, name: who.base === now.name ? who.name : now.name });
+			ws.serializeAttachment({ ...who, admin: now.admin, vanish: !!who.vanish && now.admin, base: now.name, account, name: who.base === now.name ? who.name : now.name });
 			changed = true;
 		}
 		if (this.sortNames() || changed) {

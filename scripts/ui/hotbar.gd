@@ -6,6 +6,7 @@ extends Control
 const CELL := 58.0
 const GAP := 6.0
 const SPACE := 18.0 ## Entre l'armure et la seconde main, et entre elle et la barre.
+const PER_ROW := 6 ## Objets par rangée de l'inventaire créatif.
 const YELLOW := Color("ffd52e") ## Barre de sprint.
 
 var player: Player
@@ -51,11 +52,11 @@ func catalog_open() -> bool:
 	return opened and catalog and Net.is_creative(Net.me())
 
 
-## Cinq objets par rangée, avec leur nom.
+## Les objets créatifs, avec leur nom.
 func catalog_box(index: int) -> Rect2:
-	var width := 148.0
-	var left := (size.x - 5 * width - 4 * GAP) / 2
-	return Rect2(Vector2(left + (index % 5) * (width + GAP), cell(9).position.y + (index / 5) * (CELL + GAP)), Vector2(width, CELL))
+	var width := 140.0
+	var left := (size.x - PER_ROW * width - (PER_ROW - 1) * GAP) / 2
+	return Rect2(Vector2(left + (index % PER_ROW) * (width + GAP), cell(9).position.y + (index / PER_ROW) * (CELL + GAP)), Vector2(width, CELL))
 
 
 func cell_at(point: Vector2) -> int:
@@ -69,7 +70,7 @@ func cell_at(point: Vector2) -> int:
 func panel() -> Rect2:
 	var inside := cell(9).merge(cell(26))
 	if catalog_open():
-		inside = inside.merge(catalog_box(Game.ITEMS.size() - 1)).merge(catalog_box(0)).merge(catalog_box(4))
+		inside = inside.merge(catalog_box(Game.ITEMS.size() - 1)).merge(catalog_box(0)).merge(catalog_box(PER_ROW - 1))
 	return inside.grow(16).merge(Rect2(cell(9).position + Vector2(-16, -86), Vector2.ONE))
 
 
@@ -203,10 +204,11 @@ func _draw() -> void:
 		if not Net.is_creative(Net.me()):
 			draw_rect(bar.grow(2), Color(0.03, 0.05, 0.1, 0.75))
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x * player.stamina, bar.size.y)), YELLOW)
-		if player.invisible and not opened:
+		if player.unseen() and not opened:
 			var spot := bar.position + Vector2(0, -36)
-			Fonts.halo(self, font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Fonts.DARK, 1.6)
-			draw_string(font, spot, "Invisible", HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Color("b9aeff"))
+			var state := "Vanish : personne ne te voit" if Net.is_vanished(Net.me()) else "Invisible"
+			Fonts.halo(self, font, spot, state, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Fonts.DARK, 1.6)
+			draw_string(font, spot, state, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Color("b9aeff"))
 	var item: String = Game.slots[Game.selected]
 	if _name_left > 0.0 and not item.is_empty() and not opened:
 		var at := bar.position + Vector2(0, -12)
@@ -276,6 +278,33 @@ func _icon(item: String, box: Rect2) -> void:
 				draw_rect(Rect2(c + Vector2(x - 5, -11), Vector2(10, 18)), Color("8fa3bd"))
 				draw_rect(Rect2(c + Vector2(x - 8, 5), Vector2(14, 8)), Color("76899f"))
 				draw_line(c + Vector2(x - 5, -11), c + Vector2(x + 5, -11), Color("e0ad45"), 3.0)
+		Game.SKIS:
+			for x: float in [-1.0, 1.0]:
+				draw_line(c + Vector2(-14 * x, 16), c + Vector2(9 * x, -12), Color("1fc7b6"), 5.0, true)
+				draw_line(c + Vector2(9 * x, -12), c + Vector2(15 * x, -17), Color("ff7a1a"), 5.0, true)
+				draw_line(c + Vector2(-7 * x, 7), c + Vector2(-1 * x, 0), Color("20242c"), 7.0, true)
+		Game.GRAVITY:
+			draw_line(c + Vector2(-17, 12), c + Vector2(5, 1), Color("39424e"), 9.0, true)
+			draw_line(c + Vector2(-9, 9), c + Vector2(-6, 18), Color("20242c"), 5.0, true)
+			for y: float in [-1.0, 1.0]:
+				draw_line(c + Vector2(4, 1), c + Vector2(10 + 3 * y, -4 + 7 * y), Color("cfd8e4"), 3.0, true)
+			draw_circle(c + Vector2(11, -3), 9.0, Color(GravityGun.COLORS[0], 0.35))
+			draw_circle(c + Vector2(11, -3), 5.0, GravityGun.COLORS[0])
+			draw_circle(c + Vector2(11, -3), 2.4, GravityGun.PALE[0])
+		Game.SNIPER:
+			draw_line(c + Vector2(-22, 7), c + Vector2(22, -9), Color("c3ccd8"), 3.0, true)
+			draw_line(c + Vector2(-22, 9), c + Vector2(-2, 2), Color("56606e"), 8.0, true)
+			draw_line(c + Vector2(-6, 6), c + Vector2(-3, 14), Color("39424e"), 4.0, true)
+			draw_line(c + Vector2(-8, -5), c + Vector2(6, -10), Color("20242c"), 6.0, true)
+			draw_line(c + Vector2(-20, 5), c + Vector2(4, -4), Color("ffb02e"), 1.5, true)
+		Game.JAR, Game.LIT_JAR:
+			draw_rect(Rect2(c + Vector2(-11, -9), Vector2(22, 24)), Color("a9d6e8", 0.42))
+			draw_rect(Rect2(c + Vector2(-11, -9), Vector2(22, 24)), Color("e4f5fc"), false, 1.6)
+			draw_rect(Rect2(c + Vector2(-9, -16), Vector2(18, 7)), Color("c98d4a"))
+			if item == Game.LIT_JAR:
+				draw_circle(c + Vector2(0, 3), 11.0, Color(Fireflies.GLOW, 0.3))
+				for spot: Vector2 in [Vector2(-5, 7), Vector2(4, 1), Vector2(-2, -3), Vector2(6, 10)]:
+					draw_circle(c + spot, 2.4, Fireflies.GLOW)
 		_ when Game.VEHICLES.has(item):
 			_vehicle_icon(item, c)
 		_:

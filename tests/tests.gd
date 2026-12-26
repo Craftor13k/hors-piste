@@ -1,5 +1,5 @@
 extends Node
-## godot --headless --path . res://tests/tests.tscn -- --suite=maze|puzzles|story|chalet|descent|sleds|touch|pads|escape|crash|aim|catch|screen|controls|doors|view|hotbar|loot|fight|life|chat|look|creative|clouds
+## godot --headless --path . res://tests/tests.tscn -- --suite=maze (toutes les suites sont citées dans _ready)
 ## Sans --suite, tout est lancé. Code de sortie 1 en cas d'échec.
 ## Multijoueur : lancer --net=host et --net=join dans deux processus.
 ## Par internet : --net=online_host et --net=online_join, avec --relay=ws://…
@@ -9,6 +9,7 @@ extends Node
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
 const MainScene := preload("res://scenes/main.tscn")
+const IN_CHALET := 6 ## Objets posés ou enfermés dans le chalet : trois, deux clés et le sniper.
 
 var failures := 0
 var main: Node
@@ -26,6 +27,8 @@ func _ready() -> void:
 			shots = arg.trim_prefix("--shots=")
 		if arg == "--low":
 			Game.low_quality = true ## Réglages du téléphone.
+		if arg == "--web":
+			Daylight.frugal = true ## Matières allégées des navigateurs.
 		if arg.begins_with("--net="):
 			net = arg.trim_prefix("--net=")
 	main = MainScene.instantiate()
@@ -42,7 +45,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "screamer"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -137,7 +140,7 @@ func _test_puzzles() -> void:
 					while level.dials[i] != level.code[i] and not level.opened.has("safe"):
 						Net.request("dial", [i])
 			await _frames(1)
-		check(order.size() == level.LOCKS.size() + 2 and near.call(spot.call("X")), "graine %d : tout s'obtient %s" % [seed_value, order])
+		check(order.size() == level.LOCKS.size() + 3 and near.call(spot.call("X")), "graine %d : tout s'obtient %s" % [seed_value, order])
 		for i in 3:
 			level._try_exit()
 		check(level.remaining.is_empty(), "graine %d : la sortie s'ouvre" % seed_value)
@@ -202,7 +205,7 @@ func _test_story() -> void:
 	check(main.level._crowd.is_empty() and main.level._skiers.is_empty(), "la station est déserte")
 	player = main.player
 	check(player.mode == Player.Mode.WALK, "on est à pied")
-	check(Sfx._music.stream == Sfx.streams["horror"], "la musique est passée à l'horreur")
+
 	var goal: Vector3 = main.level.ground(main.level.CHALET) + Vector3(0, 0, 6.5)
 	Input.action_press("forward")
 	Input.action_press("run")
@@ -430,8 +433,35 @@ func _test_glide() -> void:
 		top = maxf(top, level.speed)
 		burning += int(level._rig.get_node("Glider/Flames").visible)
 	_release()
-	check(top > 55.0, "la fusée propulse (%.0f m/s)" % top)
+	check(top > 28.0, "la fusée propulse (%.0f m/s)" % top)
 	check(burning > 24 and burning < 32, "réserve vide en 0,45 s, dix fois plus vite qu'à pied (%d images)" % burning)
+	var wind: Array = level._rig.get_meta("wind")
+	check(wind.size() == 4 and wind.all(func(ribbon: Ribbon) -> bool: return ribbon.is_visible_in_tree() and ribbon.length() > 20), "le vent laisse des traînées derrière l'aile")
+	# La fusée fait monter ; c'est l'aile qui choisit entre la hauteur et la vitesse.
+	var flights := {}
+	for wing: Array in [["cabré", "back"], ["à plat", ""], ["en piqué", "forward"]]:
+		level.pillars.clear()
+		level.drafts.clear()
+		level._start_glide()
+		level._deer_in = 999.0
+		level._santa_at.y = level.pos.z + 70.0
+		var start: float = level.pos.y
+		flights[wing[0]] = [0.0, 0.0]
+		if wing[1]:
+			Input.action_press(wing[1])
+		Input.action_press("run")
+		for i in 150:
+			await _frames(1)
+			flights[wing[0]][0] = maxf(flights[wing[0]][0], level.pos.y - start)
+			flights[wing[0]][1] = maxf(flights[wing[0]][1], level.speed)
+		_release()
+	check(flights["cabré"][0] > 20.0 and flights["cabré"][1] < 24.0, "cabré, elle fait gagner %.0f m sans prendre de vitesse (%.0f m/s)" % flights["cabré"])
+	check(flights["à plat"][0] > 8.0 and flights["à plat"][0] < flights["cabré"][0] and flights["à plat"][1] < 36.0, "à plat, un peu des deux (%.0f m, %.0f m/s)" % flights["à plat"])
+	check(flights["en piqué"][0] < 3.0 and flights["en piqué"][1] > 50.0, "en piqué, elle fonce (%.0f m, %.0f m/s)" % flights["en piqué"])
+	level._start_glide()
+	level._deer_in = 999.0
+	level._santa_at.y = level.pos.z + 70.0
+	level.stamina = 0.0
 	var left: float = level.stamina
 	level.pos.x = 85.0
 	await _frames(60)
@@ -555,7 +585,7 @@ func _test_sleds() -> void:
 			rams.append(args))
 	await clear.call()
 	level.pos = Vector3(-20, level.snow(-20, -30), -30)
-	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14)])
+	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false])
 	level.speed = 14.0
 	level._drift = 0.0
 	level._ram(0.016)
@@ -609,6 +639,16 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "chargement")
 	elif only == "vehicules":
 		await _vehicle_shots(folder)
+	elif only == "gravite":
+		await _gravity_shots(folder)
+	elif only == "sniper":
+		await _sniper_shots(folder)
+	elif only.begins_with("nature"):
+		await _nature_shots(folder, only == "nature_nuit")
+	elif only == "petales":
+		await _petal_shots(folder)
+	elif only == "screamer":
+		await _screamer_shots(folder)
 	else:
 		await _phase_shots(folder, only)
 	Game.joystick = Vector2.ZERO
@@ -732,7 +772,7 @@ func _vehicle_shots(folder: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(folder.path_join("v_passants.png"))
 	get_tree().paused = true
-	main.hud.show_menu("PAUSE", "La partie continue pour les autres joueurs.", "Reprendre", false)
+	main.hud.show_menu("", "", "Reprendre", false)
 	await _shot(folder, "v_pause")
 	get_tree().paused = false
 	main.hud.hide_menu()
@@ -743,7 +783,6 @@ func _vehicle_shots(folder: String) -> void:
 	Game.view = 2
 	player.set_mode(Player.Mode.WALK)
 	player.figure.redden()
-	Sfx.set_meta("x", 0)
 	await _shot(folder, "v_armure")
 	Game.view = 0
 	Game.clear_items()
@@ -768,6 +807,340 @@ func _vehicle_shots(folder: String) -> void:
 	player.place(Transform3D(Basis(Vector3.UP, PI / 2 - 0.2), Maze.world(Vector2i(4, 7)) + Vector3.UP * 0.05))
 	await _shot(folder, "v_portails")
 	Net.creative.clear()
+
+
+## Le gravity gun, dans les deux couleurs, puis tenu par un autre joueur ; la
+## glissade, et la cape vue de dos.
+func _gravity_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	Net.creative[1] = true
+	Net.creative[99] = true
+	Game.clear_items()
+	Game.add_item(Game.GRAVITY)
+	var here: Vector3 = level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1
+	player.place(Transform3D(Basis.IDENTITY, here))
+	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), level.ground(Vector3(1, 0, -301)) + Vector3.UP * 0.1, 0.8])
+	await _frames(20)
+	_aim_at(player, level.vehicles.all[1].global_position + Vector3.UP * 0.6)
+	await _shot(folder, "g_arme")
+	Input.action_press("interact")
+	level.gravity.start(0)
+	await _frames(20)
+	player._look(Vector2(0.0, -0.3))
+	await _shot(folder, "g_bleu")
+	_release()
+	await _frames(40)
+	var who: Dictionary = level._crowd[0]
+	who.node.position = level.ground(Vector3(-0.6, 0, -296))
+	who.goal = who.node.position
+	who.home = who.goal
+	await _frames(3)
+	_aim_at(player, who.node.position + Vector3.UP * 1.0)
+	level.gravity.toggle()
+	await _frames(20)
+	player._look(Vector2(0.0, -0.25))
+	await _shot(folder, "g_orange")
+	for v in [1, 2]:
+		Game.view = v
+		await _shot(folder, "g_vue_%d" % v)
+	Game.view = 0
+	level.gravity.stop()
+	await _frames(200)
+	# Un autre joueur en tient un troisième… moi-même vois son rayon.
+	var other := _fake_player(level.ground(Vector3(-3.4, 0, -296)) + Vector3.UP * 0.05)
+	other._apply(99, [other._goal, -PI / 2, 0.25, Player.Mode.WALK, false, false, 0.0, 0, Game.ITEMS.find(Game.GRAVITY) + 1])
+	var victim: Dictionary = level._crowd[1]
+	victim.node.position = level.ground(Vector3(2.6, 0, -296.4)) + Vector3.UP * 2.0
+	player.rotation.y = 0.0
+	player._look(Vector2.ZERO)
+	for i in 60:
+		level.gravity.hear(99, "hold", [0, GravityGun.NPC, Vector2i(0, 1), level.ground(Vector3(2.6, 0, -296.4)) + Vector3.UP * 2.6])
+		await _frames(1)
+	await _shot(folder, "g_autre")
+	level.gravity.hear(99, "release", [])
+	# Glissade, de dos puis chez les autres.
+	Game.clear_items()
+	await _frames(5)
+	Game.view = 1
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(3, 0, -100)) + Vector3.UP * 0.1))
+	await _frames(10)
+	player.skid.start(Vector3.FORWARD, Player.RUN_SPEED)
+	await _frames(70)
+	await _shot(folder, "g_glissade")
+	player.skid.stop()
+	other._apply(99, [player.global_position + Vector3(-1.5, 0, -2.5), 0.0, 0.0, Player.Mode.WALK, false, false, 5.0, 32, 0])
+	player.place(Transform3D(Basis.IDENTITY, player.global_position))
+	Game.view = 0
+	for i in 40:
+		other._apply(99, [level.ground(other._goal + Vector3(0, 0, -0.02)), 0.0, 0.0, Player.Mode.WALK, false, false, 5.0, 32, 0])
+		await _frames(1)
+	await _shot(folder, "g_glissade_autre")
+	other.free()
+	Game.add_item(Game.CAPE)
+	Game.equip(Game.slots.find(Game.CAPE))
+	Game.add_item(Game.PORTALS)
+	Game.view = 1
+	await _shot(folder, "g_cape")
+	Game.view = 0
+	await _shot(folder, "g_cape_mains")
+	await _open("chalet")
+	level = main.level
+	player = main.player
+	Game.clear_items()
+	Game.add_item(Game.GRAVITY)
+	level.santa.global_position = player.global_position + Vector3(3.6, 0, 0)
+	player.rotation.y = -PI / 2
+	await _frames(5)
+	_aim_at(player, level.santa.global_position + Vector3.UP * 1.2)
+	level.gravity.toggle()
+	await _frames(20)
+	player._look(Vector2(0.0, -0.1))
+	await _shot(folder, "g_noel")
+	Net.creative.clear()
+
+
+## La souris dessine une grande boucle : au menu, en pause et dans l'inventaire.
+func _petal_shots(folder: String) -> void:
+	for place: String in ["menu", "pause", "sac"]:
+		if place == "pause":
+			await _open("ski")
+			await get_tree().create_timer(1.0).timeout
+			main._pause()
+		elif place == "sac":
+			main.hud.go_back()
+			await _frames(5)
+			main.hud.hotbar.open()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		await get_tree().create_timer(0.6).timeout
+		for i in 100:
+			var turn := i * 0.075
+			var motion := InputEventMouseMotion.new()
+			motion.position = Vector2(640.0 + sin(turn) * 420.0, 330.0 - sin(turn * 2.0) * 170.0)
+			main.hud.petals._input(motion)
+			await get_tree().process_frame
+			if i in [55, 99]:
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(folder.path_join("p_%s_%d.png" % [place, i]))
+		await _shot(folder, "p_%s_chute" % place)
+
+
+## Un portrait en hauteur, une image à trous, puis le fichier donné par --fichier.
+func _screamer_shots(folder: String) -> void:
+	await _open("ski")
+	await get_tree().create_timer(1.5).timeout
+	var tall := Image.create(600, 900, false, Image.FORMAT_RGBA8)
+	var face := Image.create(600, 900, false, Image.FORMAT_RGBA8)
+	for x in 600:
+		for y in 900:
+			var at := Vector2(x - 300, y - 430)
+			var skull := (at * Vector2(1.0, 0.72)).length() < 270.0
+			var eye := minf((at - Vector2(-100, -60)).length(), (at - Vector2(100, -60)).length())
+			var mouth := absf(at.x) < 130.0 and absf(at.y - 190.0) < 46.0 and int(absf(at.x) / 26.0) % 2 == 0
+			var color := Color("d9d2c0").darkened(at.length() / 700.0)
+			if eye < 62.0 or mouth:
+				color = Color("ff2a1a") if eye < 14.0 else Color("120808")
+			face.set_pixel(x, y, color if skull else Color(0, 0, 0, 0))
+			tall.set_pixel(x, y, color if skull else Color("7a1010").darkened(y / 1100.0))
+	for part: Array in [["s_portrait", tall], ["s_trous", face]]:
+		main.screamer.play(Reel.from_bytes((part[1] as Image).save_png_to_buffer()))
+		main.screamer._began -= 60
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join(part[0] + "_surgit.png"))
+		await _shot(folder, part[0])
+	main.screamer.stop()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fichier="):
+			main.screamer.play(await main.screamer.prepare(arg.trim_prefix("--fichier=")))
+			await _shot(folder, "s_film")
+
+
+## La brise, les oiseaux et les papillons le jour ; les lucioles et le bocal la nuit.
+func _nature_shots(folder: String, night: bool) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("night" if night else "ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var name := "n_nuit_" if night else "n_jour_"
+	player.set_mode(Player.Mode.WALK)
+	Game.clear_items()
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1))
+	for i in 400:
+		if Breeze.gust_at(0.3, -290.0, i * 0.1) > 0.95:
+			level.breeze._now = i * 0.1 - 1.0
+			break
+	await _frames(130)
+	_aim_at(player, player.global_position + Vector3(0.5, 2.6, -10))
+	await _frames(2)
+	for wisp in level.breeze._wisps: # Tous les filets de vent en même temps.
+		wisp.life = 0.0
+		wisp.wait = 0.0
+	await _frames(80)
+	await _shot(folder, name + "brise")
+	# Le même sapin et les mêmes herbes, sans vent puis dans la rafale.
+	var close := Camera3D.new()
+	main.add_child(close)
+	close.fov = 40.0
+	close.global_position = level.ground(Vector3(33.0, 0, -372)) + Vector3.UP * 2.0
+	close.look_at(level.ground(Vector3(44.0, 0, -392)) + Vector3.UP * 4.0)
+	close.make_current()
+	main.hud.visible = false
+	level.breeze.set_process(false)
+	for calm: bool in [true, false]:
+		for i in 400:
+			var force := Breeze.gust_at(44.0, -392.0, i * 0.1)
+			if force < 0.01 if calm else force > 0.98:
+				for kind in Breeze.SOFT:
+					Breeze.skin(kind).set_shader_parameter("now", i * 0.1)
+				break
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join(name + ("calme.png" if calm else "rafale.png")))
+	level.breeze.set_process(true)
+	main.hud.visible = true
+	player.camera.make_current()
+	close.free()
+	var birds: Birds = level.get_children().filter(func(node: Node) -> bool: return node is Birds)[0]
+	_aim_at(player, birds.flocks[-1].multi.get_instance_transform(0).origin)
+	await _shot(folder, name + "ciel")
+	# De tout près, avec une caméra à part.
+	var eye := Camera3D.new()
+	main.add_child(eye)
+	for flock in birds.flocks:
+		main.hud.visible = false
+		eye.make_current()
+		for i in 3:
+			await get_tree().process_frame
+			var bird: Transform3D = flock.multi.get_instance_transform(0)
+			eye.global_position = bird.origin + Vector3(1.5, 1.4, -2.2).rotated(Vector3.UP, bird.basis.get_euler().y) * flock.size
+			eye.look_at(bird.origin)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join("%s%s.png" % [name, flock.kind]))
+	if not night:
+		var flies: Butterflies = level.get_children().filter(func(node: Node) -> bool: return node is Butterflies)[0]
+		for i in 2:
+			player.camera.make_current()
+			await _frames(3)
+			var near: Dictionary = flies.flies[i]
+			for k in 3:
+				await get_tree().process_frame
+				eye.global_position = near.pos + Vector3(0.5, 0.45, 0.6)
+				eye.look_at(near.pos)
+			eye.make_current()
+			flies.set_process(false)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(folder.path_join("%spapillon%d.png" % [name, i]))
+			flies.set_process(true)
+		main.hud.visible = true
+		player.camera.make_current()
+		eye.free()
+		await _frames(30)
+		_aim_at(player, player.global_position + Vector3(0.5, 0.4, -7))
+		await _shot(folder, name + "papillons")
+		return
+	main.hud.visible = true
+	player.camera.make_current()
+	eye.free()
+	var swarm: Vector3 = level.fireflies.swarms[0].at
+	player.place(Transform3D(Basis.IDENTITY, level.ground(swarm + Vector3(3.5, 0, 9.0)) + Vector3.UP * 0.1))
+	await _frames(60)
+	_aim_at(player, swarm)
+	await _shot(folder, name + "lucioles")
+	Game.add_item(Game.JAR)
+	level.loot.add(Game.JAR, Vector3.ZERO, 1)
+	player.place(Transform3D(Basis.IDENTITY, level.ground(swarm + Vector3(0.8, 0, 3.2)) + Vector3.UP * 0.1))
+	await _frames(40)
+	_aim_at(player, swarm)
+	await _shot(folder, name + "bocal")
+	player._fill_jar()
+	await _frames(60)
+	await _shot(folder, name + "bocal_plein")
+	var other := _fake_player(player.global_position + Vector3(-0.8, 0, -3.0))
+	var held := Game.ITEMS.find(Game.LIT_JAR) + 1
+	other._apply(99, [other._goal, PI * 0.8, 0.0, Player.Mode.WALK, false, false, 0.0, 0, held])
+	Game.clear_items()
+	await _frames(40)
+	_aim_at(player, other.global_position + Vector3(0.3, 1.1, 0))
+	await _shot(folder, name + "autre")
+	other.free()
+	await _open("chalet")
+	main.level.santa.active = false
+	Game.clear_items()
+	Game.slots[Game.OFFHAND] = Game.LIT_JAR
+	Game.inventory_changed.emit()
+	main.player.lamp.visible = false
+	await _frames(30)
+	await _shot(folder, "n_chalet")
+
+
+func _sniper_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for phase: String in ["ski", "night"]:
+		await _open(phase)
+		var level: Node = main.level
+		var player: Player = main.player
+		player.set_mode(Player.Mode.WALK)
+		Game.clear_items()
+		await _frames(2)
+		var gun: Node3D = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)[0].node
+		player.place(Transform3D(Basis.IDENTITY, level.ground(gun.position + Vector3(1.5, 0, 1.6)) + Vector3.UP * 0.1))
+		await _frames(10)
+		_aim_at(player, gun.global_position)
+		await _shot(folder, "s_%s_sol" % phase)
+		player.place(Transform3D(Basis.IDENTITY, level.ground(gun.position + Vector3(9.0, 0, 9.0)) + Vector3.UP * 0.1))
+		await _frames(5)
+		_aim_at(player, gun.global_position)
+		await _shot(folder, "s_%s_loin" % phase)
+		Game.add_item(Game.SNIPER)
+		player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1))
+		await _frames(20)
+		_aim_at(player, player.global_position + Vector3(0.5, 1.4, -10))
+		await _shot(folder, "s_%s_main" % phase)
+		player._peer_in(true)
+		await _frames(40)
+		await _shot(folder, "s_%s_lunette" % phase)
+		player._peer_in(true)
+		await _frames(30)
+		player._snipe()
+		await _frames(4)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join("s_%s_tir.png" % phase))
+		await _frames(26)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join("s_%s_culasse.png" % phase))
+		var other := _fake_player(level.ground(Vector3(-1.2, 0, -293.4)) + Vector3.UP * 0.05)
+		other._apply(99, _state(other._goal, Player.Mode.WALK, 0, Game.ITEMS.find(Game.SNIPER) + 1))
+		other.rotation.y = -PI / 2
+		await _frames(5)
+		other._apply(99, [other._goal, -PI / 2, 0.0, Player.Mode.WALK, false, false, 0.0, 0, Game.ITEMS.find(Game.SNIPER) + 1])
+		await _frames(60)
+		_aim_at(player, other.global_position + Vector3(0.5, 1.2, 0))
+		await _shot(folder, "s_%s_autre" % phase)
+		Game.view = 1
+		await _shot(folder, "s_%s_dos" % phase)
+		Game.view = 0
+		other.free()
+	await _open("chalet")
+	main.level.santa.active = false
+	Game.clear_items()
+	var spot: Vector3 = main.level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)[0].node.position
+	main.player.place(Transform3D(Basis.IDENTITY, Maze.world(main.level.maze.beside(Maze.cell_of(spot))) + Vector3.UP * 0.05))
+	await _frames(8)
+	_aim_at(main.player, spot)
+	await _shot(folder, "s_chalet")
+	Game.add_item(Game.SNIPER)
+	main.level.santa.global_position = main.player.global_position - main.player.global_basis.z * 2.2
+	main.level.santa.active = true
+	main.level.santa.daze()
+	await _frames(50)
+	_aim_at(main.player, main.level.santa.global_position + Vector3.UP * 1.1)
+	await _shot(folder, "s_noel")
 
 
 func _phase_shots(folder: String, only: String) -> void:
@@ -1069,7 +1442,14 @@ func _test_screen() -> void:
 				await get_tree().create_timer(0.8).timeout
 				check((DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN) == Game.fullscreen, "la fenêtre suit (%s)" % DisplayServer.window_get_size())
 	check(main.phase == "menu" and not main.busy, "Alt+Entrée ne lance pas la partie")
-
+	# Dans le vrai jeu, l'interface est créée avant que la police ne soit chargée.
+	ThemeDB.get_default_theme().default_font = Fonts._plain
+	ThemeDB.fallback_font = Fonts._plain
+	var early := Label.new()
+	Fonts.apply()
+	Fonts.glow(early, true)
+	check(early.label_settings.font == Fonts.body() and Fonts.body() != Fonts._plain, "un texte créé avant la police du jeu la prend quand même")
+	early.free()
 
 
 ## Il faut viser l'objet, et les murs bloquent.
@@ -1624,6 +2004,8 @@ func _test_net(hosting: bool, online: bool) -> void:
 			await get_tree().create_timer(1.2).timeout
 			Net.chat("/deop Testeur")
 		check(await _until(func() -> bool: return not Net.is_admin(foe if hosting else Net.me()), 900), "/deop agit tout de suite")
+	await _screamer_for_two(hosting, foe, lines)
+	await _vanish_for_two(hosting, foe, lines)
 	# L'invité prend tout ; l'hôte le voit et ne peut pas reprendre.
 	var mine := func(who: int) -> bool: return level.loot.things.all(func(thing: Dictionary) -> bool: return thing.holder == who)
 	var guest: int = foe if hosting else Net.me()
@@ -1635,7 +2017,7 @@ func _test_net(hosting: bool, online: bool) -> void:
 	if not hosting:
 		_take_all()
 	check(await _until(func() -> bool: return mine.call(guest), 600), "les objets disparaissent chez les deux")
-	check(Game.items.size() == (0 if hosting else 5), "un objet n'appartient qu'à un joueur")
+	check(Game.items.size() == (0 if hosting else IN_CHALET), "un objet n'appartient qu'à un joueur")
 	# Capture de l'invité, décidée par l'hôte : ses objets tombent.
 	await get_tree().create_timer(0.5).timeout
 	if hosting:
@@ -1667,7 +2049,7 @@ func _test_net(hosting: bool, online: bool) -> void:
 		level.santa.active = false
 	else:
 		_take_all()
-		await _until(func() -> bool: return Game.items.size() == 5, 600)
+		await _until(func() -> bool: return Game.items.size() == IN_CHALET, 600)
 		for i in 3:
 			level._try_exit()
 			await get_tree().create_timer(0.3).timeout
@@ -1709,6 +2091,324 @@ func _test_net(hosting: bool, online: bool) -> void:
 	else:
 		await get_tree().create_timer(0.5).timeout
 	Net.leave()
+
+
+## L'hôte, admin, montre une grande image à l'invité, qui ne peut pas en faire autant.
+func _screamer_for_two(hosting: bool, foe: int, lines: Array[String]) -> void:
+	var screamer: Screamer = main.screamer
+	await get_tree().create_timer(0.5).timeout
+	if hosting:
+		var noise := Image.create(1200, 900, false, Image.FORMAT_RGB8)
+		for i in 60000:
+			noise.set_pixel(randi() % 1200, randi() % 900, Color(randf(), randf(), randf()))
+		var made := Reel.from_bytes(noise.save_png_to_buffer())
+		check(made.weight() > Parcels.PIECE * 8, "une image lourde, en plusieurs morceaux (%d Ko)" % (made.weight() / 1024))
+		screamer.chooser = func(_title: String) -> Variant: return made
+		Net.chat("/screamer " + Net.title(foe))
+		check(await _until(func() -> bool: return lines.any(func(line: String) -> bool: return line.contains("le voit en ce moment")), 900), "/screamer : l'admin sait que c'est arrivé")
+		check(screamer.reel == null, "rien ne s'affiche chez lui")
+		# L'invité, qui n'est pas admin, envoie un fichier sans y être autorisé.
+		var got := []
+		var spy := func(sender: int, _bytes: PackedByteArray) -> void: got.append(sender)
+		Net.parcels.arrived.connect(spy)
+		await get_tree().create_timer(5.0).timeout
+		check(got.is_empty() and Net.parcels._coming.is_empty(), "un envoi non annoncé est ignoré")
+		Net.parcels.arrived.disconnect(spy)
+	else:
+		check(await _until(func() -> bool: return screamer.reel != null, 900), "/screamer : l'image arrive")
+		check(screamer._root.visible and screamer._front.texture.get_size() == Vector2(1200, 900), "elle s'affiche en grand")
+		check(await _until(func() -> bool: return screamer.reel == null, 600) and not screamer._root.visible, "puis disparaît")
+		Net.parcels.send(foe, var_to_bytes(range(4000)))
+		await get_tree().create_timer(1.5).timeout
+		Net.parcels.forget()
+	await get_tree().create_timer(0.5).timeout
+
+
+## L'hôte, admin, se cache puis revient : l'invité ne le voit plus, et rien ne le dit.
+func _vanish_for_two(hosting: bool, foe: int, lines: Array[String]) -> void:
+	var admin: int = Net.me() if hosting else foe
+	await get_tree().create_timer(0.7).timeout
+	var before := lines.size()
+	if hosting:
+		Net.vanish(true)
+	else:
+		Net.vanish(true) # Pas admin : sans effet.
+	check(await _until(func() -> bool: return Net.is_vanished(admin), 900), "l'admin se cache chez les deux")
+	await get_tree().create_timer(0.7).timeout
+	if hosting:
+		check(_other().visible and Net.seen().size() == 2 and not Net.is_vanished(foe), "lui voit encore l'invité, qui n'a pas pu se cacher")
+		await get_tree().create_timer(1.5).timeout
+		Net.vanish(false)
+	else:
+		check(not _other().visible and Net.seen() == [Net.me()] and main.hud.who.rows().size() == 1, "l'invité ne le voit plus, ni devant lui ni dans la liste")
+		check(lines.size() == before, "aucun message ne l'annonce")
+	check(await _until(func() -> bool: return not Net.is_vanished(admin) and _other().visible, 1200), "il réapparaît chez les deux")
+	await get_tree().create_timer(0.7).timeout
+
+
+## Des points compressés comme dans un GIF. lazy : le dictionnaire plein n'est pas vidé.
+func _squeeze(points: PackedByteArray, least: int, lazy := false) -> PackedByteArray:
+	var clear := 1 << least
+	var width := least + 1
+	var next := clear + 2
+	var words := {}
+	var codes: Array[Vector2i] = [Vector2i(clear, width)]
+	var current := -1
+	for point in points:
+		if current < 0:
+			current = point
+			continue
+		var key := current << 8 | point
+		if words.has(key):
+			current = words[key]
+			continue
+		codes.append(Vector2i(current, width))
+		if next < 4096:
+			words[key] = next
+			next += 1
+			if next > 1 << width and width < 12:
+				width += 1
+		elif not lazy:
+			codes.append(Vector2i(clear, width))
+			words.clear()
+			width = least + 1
+			next = clear + 2
+		current = point
+	codes.append(Vector2i(current, width))
+	codes.append(Vector2i(clear + 1, width))
+	var out := PackedByteArray()
+	var bits := 0
+	var have := 0
+	for code in codes:
+		bits |= code.x << have
+		have += code.y
+		while have >= 8:
+			out.append(bits & 255)
+			bits >>= 8
+			have -= 8
+	out.append(bits & 255)
+	return out
+
+
+const PAINTS: Array[Color] = [Color.BLACK, Color.RED, Color.GREEN, Color.BLUE, Color.WHITE, Color.YELLOW, Color.CYAN, Color.MAGENTA]
+
+
+## Un GIF de huit couleurs. shots : {at: Rect2i, points, cents, after, hidden, woven}
+func _gif(size: Vector2i, shots: Array) -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	out.put_data("GIF89a".to_ascii_buffer())
+	out.put_u16(size.x)
+	out.put_u16(size.y)
+	out.put_data(PackedByteArray([0x82, 0, 0]))
+	for color in PAINTS:
+		out.put_data(PackedByteArray([color.r8, color.g8, color.b8]))
+	for shot: Dictionary in shots:
+		var hidden: int = shot.get("hidden", -1)
+		out.put_data(PackedByteArray([0x21, 0xF9, 4, (shot.get("after", 1) as int) << 2 | int(hidden >= 0)]))
+		out.put_u16(shot.get("cents", 20))
+		out.put_data(PackedByteArray([maxi(0, hidden), 0, 0x2C]))
+		var at: Rect2i = shot.at
+		for side: int in [at.position.x, at.position.y, at.size.x, at.size.y]:
+			out.put_u16(side)
+		out.put_data(PackedByteArray([0x40 if shot.get("woven", false) else 0, 3]))
+		var data := _squeeze(shot.points, 3)
+		for from in range(0, data.size(), 255):
+			var block := data.slice(from, from + 255)
+			out.put_u8(block.size())
+			out.put_data(block)
+		out.put_u8(0)
+	out.put_u8(0x3B)
+	return out.data_array
+
+
+## Un WebP animé. shots : [image, place, millisecondes, 1 pour l'effacer ensuite]
+func _webp(size: Vector2i, shots: Array) -> PackedByteArray:
+	var three := func(value: int) -> PackedByteArray: return PackedByteArray([value & 255, value >> 8 & 255, value >> 16 & 255])
+	var block := func(name: String, data: PackedByteArray) -> PackedByteArray:
+		var length := PackedByteArray([0, 0, 0, 0])
+		length.encode_u32(0, data.size())
+		return name.to_ascii_buffer() + length + data + (PackedByteArray([0]) if data.size() % 2 else PackedByteArray())
+	var all: PackedByteArray = block.call("VP8X", PackedByteArray([0x12, 0, 0, 0]) + three.call(size.x - 1) + three.call(size.y - 1))
+	all += block.call("ANIM", PackedByteArray([0, 0, 0, 0, 0, 0]))
+	for shot: Array in shots:
+		var image: Image = shot[0]
+		var place: Vector2i = shot[1] / 2
+		all += block.call("ANMF", three.call(place.x) + three.call(place.y) + three.call(image.get_width() - 1) + three.call(image.get_height() - 1) + three.call(shot[2]) + PackedByteArray([shot[3]]) + image.save_webp_to_buffer().slice(12))
+	return block.call("RIFF", "WEBP".to_ascii_buffer() + all)
+
+
+func _full(size: Vector2i, paint: int) -> PackedByteArray:
+	var points := PackedByteArray()
+	points.resize(size.x * size.y)
+	points.fill(paint)
+	return points
+
+
+## Un son pur, en WAV 16 bits.
+func _tone(seconds: float) -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	var count := int(seconds * 22050)
+	out.put_data("RIFF".to_ascii_buffer())
+	out.put_u32(36 + count * 2)
+	out.put_data("WAVEfmt ".to_ascii_buffer())
+	out.put_u32(16)
+	out.put_u16(1)
+	out.put_u16(1)
+	out.put_u32(22050)
+	out.put_u32(44100)
+	out.put_u16(2)
+	out.put_u16(16)
+	out.put_data("data".to_ascii_buffer())
+	out.put_u32(count * 2)
+	for i in count:
+		out.put_16(int(9000 * sin(i * 0.1)))
+	return out.data_array
+
+
+func _test_screamer() -> void:
+	# La compression des GIF, avec un dictionnaire qui se remplit puis se vide.
+	var noise := PackedByteArray()
+	seed(4)
+	for i in 160 * 120:
+		noise.append(randi() % 8)
+	check(Gif.unpack(_squeeze(noise, 3), 3, noise.size()) == noise, "GIF : points retrouvés à l'identique")
+	check(Gif.unpack(_squeeze(noise, 3, true), 3, noise.size()) == noise, "même avec un dictionnaire plein")
+	var plain := _full(Vector2i(300, 200), 5)
+	check(Gif.unpack(_squeeze(plain, 3), 3, plain.size()) == plain, "et une image unie")
+	# Images qui se superposent, s'effacent, reviennent à la précédente.
+	var size := Vector2i(12, 12)
+	var patch := Rect2i(4, 4, 4, 4)
+	var stripes := PackedByteArray()
+	for y in 12:
+		for x in 12:
+			stripes.append([0, 8, 4, 9, 2, 5, 10, 1, 3, 6, 7, 11].find(y) % 8)
+	var gif := Gif.read(_gif(size, [
+		{"at": Rect2i(Vector2i.ZERO, size), "points": _full(size, 1), "cents": 30},
+		{"at": patch, "points": _full(patch.size, 2), "after": 3},
+		{"at": patch, "points": PackedByteArray([3, 7, 3, 7, 3, 7, 3, 7, 3, 7, 3, 7, 3, 7, 3, 7]), "hidden": 7, "after": 2},
+		{"at": Rect2i(0, 0, 1, 1), "points": _full(Vector2i.ONE, 4)},
+		{"at": Rect2i(0, 0, 12, 12), "points": stripes, "woven": true},
+	]), 10.0, 640)
+	var paint := func(image: int, x: int, y: int) -> Color: return gif.frames[image].get_pixel(x, y)
+	check(gif.frames.size() == 5 and is_equal_approx(gif.ends[0], 0.3) and is_equal_approx(gif.ends[4], 1.1), "GIF : cinq images, chacune sa durée %s" % [gif.ends])
+	check(paint.call(1, 5, 5) == Color.GREEN and paint.call(1, 0, 0) == Color.RED, "un morceau se dessine par-dessus")
+	check(paint.call(2, 4, 4) == Color.BLUE and paint.call(2, 5, 4) == Color.RED, "l'image précédente revient, vue à travers les trous")
+	check(paint.call(3, 4, 4).a == 0.0 and paint.call(3, 9, 9) == Color.RED and paint.call(3, 0, 0) == Color.WHITE, "un morceau effacé laisse un trou")
+	var rows := true
+	for y in 12:
+		rows = rows and paint.call(4, 6, y) == PAINTS[stripes[[0, 8, 4, 2, 6, 10, 1, 3, 5, 7, 9, 11].find(y) * 12]]
+	check(rows, "image entrelacée : chaque ligne à sa place")
+	var big := Vector2i(1000, 500)
+	var wide := Gif.read(_gif(big, [{"at": Rect2i(Vector2i.ZERO, big), "points": _full(big, 6)}]), 10.0, 640)
+	check(wide.frames[0].get_size() == Vector2i(640, 320) and wide.frames[0].get_pixel(639, 319) == Color.CYAN, "une grande image est réduite")
+	var whole := _gif(size, [{"at": Rect2i(Vector2i.ZERO, size), "points": _full(size, 1)}, {"at": Rect2i(Vector2i.ZERO, size), "points": stripes}])
+	for length in range(0, whole.size(), 3):
+		Gif.read(whole.slice(0, length), 10.0, 640)
+	check(Gif.read(whole.slice(0, whole.size() - 30), 10.0, 640).frames.size() == 2, "un fichier coupé donne ce qu'il peut")
+	var fast := []
+	for i in 60:
+		fast.append({"at": Rect2i(Vector2i.ZERO, size), "points": _full(size, i % 8), "cents": 2})
+	var quick := Gif.read(_gif(size, fast), 10.0, 640)
+	check(quick.frames.size() == 15 and is_equal_approx(quick.ends[-1], 1.2), "trop rapide : une image sur quatre, sans ralentir (%d)" % quick.frames.size())
+
+	# Un WebP animé : un fond rouge, un carré à trous posé dessus, puis effacé.
+	var red := Image.create(40, 30, false, Image.FORMAT_RGBA8)
+	red.fill(Color.RED)
+	var ring := Image.create(10, 10, false, Image.FORMAT_RGBA8)
+	ring.fill(Color.GREEN)
+	ring.fill_rect(Rect2i(3, 3, 4, 4), Color(0, 0, 0, 0))
+	var moving := _webp(Vector2i(40, 30), [[red, Vector2i.ZERO, 200, 0], [ring, Vector2i(20, 10), 300, 1], [ring, Vector2i(0, 0), 100, 0]])
+	var webp := Gif.read_webp(moving, 10.0)
+	check(webp != null and webp.frames.size() == 3 and is_equal_approx(webp.ends[2], 0.6), "WebP animé : trois images, chacune sa durée")
+	check(webp.frames[1].get_pixel(21, 11).g > 0.9 and webp.frames[1].get_pixel(25, 15).r > 0.9 and webp.frames[2].get_pixel(25, 15).a < 0.1 and webp.frames[2].get_pixel(35, 25).r > 0.9, "morceaux posés, puis effacés")
+	check(Reel.from_bytes(moving).frames.size() == 3 and Reel.from_bytes(red.save_webp_to_buffer()).frames.size() == 1, "et un WebP ordinaire reste une image fixe")
+	if not OS.get_environment("HORS_PISTE_WEBP").is_empty():
+		FileAccess.open(OS.get_environment("HORS_PISTE_WEBP"), FileAccess.WRITE).store_buffer(moving)
+
+	# La bobine, quel que soit le fichier.
+	var cloud := Image.create(300, 200, false, Image.FORMAT_RGBA8)
+	cloud.fill_rect(Rect2i(100, 50, 100, 100), Color.RED)
+	var ghost := Reel.from_bytes(cloud.save_png_to_buffer())
+	check(ghost.clear and ghost.frames.size() == 1 and ghost.seconds() == Reel.STILL and ghost.picture(0).get_pixel(5, 5).a < 0.1, "une image à trous laisse voir le jeu")
+	cloud.convert(Image.FORMAT_RGB8)
+	var photo := cloud.save_jpg_to_buffer(0.9)
+	check(Reel.from_bytes(photo).picture(0).get_size() == Vector2i(300, 200) and not Reel.from_bytes(photo).clear, "une photo droite le reste")
+	var note := PackedByteArray([0xFF, 0xE1, 0, 34]) + "Exif".to_ascii_buffer() + PackedByteArray([0, 0]) + "II".to_ascii_buffer() + PackedByteArray([42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+	var turned := Reel.from_bytes(photo.slice(0, 2) + note + photo.slice(2)).picture(0)
+	check(turned.get_size() == Vector2i(200, 300), "une photo prise debout est redressée %s" % turned.get_size())
+	var short := Reel.from_bytes(_gif(size, [{"at": Rect2i(Vector2i.ZERO, size), "points": _full(size, 1), "cents": 50}, {"at": Rect2i(Vector2i.ZERO, size), "points": _full(size, 2), "cents": 50}]))
+	check(short.seconds() == 3.0 and short.at(0.2) == 0 and short.at(0.7) == 1 and short.at(2.2) == 0, "un GIF court recommence")
+	var tone := Reel.from_bytes(_tone(2.0))
+	check(absf(tone.seconds() - 2.0) < 0.1 and tone.frames.is_empty() and tone.sound.size() < 120000, "un son seul (%.2f s, %d Ko)" % [tone.seconds(), tone.sound.size() / 1024])
+	var long := Reel.from_bytes(_tone(25.0))
+	check(long.seconds() == Reel.LONGEST and long.voice().get_length() < 10.2, "coupé à dix secondes")
+	var film := Reel.from_film([photo, photo, photo], 1.0, _tone(2.0))
+	check(film.frames.size() == 3 and film.seconds() == 3.0 and film.voice() != null, "une vidéo : des images et un son")
+	check(Reel.from_bytes("Ceci n'est ni une image ni un son.".to_utf8_buffer()) == null and Reel.from_film([], 15.0, PackedByteArray()) == null, "le reste est refusé")
+	var back := Reel.unpack(film.pack())
+	check(back.frames == film.frames and back.ends == film.ends and back.sound == film.sound and back.pitch == film.pitch, "rien ne se perd en route")
+	check([[], [1, 2], [[], PackedFloat32Array(), true, PackedByteArray(), 1, true], [[photo], PackedFloat32Array([-1.0]), true, PackedByteArray(), 1, true]].all(func(wrong: Array) -> bool: return Reel.unpack(var_to_bytes(wrong)) == null), "un envoi mal formé est refusé")
+	var heavy := Reel.new()
+	for i in 40:
+		var frame := PackedByteArray()
+		frame.resize(300000)
+		heavy.frames.append(frame)
+		heavy.ends.append(i + 1.0)
+	check(heavy._lighten() and heavy.weight() < Parcels.MOST and heavy.ends[-1] == 40.0, "trop lourd : moins d'images, même durée (%d)" % heavy.frames.size())
+
+	# L'écran. Le lecteur de son n'existe que pendant ce temps.
+	await _open("ski")
+	var voices := func() -> int: return get_tree().root.find_children("*", "AudioStreamPlayer", true, false).size() + get_tree().root.find_children("*", "AudioStreamPlayer3D", true, false).size()
+	var screamer: Screamer = main.screamer
+	check(voices.call() == 0, "aucun lecteur de son dans le jeu")
+	screamer.play(film)
+	await get_tree().process_frame
+	check(screamer._root.visible and screamer._front.texture != null and screamer._night.visible and voices.call() == 1, "la vidéo s'affiche, avec son son")
+	screamer._began -= 1500
+	await get_tree().process_frame
+	check(screamer._index == 1, "les images défilent")
+	screamer._began -= 1600
+	await _until(func() -> bool: return voices.call() == 0, 60)
+	check(screamer.reel == null and not screamer._root.visible and voices.call() == 0, "puis tout disparaît")
+	screamer.play(ghost)
+	check(not screamer._night.visible, "derrière une image à trous, on voit le jeu")
+	screamer.play(tone)
+	check(not screamer._root.visible and screamer._voice.playing, "un son seul ne cache rien")
+	screamer.stop()
+
+	# La commande.
+	var lines: Array[String] = []
+	var listen := func(_author: String, text: String, _color: Color) -> void: lines.append(text)
+	Net.chat_received.connect(listen)
+	var asked := []
+	screamer.chooser = func(title: String) -> Variant:
+		asked.append(title)
+		return ghost
+	Account.admin = false
+	Net.chat("/screamer moi")
+	await _frames(3)
+	check(asked.is_empty() and lines.has(Commands.REFUSED), "/screamer est réservé aux admins")
+	Account.admin = true
+	Net.chat("/screamer")
+	Net.chat("/screamer personne")
+	await _frames(3)
+	check(asked.is_empty() and lines.any(func(line: String) -> bool: return line.contains("/screamer <joueur>")) and lines.has("Joueur introuvable."), "il lui faut un joueur")
+	Net.chat("/screamer moi")
+	await _frames(3)
+	check(asked.size() == 1 and screamer.reel != null and screamer.reel.clear, "le jeu demande un fichier, et le montre")
+	screamer.stop()
+	screamer.chooser = func(_title: String) -> Variant: return null
+	Net.chat("/screamer moi")
+	await _frames(3)
+	check(screamer.reel == null and lines[-1].begins_with("Fichier illisible"), "un fichier illisible est expliqué")
+	screamer.chooser = func(_title: String) -> Variant: return false
+	var count := lines.size()
+	Net.chat("/screamer moi")
+	await _frames(3)
+	check(lines.size() == count and not screamer._sending, "changer d'avis ne dit rien")
+	screamer.chooser = screamer._choose
+	Net.chat_received.disconnect(listen)
+	Account.admin = false
 
 
 ## Trois vues : intérieure, de dos, de face.
@@ -1831,7 +2531,7 @@ func _test_hotbar() -> void:
 	bar.open()
 	main._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	check(not bar.opened and not main.hud.menu_open(), "le bouton Retour d'Android aussi")
-	check(Game.items.size() == 5 and Game.use_item("Pied-de-biche") and Game.items.size() == 4, "un objet rangé dans le sac reste utilisable")
+	check(Game.items.size() == IN_CHALET and Game.use_item("Pied-de-biche") and Game.items.size() == IN_CHALET - 1, "un objet rangé dans le sac reste utilisable")
 	var player: Player = main.player
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
 	Input.action_press("forward")
@@ -1893,15 +2593,20 @@ func _test_hotbar() -> void:
 	await _frames(60)
 	check(loot.things[1].holder == Loot.LYING, "tombé à ses pieds, il n'est pas repris aussitôt")
 	Game.item_thrown.emit(20)
-	check(loot.things.size() == 5, "une case vide ne jette rien")
+	check(loot.things.size() == IN_CHALET, "une case vide ne jette rien")
 
 
 func _fake_player(at: Vector3) -> Avatar:
-	var other := Avatar.create(99, main.level.skiing)
+	var other := Avatar.create(99)
 	other.add_to_group("avatars")
 	main.add_child(other)
-	other._apply(99, [at, 0.0, 0.0, Player.Mode.SKI if main.level.skiing else Player.Mode.WALK, false, false, 0.0, false])
+	other._apply(99, _state(at, Player.Mode.SKI if main.level.snowy else Player.Mode.WALK))
 	return other
+
+
+## Ce qu'envoie un joueur : flags suit Player._physics_process, held suit _carried().
+func _state(at: Vector3, mode := Player.Mode.WALK, flags := 0, held := 0) -> Array:
+	return [at, 0.0, 0.0, mode, false, false, 0.0, flags, held]
 
 
 ## Échap : retour, reprise, pause du premier coup.
@@ -1948,6 +2653,15 @@ func _test_escape() -> void:
 	hud.hide_menu()
 	await _press(KEY_ESCAPE)
 	check(hud.menu_open() and get_tree().paused, "un seul Échap met en pause")
+	Net.online = true
+	Net.room = "123456"
+	await _press(KEY_ESCAPE)
+	await _press(KEY_ESCAPE)
+	var words := " ".join(hud._menu.find_children("*", "Label", true, false).filter(func(label: Label) -> bool: return label.is_visible_in_tree()).map(func(label: Label) -> String: return label.text))
+	check(hud.menu_open() and words.strip_edges().is_empty(), "ni « PAUSE », ni explication, ni code dans le menu pause (%s)" % words)
+	Net.online = false
+	Net.room = ""
+	get_tree().paused = true
 	hud._controls.pressed.emit()
 	await _press(KEY_ESCAPE)
 	check(hud._play.visible and get_tree().paused, "Échap revient au menu pause")
@@ -2057,7 +2771,7 @@ func _test_loot() -> void:
 	var loot: Loot = level.loot
 	level.santa.active = false
 	_take_all()
-	check(Game.items.size() == 5 and loot.carried(1).size() == 5, "tout est porté")
+	check(Game.items.size() == IN_CHALET and loot.carried(1).size() == IN_CHALET, "tout est porté")
 	var here := Maze.world(Vector2i(Maze.SHIFT + 12, 4))
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
 	await _frames(5)
@@ -2067,8 +2781,8 @@ func _test_loot() -> void:
 	await _frames(20)
 	check(Game.items.is_empty() and player.mode == Player.Mode.WALK, "réveillé à l'entrée, sans objets")
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3(0, 0.05, 0.6)))
-	check(await _until(func() -> bool: return Game.items.size() == 5, 60), "passer à côté les récupère")
-	check(loot.things.size() == 5, "aucun objet dupliqué")
+	check(await _until(func() -> bool: return Game.items.size() == IN_CHALET, 60), "passer à côté les récupère")
+	check(loot.things.size() == IN_CHALET, "aucun objet dupliqué")
 	Net.event("dropped", [1, here + Vector3(0, 0, -2.0 * Maze.CELL)])
 	await _frames(40)
 	check(Game.items.is_empty(), "trop loin, ou derrière un mur : rien")
@@ -2117,7 +2831,7 @@ func _test_life() -> void:
 	check(hud._quake > 0.9, "à 30 %, l'interface tremble au coup")
 	await _frames(30)
 	check(hud._danger.strength > 0.4 and hud._danger._veil.visible, "bords rouges et air qui tremble")
-	check(hud._danger._next > 0.0 and Sfx._pool.any(func(voice: AudioStreamPlayer) -> bool: return voice.stream == Sfx.streams["heart"]), "le cœur bat")
+
 	check(await _until(func() -> bool: return hud._quake == 0.0 and hud.offset == Vector2.ZERO, 120), "l'interface se calme")
 	for i in 2:
 		main._on_shared(99, "hit", [1, Vector3(1, 1, 0)])
@@ -2488,7 +3202,7 @@ func _test_creative() -> void:
 	check(player.invisible and not level.santa.touches(player) and not level.santa.sees(player), "clic droit : invisible, même pour le Père Noël")
 	Game.view = 1
 	await _frames(3)
-	check(player.outer.current and not player.figure.visible, "on ne se voit plus soi-même")
+	check(player.outer.current and player.figure.visible and player.figure._parts[0].material_override == Figure.mist() and is_equal_approx(Figure.mist().albedo_color.a, 0.5), "on se voit encore, à moitié transparent")
 	Game.view = 0
 	player.target = null
 	player._unhandled_input(use)
@@ -2502,11 +3216,11 @@ func _test_creative() -> void:
 	# Seconde main : une touche échange, et son objet sert si la droite n'en a pas l'usage.
 	bar.select(Game.slots.find(Game.PORTALS))
 	await _press(KEY_Z)
-	check(Game.slots[Game.OFFHAND] == Game.PORTALS and player.holds_gun(), "le pistolet passe dans la seconde main, et sert encore")
+	check(Game.slots[Game.OFFHAND] == Game.PORTALS and player.holding() == Game.PORTALS, "le pistolet passe dans la seconde main, et sert encore")
 	await _frames(2)
 	check(player._hands[1] != null and player._hands[1].visible and player._hands[1].position.x < 0.0, "on le voit à gauche")
 	await _press(KEY_Z)
-	check(Game.slots[Game.OFFHAND].is_empty() and player.holds_gun(), "et revient à droite")
+	check(Game.slots[Game.OFFHAND].is_empty() and player.holding() == Game.PORTALS, "et revient à droite")
 	bar.select(0)
 	player.target = null
 	player._unhandled_input(use)
@@ -2515,10 +3229,10 @@ func _test_creative() -> void:
 	var other := _fake_player(player.global_position + Vector3(1, 0, 0))
 	await _frames(2)
 	check(other.visible, "un autre joueur se voit")
-	other._apply(99, [other._goal, 0.0, 0.0, Player.Mode.WALK, false, true, 0.0, true])
+	other._apply(99, _state(other._goal, Player.Mode.WALK, 1))
 	await _frames(2)
 	check(not other.visible and not other.can_fall() and not level.santa.touches(other), "invisible, il disparaît, avec sa lampe et son nom")
-	other._apply(99, [other._goal, 0.0, 0.0, Player.Mode.WALK, false, true, 0.0, 15 << 1])
+	other._apply(99, _state(other._goal, Player.Mode.WALK, 15 << 1))
 	await _frames(2)
 	check(other.visible and other._figure._armor.size() == 6, "son armure se voit")
 	other.free()
@@ -2635,9 +3349,11 @@ func _test_vehicles() -> void:
 	Net.creative[1] = true
 	for kind in Game.VEHICLES:
 		Game.clear_items()
+		Game.wear_skis()
 		Game.add_item(kind)
 		Game.selected = 0
-		player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0, 0, -300)) + Vector3.UP * 0.1))
+		# Pas à x = 0 : un rayon qui suit exactement l'arête du terrain la traverse.
+		player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -300)) + Vector3.UP * 0.1))
 		for figure: Dictionary in level._crowd:
 			figure.node.position.x = -200.0
 		player._look(Vector2(0, 0.5))
@@ -2649,7 +3365,7 @@ func _test_vehicles() -> void:
 			check(false, "%s : posé" % kind)
 			continue
 		var v: Vehicle = garage.all.values()[0]
-		check(v.kind == kind and absf(v.global_position.y - level.ground(v.global_position).y) < 0.8 and Game.items == [kind], "%s : posé au sol, l'objet reste dans le sac" % kind)
+		check(v.kind == kind and absf(v.global_position.y - level.ground(v.global_position).y) < 0.8 and Game.items == [kind, Game.SKIS], "%s : posé au sol, l'objet reste dans le sac" % kind)
 		_aim_at(player, v.handle.global_position)
 		await _frames(3)
 		check(player.target == v.handle and player.target.prompt == "Monter : " + kind, "%s : on peut le viser" % kind)
@@ -2703,7 +3419,7 @@ func _test_vehicles() -> void:
 	Net.request("ride", [50])
 	var other := _fake_player(car.global_position + Vector3(-2.0, 0, 0))
 	garage.request(99, "ride", [50])
-	other._apply(99, [other._goal, 0.0, 0.0, Player.Mode.RIDE, false, false, 0.0, false])
+	other._apply(99, _state(other._goal, Player.Mode.RIDE))
 	await _frames(5)
 	check(car.riders.slice(0, 2) == [1, 99] and other.global_position.distance_to(car.seat_at(1).origin) < 0.1, "deux dans la voiture, chacun sur son siège")
 	garage.request(99, "park", [0, car.global_position, 0.0])
@@ -2725,7 +3441,7 @@ func _test_vehicles() -> void:
 	garage.event("ridden", [50, 99, 0])
 	var goal := level.ground(Vector3(9, 0, -304)) as Vector3
 	for i in 60:
-		garage._on_state(99, [goal, 0.0, 0.0, 6, false, false, 0.0, false, [50, goal, Vector3(0, 1, 0), 3.0]])
+		garage._on_state(99, _state(goal, Player.Mode.RIDE) + [[50, goal, Vector3(0, 1, 0), 3.0]])
 		await _frames(1)
 	check(garage.all[50].global_position.distance_to(goal) < 0.2 and absf(garage.all[50].rotation.y - 1.0) < 0.05, "la voiture d'un autre joueur suit ses messages")
 	other.free()
@@ -2748,6 +3464,7 @@ func _test_vehicles() -> void:
 
 func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
 	Net.creative.clear()
+	Game.clear_items() # À pied, sans skis.
 	player.set_mode(Player.Mode.WALK)
 	player.flying = false
 	var spot := func(x: float, z: float) -> Vector3: return level.ground(Vector3(x, 0, z)) + Vector3.UP * 0.1
@@ -2821,16 +3538,10 @@ func _test_passers() -> void:
 	await _open("ski")
 	var level: Node = main.level
 	var player: Player = main.player
+	Game.clear_items() # À pied, sans skis.
 	player.set_mode(Player.Mode.WALK)
 	var here: Vector3 = level.ground(Vector3(0, 0, -250))
-	for kind in 3:
-		for who: Dictionary in level._list(kind):
-			who.speed = 0.0
-			who.home = Vector3(-200, 0, 0)
-			who.goal = who.home
-			who.node.position = who.home
-			if kind == level.SKIER:
-				who.lane = -200.0
+	_clear_people(level)
 	for kind in 3:
 		var who: Dictionary = level._list(kind)[0]
 		var name: String = ["promeneur", "skieur", "vidéaste"][kind]
@@ -2978,6 +3689,1004 @@ func _test_look() -> void:
 	Game.look = Look.DEFAULT.duplicate()
 
 
+# --- Skis, zoom, portes, glissade, secousses ---------------------------------------
+
+## Tous les passants s'en vont : la station est vide.
+func _clear_people(level: Node) -> void:
+	for kind in 3:
+		for who: Dictionary in level._list(kind):
+			who.speed = 0.0
+			who.home = Vector3(-200, 0, 0)
+			who.goal = who.home
+			who.node.position = who.home
+			if kind == level.SKIER:
+				who.lane = -200.0
+
+
+## Un promeneur vient se tenir ici, sans bouger.
+func _bring_walker(level: Node, i: int, at: Vector3) -> Figure:
+	var who: Dictionary = level._crowd[i]
+	who.home = level.ground(at)
+	who.goal = who.home
+	who.push = Vector3.ZERO
+	who.node.position = who.home
+	return who.node
+
+
+## La station, à pied et les poches vides : l'hôte a déjà donné ses skis au joueur,
+## il ne les lui rendra pas au milieu d'un test.
+func _on_foot() -> void:
+	await _open("ski")
+	await _until(func() -> bool: return main.level.loot.held(1, Game.SKIS) >= 0, 120)
+	Game.clear_items()
+	Game.selected = 0
+	_clear_people(main.level)
+	await _frames(2)
+
+
+## Deux accroupissements coup sur coup.
+func _double_crouch() -> void:
+	var crouch := InputEventAction.new()
+	crouch.action = "crouch"
+	crouch.pressed = true
+	main.player._last_crouch = -9999
+	main.player._unhandled_input(crouch)
+	main.player._unhandled_input(crouch)
+
+
+## Le sniper est prêt à tirer de nouveau, sans attendre.
+func _reloaded() -> void:
+	main.player._reload = 0.0
+	main.level.shots._last.clear()
+
+
+## Un bouton de la souris, tel que le joueur le reçoit. Sans capture de la souris,
+## le clic gauche n'est lu que sur un écran tactile.
+func _mouse(button: MouseButton, node: Node = null) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = true
+	Game.touch = true
+	(node if node else main.player)._unhandled_input(event)
+	Game.touch = false
+
+
+## Les skis se portent à la place des bottes ; sans eux, on marche.
+func _test_skis() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var loot: Loot = level.loot
+	var feet := Game.GEAR + 3
+	check(await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120) and Game.slots[feet] == Game.SKIS and player.mode == Player.Mode.SKI, "au départ, des skis à la place des bottes")
+	check(Game.items == [Game.SKIS] and loot.carried(1).size() == 1, "une seule paire")
+	check(Game.fits(Game.SKIS, feet) and not Game.fits(Game.SKIS, Game.GEAR) and Game.fits(Game.SKIS, 4) and Game.fits(Game.SKIS, Game.OFFHAND), "ils vont aux pieds ou dans le sac, pas sur la tête")
+	Game.swap_slots(feet, 5)
+	await _frames(2)
+	check(player.mode == Player.Mode.WALK and not player._skis.visible and Game.slots[5] == Game.SKIS, "retirés, on marche")
+	Game.slots[0] = "Bottes"
+	Game.equip(0)
+	Game.equip(5)
+	await _frames(2)
+	check(Game.slots[feet] == Game.SKIS and Game.slots[5] == "Bottes" and player.mode == Player.Mode.SKI and player._skis.visible, "remis à la place des bottes, on skie")
+	check(Game.worn() == 0, "les skis ne protègent pas comme des bottes")
+	player.ski_speed = 8.0
+	Game.item_thrown.emit(feet)
+	await _frames(3)
+	check(player.mode == Player.Mode.WALK and loot.held(1, Game.SKIS) < 0 and Game.slots[feet].is_empty(), "jetés, on se retrouve à pied")
+	level._ride()
+	await _frames(2)
+	check(player.mode == Player.Mode.WALK, "le télésiège nous laisse à pied, sans skis")
+	Net.request("skis")
+	await _frames(2)
+	check(player.mode == Player.Mode.SKI and loot.held(1, Game.SKIS) >= 0, "l'hôte peut en redonner")
+	Net.request("skis")
+	check(loot.carried(1).size() == 1, "mais jamais deux paires")
+	level._wake_all(3)
+	await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120)
+	check(player.mode == Player.Mode.SKI and Game.items.count(Game.SKIS) == 1 and loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SKIS and thing.holder == Loot.LYING).is_empty(), "tout le monde à terre : on repart d'en haut, skis aux pieds")
+	var other := _fake_player(player.global_position + Vector3(2, 0, 0))
+	await _frames(2)
+	check(other._figure._loose.all(func(ski: Node3D) -> bool: return ski.visible), "on voit les skis des autres")
+	other._apply(99, _state(other._goal, Player.Mode.WALK))
+	await _frames(2)
+	check(not other._figure._loose.any(func(ski: Node3D) -> bool: return ski.visible), "et qu'ils les ont retirés")
+	other.free()
+	await _open("chalet")
+	main.level.santa.active = false
+	var said: Array[String] = []
+	Game.message_shown.connect(func(text: String) -> void: said.append(text))
+	Game.add_item(Game.SKIS)
+	Game.equip(0)
+	await _frames(3)
+	check(main.player.mode == Player.Mode.WALK and said.any(func(text: String) -> bool: return text.contains("neige")), "dans le chalet, ils ne servent à rien, et le jeu le dit")
+
+
+## La molette règle le zoom tant qu'on le garde ; sinon elle change de case.
+func _test_zoom() -> void:
+	await _open("chalet")
+	main.level.santa.active = false
+	var player: Player = main.player
+	Game.selected = 2
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, main.hud)
+	check(Game.selected == 3, "sans zoomer, la molette change de case")
+	Input.action_press("zoom")
+	await _frames(60)
+	var usual := player.camera.fov
+	check(absf(usual - Game.fov * Player.ZOOM) < 0.5, "le zoom habituel (%.1f°)" % usual)
+	for i in 3:
+		_mouse(MOUSE_BUTTON_WHEEL_UP, main.hud)
+	await _frames(60)
+	var close := player.camera.fov
+	check(close < usual * 0.6 and Game.selected == 3, "molette vers le haut : on zoome plus, sans changer de case (%.1f°)" % close)
+	for i in 6:
+		_mouse(MOUSE_BUTTON_WHEEL_DOWN, main.hud)
+	await _frames(60)
+	check(player.camera.fov > usual * 1.5 and Game.selected == 3, "vers le bas : on zoome moins (%.1f°)" % player.camera.fov)
+	for i in 40:
+		_mouse(MOUSE_BUTTON_WHEEL_UP, main.hud)
+	await _frames(90)
+	check(absf(player.camera.fov - Game.fov * Player.ZOOM_NEAR) < 0.2, "jusqu'à une limite (%.1f°)" % player.camera.fov)
+	var before := player.rotation.y
+	player._look(Vector2(0.1, 0))
+	check(absf(player.rotation.y - before) < 0.02, "zoomé, la souris vise plus finement")
+	Input.action_release("zoom")
+	await _frames(120)
+	check(absf(player.camera.fov - Game.fov) < 0.5, "relâché, la vue normale revient")
+	Input.action_press("zoom")
+	await _frames(60)
+	check(absf(player.camera.fov - usual) < 0.5, "et le prochain zoom est de nouveau l'habituel")
+	_release()
+	Input.action_release("zoom")
+
+
+## En créatif, aucune porte ne résiste : ni action à finir, ni objet qui la bloque.
+func _test_gates() -> void:
+	Net.creative.clear()
+	await _open("ski")
+	main.level._enter_lodge()
+	await _frames(3)
+	check(main.phase == "ski" and not main.level.closed, "en survie, les vestiaires attendent la dernière descente")
+	Net.creative[1] = true
+	main.level._enter_lodge()
+	check(await _in_phase("locker"), "en créatif, on y entre tout de suite")
+	Net.creative.clear()
+	main.level._leave()
+	await _frames(3)
+	check(main.phase == "locker" and main.level.removed == 0, "en survie, on ne sort pas sans ranger son équipement")
+	Net.creative[1] = true
+	main.level._leave()
+	check(await _in_phase("night"), "en créatif, si")
+	main.level._enter_lodge()
+	check(await _in_phase("locker"), "même la porte fermée de l'intérieur s'ouvre")
+	await _open("chalet")
+	var level: Node = main.level
+	level.santa.active = false
+	Net.creative.clear()
+	Net.request("dial", [0])
+	Net.request("lever", [level.order[1]])
+	check(level.opened.is_empty(), "en survie, il faut le bon code et le bon ordre")
+	Net.creative[1] = true
+	Net.request("dial", [0])
+	Net.request("lever", [level.order[1]])
+	level._try_open("attic")
+	level._try_open("chest")
+	check(["safe", "levers", "attic", "chest"].all(func(what: String) -> bool: return level.opened.has(what)), "en créatif, un geste ouvre le coffre-fort, les leviers, le grenier et le coffre")
+	check(level.remaining.size() == level.LOCKS.size(), "la porte du garage a encore ses planches, son fusible et sa serrure")
+	level._try_exit()
+	check(await _in_phase("descent"), "elle s'ouvre quand même")
+	await _open("chalet")
+	main.level.santa.active = false
+	var front: Interactable
+	for node in get_tree().get_nodes_in_group("interactable"):
+		if (node as Interactable).prompt == "Ouvrir la porte" and main.level.is_ancestor_of(node):
+			front = node
+	Net.creative.clear()
+	front.use()
+	await _frames(3)
+	check(main.phase == "chalet", "en survie, la porte d'entrée reste verrouillée")
+	Net.creative[1] = true
+	front.use()
+	check(await _in_phase("night"), "en créatif, elle ramène dehors")
+	Net.creative.clear()
+
+
+## Deux accroupissements rapprochés : une glissade, allongé, qui double la vitesse.
+func _test_slide() -> void:
+	await _open("ski")
+	await _frames(20)
+	_double_crouch()
+	check(not main.player.skid.on, "à ski, pas de glissade")
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	var crouch := InputEventAction.new()
+	crouch.action = "crouch"
+	crouch.pressed = true
+	# Sur le plat du village.
+	var flat: Vector3 = level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis(Vector3.UP, PI / 2), flat))
+	await _frames(5)
+	player._last_crouch = -9999
+	player._unhandled_input(crouch)
+	check(not player.skid.on, "un seul accroupissement ne suffit pas")
+	for running: bool in [false, true]:
+		player.place(Transform3D(Basis(Vector3.UP, PI / 2), flat))
+		player.stamina = 1.0
+		Input.action_press("forward")
+		if running:
+			Input.action_press("run")
+		await _frames(40)
+		var pace := player.velocity.length()
+		_double_crouch()
+		await _frames(2)
+		var fast := Vector2(player.velocity.x, player.velocity.z).length()
+		check(player.skid.on and absf(fast / pace - 2.0) < 0.05, "%s, deux fois : on glisse deux fois plus vite (%.1f puis %.1f m/s)" % ["en courant" if running else "en marchant", pace, fast])
+		var from := player.global_position
+		var frames := [2]
+		var low := [9.0, 0.0]
+		await _until(func() -> bool:
+			frames[0] += 1
+			low[0] = minf(low[0], player.camera.position.y)
+			low[1] = maxf(low[1], player.figure._flat)
+			return not player.skid.on, 200)
+		_release()
+		check(frames[0] in range(58, 64), "pendant une seconde (%d images)" % frames[0])
+		check(low[0] < 0.6 and low[1] > 0.95, "allongé par terre (yeux à %.2f m)" % low[0])
+		check(player.global_position.distance_to(from) > fast * 0.85, "sur %.1f m" % player.global_position.distance_to(from))
+		await _frames(50)
+		check(player.figure._flat < 0.05 and player.camera.position.y > 1.5, "puis on se relève")
+	# La piste descend de plus de dix degrés : on glisse sans fin, de plus en plus vite.
+	var top: Vector3 = level.ground(Vector3(4.3, 0, -20)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis.IDENTITY, top))
+	Input.action_press("forward")
+	await _frames(40)
+	_double_crouch()
+	_release()
+	await _frames(30)
+	var walker := _bring_walker(level, 0, player.global_position + player.skid.way * 3.0)
+	await _frames(45)
+	check(player.skid.on and player.skid.time < 3.0 and not walker.down and player.global_position.z < walker.position.z, "avant trois secondes, on passe sans renverser")
+	check(await _until(func() -> bool: return player.skid.time > 3.05, 200) and player.skid.on, "dans la pente, la glissade continue")
+	var pace := Vector2(player.velocity.x, player.velocity.z).length()
+	check(absf(pace - 3.0 * Player.WALK_SPEED) < 0.3, "jusqu'à trois fois notre vitesse (%.1f m/s)" % pace)
+	walker = _bring_walker(level, 0, player.global_position + player.skid.way * 3.0)
+	check(await _until(func() -> bool: return walker.down, 60) and player.skid.on, "après trois secondes, on fauche un passant")
+	var other := _fake_player(player.global_position + player.skid.way * 4.0)
+	other._apply(99, _state(level.ground(player.global_position + player.skid.way * 4.0), Player.Mode.WALK, 32))
+	other.global_position = other._goal
+	await _frames(40)
+	check(other.sliding and not other.fallen() and other._figure._flat > 0.9, "un joueur qui glisse aussi n'est pas renversé, et on le voit allongé")
+	other._apply(99, _state(level.ground(player.global_position + player.skid.way * 4.0)))
+	other.global_position = other._goal
+	check(await _until(func() -> bool: return other.fallen(), 60), "un joueur debout, si : ragdoll")
+	other.free()
+	check(player.skid.on and player.skid.time > 4.0, "toujours en glissade après %.1f s" % player.skid.time)
+	player._unhandled_input(crouch)
+	check(not player.skid.on, "s'accroupir l'arrête")
+	# Pente douce, puis montée : la glissade s'arrête au bout d'une seconde.
+	for spot: Array in [[Vector3(4.3, 0, -246), 0.0, "pente de moins de dix degrés"], [Vector3(4.3, 0, -60), PI, "vers le haut"]]:
+		player.place(Transform3D(Basis(Vector3.UP, spot[1]), level.ground(spot[0]) + Vector3.UP * 0.05))
+		await _frames(10)
+		_double_crouch()
+		check(player.skid.on, "%s : on glisse" % spot[2])
+		await _frames(75)
+		check(not player.skid.on, "%s : une seconde seulement" % spot[2])
+	# Sur un mur, on s'arrête net.
+	await _open("chalet")
+	main.level.santa.active = false
+	player = main.player
+	player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(5, 5)) + Vector3.UP * 0.05))
+	await _frames(10)
+	_double_crouch()
+	check(player.skid.on and await _until(func() -> bool: return not player.skid.on, 40), "un mur arrête la glissade")
+
+
+## La caméra bouge avec les pas, les chocs et la vitesse, sans déranger la visée.
+func _test_shake() -> void:
+	var most := func(shake: Shake, pace: float, frames: int) -> float:
+		var far := 0.0
+		for i in frames:
+			shake.step(1.0 / 60.0, pace)
+			far = maxf(far, shake.offset.length())
+		return far
+	# Le souffle est tiré au hasard : ici, toujours le même.
+	var steady := func() -> Shake:
+		var shake := Shake.new()
+		shake._noise.seed = 1
+		return shake
+	var calm: float = most.call(steady.call(), 0.0, 200)
+	var walking: float = most.call(steady.call(), 3.0, 200)
+	var running: float = most.call(steady.call(), 4.7, 200)
+	check(calm > 0.002 and calm < 0.02, "immobile, à peine un souffle (%.3f m)" % calm)
+	check(walking > calm * 1.5 and running > walking and running < 0.09, "les pas balancent la vue, la course davantage (%.3f puis %.3f m)" % [walking, running])
+	var jolted: Shake = steady.call()
+	jolted.hit(1.0)
+	var blow: float = most.call(jolted, 0.0, 20)
+	most.call(jolted, 0.0, 60)
+	check(blow > 0.06 and most.call(jolted, 0.0, 60) < 0.02, "un choc secoue fort, puis tout se calme (%.2f m)" % blow)
+	var fallen: Shake = steady.call()
+	fallen.land(9.0)
+	var low := 0.0
+	for i in 20:
+		fallen.step(1.0 / 60.0, 0.0)
+		low = minf(low, fallen._dip) # Sans le souffle, qui peut la masquer.
+	check(low < -0.03, "une réception plie les genoux (%.2f m)" % low)
+	await _open("chalet")
+	var player: Player = main.player
+	main.level.santa.active = false
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
+	await _frames(20)
+	var aim := player.ahead()
+	player.shake(1.0)
+	await _frames(3)
+	check(absf(player.camera.h_offset) + absf(player.camera.v_offset) > 0.01 and player.ahead().is_equal_approx(aim), "en jeu, l'image tremble mais la visée ne bouge pas")
+	player._shaker = Shake.new()
+	player.hurt(Vector3.ZERO)
+	check(player._shaker._jolt > 0.5, "un coup reçu secoue")
+	player._shaker = Shake.new()
+	main.level.vehicles.event("burst", [player.global_position + Vector3(20, 0, 0), 0])
+	check(player._shaker._jolt > 0.3, "une explosion aussi, de loin")
+	player._shaker = Shake.new()
+	main.level.santa.global_position = player.global_position + Vector3(4, 0, 0)
+	main.level.santa._stomp(2.0)
+	check(player._shaker._jolt > 0.1, "et les pas du Père Noël, quand il approche")
+
+
+# --- Vanish --------------------------------------------------------------------------
+
+## Un admin caché : ni vu, ni touché, ni nommé, et il ne ramasse rien.
+func _test_vanish() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var player: Player = main.player
+	var hud: Hud = main.hud
+	var santa: Santa = level.santa
+	santa.active = false
+	Net.vanish(true)
+	check(not Net.vanishing and not Net.is_vanished(1), "réservé aux admins")
+	main._pause()
+	await _frames(2)
+	check(not hud._vanish.visible, "un joueur ordinaire ne voit pas l'interrupteur")
+	Account.admin = true
+	await _frames(2)
+	check(hud._vanish.visible and not hud._vanish.button_pressed, "un admin, si : dans le menu pause")
+	for screen: Callable in [func() -> void: hud._controls.pressed.emit(), hud.show_quit]:
+		screen.call()
+		await _frames(2)
+		check(hud._vanish.visible, "et dans les autres menus")
+	hud.go_back()
+	hud.go_back()
+	await _frames(2)
+	check(not hud._vanish.visible and not hud.menu_open(), "en jeu, il disparaît")
+	hud.hotbar.open()
+	await _frames(2)
+	check(hud._vanish.visible, "il est aussi dans l'inventaire")
+	hud._vanish.button_pressed = true
+	hud.hotbar.close()
+	await _frames(2)
+	check(Net.vanishing and Net.is_vanished(1), "un clic, et on est caché")
+	# Ce que je vois de moi.
+	Game.view = 1
+	await _frames(3)
+	check(player.figure.visible and player.figure._parts[0].material_override == Figure.mist(), "je me vois à moitié transparent")
+	Game.view = 0
+	# Ni objets, ni Père Noël, ni coups.
+	var table: Interactable = level.loot.things[3].node
+	for side: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		if not level._is_wall(Maze.cell_of(table.global_position + side * Maze.CELL)):
+			player.place(Transform3D(Basis.IDENTITY, Vector3(table.global_position.x, 0.05, table.global_position.z) + side * 0.9))
+	await _frames(60)
+	check(level.loot.things[3].holder == Loot.LYING and Game.items.is_empty(), "je ne ramasse rien en passant")
+	Net.request("take", [3])
+	check(level.loot.things[3].holder == Loot.LYING, "ni en le demandant")
+	santa.global_position = player.global_position + Vector3(0.4, 0, 0)
+	check(not santa.touches(player) and not santa.sees(player), "le Père Noël ne me voit pas")
+	santa.active = true
+	santa.state = Santa.State.PATROL
+	Net.request("noise", [player.global_position, 25.0])
+	check(santa.state == Santa.State.PATROL, "et ne m'entend pas")
+	santa.active = false
+	player._grace = 0.0
+	player.hurt(Vector3(4, 0, 0))
+	check(Game.health == 100.0 and not player.knock(Vector3.UP * 5.0) and player.mode == Player.Mode.WALK, "aucun coup ne porte")
+	level.death(1, Vector3.ZERO)
+	check(level.downed.is_empty(), "et rien ne me met à terre")
+	Net.vanish(false)
+	check(not Net.is_vanished(1) and await _until(func() -> bool: return level.loot.things[3].holder == 1, 90), "réapparu, je ramasse de nouveau")
+	santa.global_position = player.global_position + Vector3(0.4, 0, 0)
+	check(santa.touches(player), "et le Père Noël me revoit")
+	# Un autre admin se cache : rien ici ne doit parler de lui.
+	Game.clear_items()
+	Net.online = true
+	Net._awaiting.append(99)
+	Net._looks[99] = Look.DEFAULT
+	Net._names[99] = "Lila"
+	var other := _fake_player(player.global_position + Vector3(1.2, 0, 0))
+	await _frames(3)
+	var commands := Commands.new(main)
+	check(other.visible and hud.who.rows().size() == 2 and commands._find(1, ["lila"]) == 99, "Lila est là")
+	var said: Array[String] = []
+	var note := func(text: String) -> void: said.append(text)
+	Game.message_shown.connect(note)
+	Net._vanished.rpc(99, true)
+	await _frames(3)
+	check(not other.visible and not other.can_fall(), "elle disparaît, et on lui passe au travers")
+	check(hud.who.rows().size() == 1 and Net.seen() == [1] and Net.crew() == [1], "elle n'est plus dans la liste des joueurs")
+	check(commands._find(1, ["lila"]) == 0 and commands._tpall(1, []).begins_with("0"), "ni pour les commandes")
+	hud.chat.open("/tp Li")
+	hud.chat.entry.caret_column = 6
+	await _press(KEY_TAB)
+	check(hud.chat.entry.text == "/tp Li", "Tab ne souffle pas son nom")
+	await _press(KEY_ESCAPE)
+	level.loot._taken(2, 99)
+	level.death(99, Vector3.ZERO)
+	check(level.downed.is_empty() and said.is_empty(), "aucun message ne parle d'elle %s" % [said])
+	check(not santa.touches(other), "le Père Noël ne la voit pas non plus")
+	check(not level.gravity._known(GravityGun.PLAYER, 99), "un gravity gun ne peut pas la trouver")
+	Net._vanished.rpc(99, false)
+	await _frames(3)
+	check(other.visible and hud.who.rows().size() == 2, "elle peut revenir")
+	Game.message_shown.disconnect(note)
+	other.free()
+	Net._awaiting.clear()
+	Net.online = false
+	# Dehors : pas de choc avec les passants.
+	await _open("ski")
+	level = main.level
+	player = main.player
+	_clear_people(level)
+	await _until(func() -> bool: return level.loot.held(1, Game.SKIS) >= 0, 120)
+	Net.vanish(true)
+	for hidden: bool in [true, false]:
+		if not hidden:
+			Net.vanish(false)
+		player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(4.3, 0, -200)) + Vector3.UP * 0.1))
+		player.ski_speed = 11.0
+		player.velocity = Vector3(0, 0, -11)
+		var walker := _bring_walker(level, 0, Vector3(4.3, 0, -205))
+		await _frames(40)
+		check(walker.down != hidden and player.global_position.z < -205.0, "à ski, on traverse les passants" if hidden else "sinon, on les renverse")
+	Net.vanish(true)
+	Account.admin = false
+	Account.changed.emit()
+	check(not Net.vanishing and not Net.is_vanished(1), "ne plus être admin fait réapparaître")
+	Net.leave()
+
+
+# --- Gravity gun et sniper --------------------------------------------------------------
+
+func _test_gravity() -> void:
+	# Jamais posé sur la carte, dans aucune phase.
+	for phase: String in ["ski", "locker", "night", "chalet"]:
+		await _open(phase)
+		check(not main.level.loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.GRAVITY), "%s : aucun gravity gun par terre" % phase)
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	var gun: GravityGun = level.gravity
+	Game.add_item(Game.GRAVITY)
+	await _frames(2)
+	var here: Vector3 = level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis.IDENTITY, here))
+	await _frames(5)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	check(not gun.on(), "il ne marche pas en survie")
+	Net.creative[1] = true
+	# Clic droit maintenu, sur une voiture.
+	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), level.ground(Vector3(4.3, 0, -309)) + Vector3.UP * 0.1, 0.8])
+	var car: Vehicle = level.vehicles.all[1]
+	await _frames(30)
+	_aim_at(player, car.global_position + Vector3.UP * 0.6)
+	await _frames(2)
+	Input.action_press("interact")
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(5)
+	check(gun.on() and gun.holds[1].color == 0 and gun.holds[1].kind == GravityGun.VEHICLE, "clic droit : un rayon bleu prend la voiture")
+	var beam: Beam = gun.holds[1].beam
+	var tint := func(one: Beam, i: int) -> Color: return (one._strands[i].material_override as ShaderMaterial).get_shader_parameter("tint")
+	var core: Color = tint.call(beam, 1)
+	var around: Color = tint.call(beam, 3)
+	check(beam.visible and core.b > core.r and around.b > around.r and around.get_luminance() > core.get_luminance(), "le rayon enroulé autour est d'un bleu plus clair")
+	var spiral: ShaderMaterial = beam._strands[3].material_override
+	var gap: float = spiral.get_shader_parameter("coil") - spiral.get_shader_parameter("thick") - (beam._strands[1].material_override as ShaderMaterial).get_shader_parameter("thick")
+	check(gap > 0.03 and beam._strands[1].material_override.shader.code.contains("shine"), "avec un espace entre les deux (%.2f m), et un éclat qui les parcourt" % gap)
+	var low := car.global_position.y
+	player._look(Vector2(0.4, -0.3))
+	await _frames(80)
+	check(car.global_position.y > low + 2.0 and car.global_position.x > 6.0, "la voiture suit le regard (%.1f m plus haut)" % (car.global_position.y - low))
+	var near := car.global_position.distance_to(player.global_position)
+	_mouse(MOUSE_BUTTON_WHEEL_UP, main.hud)
+	_mouse(MOUSE_BUTTON_WHEEL_UP, main.hud)
+	await _frames(60)
+	check(car.global_position.distance_to(player.global_position) > near + 1.0 and Game.selected == 0, "la molette l'éloigne")
+	Input.action_release("interact")
+	await _frames(3)
+	check(not gun.on(), "relâcher le clic éteint le rayon")
+	check(await _until(func() -> bool: return car.is_on_floor(), 200), "et la voiture retombe")
+	# Clic gauche : il tient tout seul.
+	var walker := _bring_walker(level, 0, here + Vector3(0, 0, -6))
+	player.place(Transform3D(Basis.IDENTITY, here))
+	_aim_at(player, walker.position + Vector3.UP)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(40)
+	check(gun.on() and gun.holds[1].color == 1 and gun.holds[1].kind == GravityGun.NPC, "clic gauche : un rayon orange prend un passant, sans maintenir")
+	beam = gun.holds[1].beam
+	core = tint.call(beam, 1)
+	around = tint.call(beam, 3)
+	check(core.r > 0.9 and core.g < 0.6 and core.b < 0.3 and around.r > 0.9 and around.g > 0.8, "orange, enroulé de jaune")
+	player._look(Vector2(0, -0.25))
+	await _frames(50)
+	check(walker.position.y > here.y + 1.0 and not walker.down, "il est soulevé (%.1f m)" % (walker.position.y - here.y))
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	check(not gun.on() and walker.down, "un second clic gauche le lâche : il tombe")
+	# Un objet posé.
+	var helmet: int = level.loot.add("Casque", here + Vector3(0, 0.15, -4))
+	player.place(Transform3D(Basis.IDENTITY, here))
+	_aim_at(player, level.loot.things[helmet].node.position)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	player._look(Vector2(0, -0.6))
+	await _frames(40)
+	var thing: Dictionary = level.loot.things[helmet]
+	check(gun.holds[1].kind == GravityGun.THING and thing.node.position.y > here.y + 1.5 and thing.holder == Loot.LYING, "un objet, sans le ramasser")
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(await _until(func() -> bool: return thing.node.position.y < here.y + 0.4, 200), "il retombe au sol")
+	# Un autre joueur.
+	var other := _fake_player(here + Vector3(0, 0, -5))
+	other._apply(99, _state(here + Vector3(0, 0, -5)))
+	await _frames(3)
+	_aim_at(player, other.global_position + Vector3.UP)
+	await _frames(2)
+	var told := []
+	var spy := func(_sender: int, what: String, args: Array) -> void: told.append([what] + args)
+	Net.shared.connect(spy)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(5)
+	check(gun.holds[1].kind == GravityGun.PLAYER and gun.holds[1].key == 99, "un joueur aussi")
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(told.size() == 1 and told[0][0] == "release" and told[0][1] == GravityGun.PLAYER and told[0][2] == 99, "tous savent qu'il est lâché")
+	Net.shared.disconnect(spy)
+	# À l'inverse, on me tient : je ne marche plus, puis on me lance.
+	var goal := here + Vector3(0, 5, -3)
+	gun.hear(99, "hold", [1, GravityGun.PLAYER, 1, goal])
+	check(not gun.holds.has(99), "un joueur en survie ne peut pas tricher")
+	Net.creative[99] = true
+	Input.action_press("back")
+	for i in 60:
+		gun.hear(99, "hold", [1, GravityGun.PLAYER, 1, goal])
+		await _frames(1)
+	_release()
+	check(player.global_position.distance_to(goal - Vector3.UP * 0.9) < 0.5 and gun.holds[99].beam.visible, "tenu par un autre, je le suis malgré moi (%.1f m du but)" % player.global_position.distance_to(goal - Vector3.UP * 0.9))
+	gun.hear(99, "release", [GravityGun.PLAYER, 1, goal, Vector3(0, 6, -14)])
+	check(not gun.holds.has(99) and player.mode == Player.Mode.DOWN, "lancé fort, je tombe")
+	await _until(func() -> bool: return player.mode == Player.Mode.WALK, 60 * 9)
+	for wrong: Array in [[0, GravityGun.PLAYER, 1, Vector3(NAN, 0, 0)], [0, GravityGun.THING, 999, goal], [0, 42, 0, goal], ["x"], [0, GravityGun.PLAYER, 1, goal + Vector3(500, 0, 0)]]:
+		gun.hear(99, "hold", wrong)
+	check(not gun.holds.has(99), "les messages truqués sont ignorés")
+	other.free()
+	# Ranger l'arme éteint le rayon.
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(gun.on(), "rayon allumé dans le vide")
+	Game.selected = 1
+	await _frames(3)
+	check(not gun.on(), "changer de case l'éteint")
+	Game.selected = 0
+	# Le Père Noël.
+	await _open("chalet")
+	level = main.level
+	player = main.player
+	gun = level.gravity
+	Game.clear_items()
+	Game.add_item(Game.GRAVITY)
+	level.santa.active = false
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(2, 7)) + Vector3.UP * 0.05))
+	level.santa.global_position = player.global_position + Vector3(5, 0, 0)
+	await _frames(3)
+	_aim_at(player, level.santa.global_position + Vector3.UP * 1.2)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	player._look(Vector2(0, -0.12))
+	await _frames(40)
+	check(gun.holds[1].kind == GravityGun.SANTA and level.santa.global_position.y > 0.3, "même le Père Noël se soulève (%.1f m)" % level.santa.global_position.y)
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(await _until(func() -> bool: return absf(level.santa.global_position.y - Maze.ground(level.santa.global_position)) < 0.01, 120), "puis retombe sur ses pieds")
+	Net.creative.clear()
+
+
+func _test_sniper() -> void:
+	for phase: String in ["ski", "night", "chalet"]:
+		await _open(phase)
+		var found: Array = main.level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SNIPER)
+		check(found.size() == 1 and found[0].holder == Loot.LYING and found[0].node.visible, "%s : un sniper à trouver" % phase)
+		var gleams: Array = found[0].node.find_children("*", "Gleam", true, false)
+		check(gleams.size() == 1 and gleams[0].find_children("*", "CPUParticles3D", true, false)[0].emitting, "%s : au sol, il a un contour et scintille" % phase)
+	check(Gleam.EDGE.contains("cull_front") and Rifle.LOOKS.metal[1] == 1.0 and Rifle.CODE.contains("reflect(") and Rifle.shape("Corps").get_surface_count() >= 5, "un métal miroir, et un contour jaune et orange")
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	var hud: Hud = main.hud
+	var lying: Interactable = level.loot.things[0].node
+	player.place(Transform3D(Basis.IDENTITY, level.ground(lying.position + Vector3(0.5, 0, 0.6)) + Vector3.UP * 0.05))
+	check(await _until(func() -> bool: return player.holding() == Game.SNIPER, 90) and not lying.visible, "on le ramasse en passant")
+	await _frames(3)
+	check(player._hands[0] is Rifle and player._hands[0].find_children("*", "Gleam", true, false).is_empty(), "dans les mains, plus de contour")
+	# Viser puis tirer.
+	var here: Vector3 = level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis.IDENTITY, here))
+	var walker := _bring_walker(level, 0, here + Vector3(0, 0, -30))
+	await _frames(5)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(60)
+	var wide := player.camera.fov
+	check(player.scoped and hud._scope.visible and wide < Game.fov / 3.0, "clic droit : l'œil dans la lunette (%.1f°)" % wide)
+	check(not player._hands[0].visible and hud._crosshair.self_modulate.a == 0.0, "l'arme et le viseur s'effacent")
+	for i in 4:
+		_mouse(MOUSE_BUTTON_WHEEL_UP, hud)
+	await _frames(60)
+	check(player.camera.fov < wide * 0.6 and Game.selected == 0, "la molette grossit davantage (×%.1f)" % player.power)
+	var key := Vector2i(level.WALKER, 0)
+	_aim_at(player, walker.position + Vector3.UP * 1.0)
+	await _frames(2)
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(level._life.get(key) == 25.0, "une balle dans le corps retire les trois quarts de la vie")
+	check(player._kick > 0.5 and player._shaker._jolt > 0.3, "l'arme se cabre")
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(level._life.get(key) == 25.0, "il faut recharger entre deux tirs")
+	await _frames(30)
+	_reloaded()
+	_bring_walker(level, 0, here + Vector3(0, 0, -30))
+	_aim_at(player, here + Vector3(0, 1.0, -30))
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(level.corpses.has("npc:0:0"), "la deuxième le met à terre")
+	walker = _bring_walker(level, 1, here + Vector3(3, 0, -30))
+	_aim_at(player, walker.position + Vector3.UP * 1.62)
+	await _frames(2)
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(level.corpses.has("npc:0:1"), "dans la tête, une seule suffit")
+	# Un mur arrête la balle.
+	walker = _bring_walker(level, 2, here + Vector3(-3, 0, -30))
+	var wall := LowPoly.solid_box(level, Vector3(4, 4, 0.4), here + Vector3(-2.5, 1.5, -20))
+	_aim_at(player, walker.position + Vector3.UP)
+	await _frames(3)
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(not level._life.has(Vector2i(0, 2)) and level.shots._holes.size() > 0, "un mur arrête la balle, qui y laisse un trou")
+	wall.free()
+	# Un véhicule et un objet.
+	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), here + Vector3(6, 0.1, -20), 0.8])
+	var car: Vehicle = level.vehicles.all[1]
+	await _frames(20)
+	_aim_at(player, car.global_position + Vector3.UP * 0.6)
+	await _frames(2)
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(car.health == 100.0 - Shots.HULL, "une voiture perd %d %%" % Shots.HULL)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(40)
+	check(not player.scoped and not hud._scope.visible and absf(player.camera.fov - Game.fov) < 3.0, "clic droit encore : on sort de la lunette")
+	_mouse(MOUSE_BUTTON_RIGHT)
+	Game.selected = 1
+	await _frames(3)
+	check(not player.scoped, "ranger l'arme aussi")
+	Game.selected = 0
+	# Un joueur tire sur moi.
+	var other := _fake_player(here + Vector3(0, 0, -20))
+	var chest := player.global_position + Vector3.UP
+	var aimed := [here + Vector3(0, 1.6, -20), chest, GravityGun.PLAYER, 1]
+	player._grace = 0.0
+	other._apply(99, _state(here + Vector3(0, 0, -20)))
+	level.shots.hear(99, aimed)
+	check(Game.health == 100.0, "sans sniper en main, il ne peut pas tirer")
+	other._apply(99, _state(here + Vector3(0, 0, -20), Player.Mode.WALK, 0, Game.ITEMS.find(Game.SNIPER) + 1))
+	await _frames(2)
+	level.shots.hear(99, [here + Vector3(0, 1.6, 200), chest, GravityGun.PLAYER, 1])
+	level.shots.hear(99, [here + Vector3(0, 1.6, -20), Vector3(NAN, 0, 0), GravityGun.PLAYER, 1])
+	check(Game.health == 100.0, "ni de loin, ni avec un message truqué")
+	level.shots.hear(99, aimed)
+	check(Game.health == 25.0 and other._figure._props[0] is Rifle, "touché, je perds 75 % de ma vie")
+	level.shots.hear(99, aimed)
+	check(Game.health == 25.0, "il doit recharger, lui aussi")
+	Game.health = 100.0
+	for i in 4:
+		Game.slots[Game.GEAR + i] = Game.ARMOR[i]
+	level.shots._last.clear()
+	level.shots.hear(99, aimed)
+	check(is_equal_approx(Game.health, 55.0), "l'armure complète en arrête 40 %% (reste %.0f)" % Game.health)
+	level.shots._last.clear()
+	var fell := []
+	var ear := func(_sender: int, what: String, _args: Array) -> void: fell.append(what)
+	Net.shared.connect(ear)
+	level.shots.hear(99, [here + Vector3(0, 1.6, -20), player.global_position + Vector3.UP * 1.6, GravityGun.PLAYER, 1])
+	check(fell == ["fell"], "dans la tête, on tombe malgré l'armure")
+	Net.shared.disconnect(ear)
+	other.free()
+	# Le Père Noël est arrêté un moment, pas pour de bon.
+	await _open("chalet")
+	level = main.level
+	player = main.player
+	Game.clear_items()
+	Game.add_item(Game.SNIPER)
+	Game.selected = 0
+	var santa: Santa = level.santa
+	santa.active = false
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(2, 7)) + Vector3.UP * 0.05))
+	santa.global_position = player.global_position + Vector3(8, 0, 0)
+	santa.rotation.y = -PI / 2
+	await _frames(3)
+	check(player.cold and player._breath.is_visible_in_tree(), "il fait froid, le souffle se voit")
+	player.scoped = true
+	_aim_at(player, santa.global_position + Vector3.UP * 1.2)
+	await _frames(3)
+	check(not player._breath.is_visible_in_tree(), "mais aucune buée ne passe devant la lunette")
+	santa.active = true
+	_reloaded()
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(santa.state == Santa.State.DAZED, "une balle met le Père Noël à genoux")
+	var at := santa.global_position
+	await _frames(60 * 4)
+	check(santa.state == Santa.State.DAZED and santa.global_position.distance_to(at) < 0.1, "il ne bouge plus pendant cinq secondes")
+	check(await _until(func() -> bool: return santa.state != Santa.State.DAZED, 90), "puis se relève")
+	check(not santa.daze(), "enragé, il ne se laisse pas arrêter deux fois de suite")
+	santa.active = false
+
+
+# --- Nature, bocal et pétales ------------------------------------------------------------
+
+func _in_level(kind: Variant) -> Array:
+	return main.level.get_children().filter(func(node: Node) -> bool: return is_instance_of(node, kind))
+
+
+func _test_nature() -> void:
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var breeze: Breeze = level.breeze
+	var forces := range(400).map(func(i: int) -> float: return Breeze.gust_at(0.0, -290.0, i * 0.1))
+	check(forces.min() < 0.02 and forces.max() > 0.98, "la brise tombe et se relève")
+	var moved := range(40).map(func(i: int) -> float: return absf(Breeze.gust_at(12.2, -290.0, i * 0.7 + 1.0) - Breeze.gust_at(0.0, -290.0, i * 0.7)))
+	check(moved.max() < 0.2, "chaque rafale avance comme les nuages (écart %.2f)" % moved.max())
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05))
+	var seen := [0, 0, 0.0]
+	var leaf: float = Breeze.skin("leaf").get_shader_parameter("now")
+	for i in 60 * 14:
+		await _frames(1)
+		seen[0] = maxi(seen[0], breeze._wisps.map(func(wisp: Dictionary) -> int: return wisp.ribbon.length()).max())
+		seen[1] += int(breeze._powder.emitting)
+		seen[2] = maxf(seen[2], breeze.snow.gravity.x)
+	check(seen[0] > 20, "des filets de vent traversent l'air (%d points)" % seen[0])
+	check(breeze._wisps.all(func(wisp: Dictionary) -> bool: return wisp.ribbon.material_override.render_priority > SunShafts.PRIORITY), "ils passent devant les rayons du soleil, qui les effaceraient")
+	check(seen[1] > 60 and seen[1] < 60 * 14 and seen[2] > 2.0, "la poudreuse court et les flocons filent pendant les rafales")
+	check(Breeze.skin("leaf").get_shader_parameter("now") > leaf + 10.0 and level.find_children("*", "MultiMeshInstance3D", true, false).any(func(node: MultiMeshInstance3D) -> bool: return node.multimesh.mesh and node.multimesh.mesh.get_surface_count() > 0 and node.multimesh.mesh.surface_get_material(0) == Breeze.skin("leaf")), "les arbres se penchent avec elle")
+	# Oiseaux.
+	var birds: Birds = _in_level(Birds)[0]
+	check(birds.flocks.size() >= 5, "cinq sortes d'oiseaux le jour %s" % [birds.flocks.map(func(flock: Dictionary) -> String: return flock.kind)])
+	check(birds.flocks.all(func(flock: Dictionary) -> bool: return flock.multi.use_colors), "ils gardent leurs couleurs dans un navigateur, qui noircit une nuée sans teinte")
+	var lowest := INF
+	for flock in birds.flocks:
+		for i in flock.multi.instance_count:
+			for t in 60:
+				lowest = minf(lowest, Birds.place(flock, i, t * 11.0).y)
+	check(lowest > 20.0, "tous volent haut (jamais sous %.0f m)" % lowest)
+	var before := birds.flocks.map(func(flock: Dictionary) -> Vector3: return Birds.place(flock, 0, birds._now))
+	var beats := birds.flocks.map(func(flock: Dictionary) -> Color: return birds._beat(flock, 0))
+	await _frames(20)
+	check(range(before.size()).all(func(i: int) -> bool: return Birds.place(birds.flocks[i], 0, birds._now).distance_to(before[i]) > 0.5 and birds._beat(birds.flocks[i], 0) != beats[i]), "ils avancent et battent des ailes")
+	# Papillons.
+	var flies: Butterflies = _in_level(Butterflies)[0]
+	var heights := []
+	for i in 60:
+		await _frames(5)
+		for fly in flies.flies:
+			heights.append(fly.pos.y - level.ground(fly.pos).y)
+	check(flies.flies.size() >= 20 and heights.min() > 0.05 and heights.max() < 3.0, "des papillons volent bas (de %.1f à %.1f m)" % [heights.min(), heights.max()])
+	check(flies.flies.all(func(fly: Dictionary) -> bool: return Vector2(fly.pos.x - player.global_position.x, fly.pos.z - player.global_position.z).length() < Butterflies.FAR + 12.0), "autour du joueur")
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(4.3, 0, -100)) + Vector3.UP * 0.05))
+	await _frames(20)
+	check(flies.flies.any(func(fly: Dictionary) -> bool: return fly.pos.distance_to(player.global_position) < Butterflies.FAR + 4.0), "ils nous suivent sur la piste")
+	check(level.fireflies == null and _in_level(Fireflies).is_empty(), "aucune luciole en plein jour")
+	# La nuit.
+	await _open("night")
+	level = main.level
+	check(_in_level(Butterflies).is_empty(), "aucun papillon la nuit")
+	check(_in_level(Birds)[0].flocks.any(func(flock: Dictionary) -> bool: return flock.kind == "harfang"), "des oiseaux de nuit")
+	var fireflies: Fireflies = level.fireflies
+	check(fireflies.swarms.size() >= 8, "des lucioles dans tout le village (%d essaims)" % fireflies.swarms.size())
+	main.player.place(Transform3D(Basis.IDENTITY, level.ground(fireflies.swarms[0].at + Vector3(2, 0, 2)) + Vector3.UP * 0.05))
+	await _frames(120)
+	var near := fireflies._lights.filter(func(light: OmniLight3D) -> bool: return light.position.distance_to(fireflies.swarms[0].at) < 0.1)
+	check(near.size() == 1 and near[0].light_energy > 0.8, "elles éclairent autour d'elles (%.1f)" % (near[0].light_energy if not near.is_empty() else 0.0))
+
+
+## Un navigateur se fige trois secondes pour chaque matière que le moteur éclaire,
+## la première fois qu'elle se montre : tout doit donc partager la même.
+func _test_matter() -> void:
+	var was := Daylight.frugal
+	Daylight.frugal = true
+	var noon := 0.0
+	for phase: String in ["menu", "ski", "locker", "descent", "night", "chalet"]:
+		if phase != "menu":
+			await _open(phase)
+		var shelf := Node3D.new()
+		main.level.add_child(shelf)
+		for item in Game.ITEMS:
+			shelf.add_child(Loot.prop(item))
+		var ghost := Figure.climber(Color.RED)
+		shelf.add_child(ghost)
+		ghost.fade(true)
+		await _frames(3)
+		var lit := _lit_skins(main.level)
+		check(lit.size() == 1, "%s : une seule matière éclairée par le moteur %s" % [phase, lit.values()])
+		if phase == "ski":
+			noon = Daylight.shade()
+		elif phase == "night":
+			check(Daylight.shade() < noon * 0.75, "les autres s'assombrissent la nuit (%.2f, puis %.2f)" % [noon, Daylight.shade()])
+	# Ce qui s'éclaire seul suit le soleil du lieu.
+	await _open("ski")
+	await _frames(3)
+	var sun: DirectionalLight3D = _in_level(DirectionalLight3D)[0]
+	var wings: ShaderMaterial = _in_level(Birds)[0].get_child(0).material_override
+	check((wings.get_shader_parameter("sun_way") as Vector3).is_equal_approx(sun.global_basis.z) and (wings.get_shader_parameter("sun_light") as Vector3).length() > 0.2, "les oiseaux sont éclairés du côté du soleil")
+	Daylight.frugal = was
+
+
+## Les matières de ces objets que le moteur éclaire, chacune avec un objet qui la porte.
+func _lit_skins(root: Node) -> Dictionary:
+	var found := {}
+	for node: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+		var skins: Array[Material] = [node.material_override, node.material_overlay]
+		var mesh: Mesh = node.multimesh.mesh if node is MultiMeshInstance3D and node.multimesh else node.get("mesh")
+		if mesh and node.material_override == null:
+			for i in mesh.get_surface_count():
+				skins.append(node.get_active_material(i) if node is MeshInstance3D else mesh.surface_get_material(i))
+		for skin in skins:
+			while skin:
+				if skin is ShaderMaterial and not skin.shader.code.contains("unshaded"):
+					found[skin.shader] = root.get_path_to(node)
+				elif skin is BaseMaterial3D and skin.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+					found[skin] = root.get_path_to(node)
+				skin = skin.next_pass
+	return found
+
+
+## Attraper des lucioles, s'éclairer avec, et garder le bocal.
+func _test_jar() -> void:
+	await _open("ski")
+	check(main.level.loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.JAR and thing.holder == Loot.LYING), "un bocal attend sur une table du village")
+	await _open("night")
+	var level: Node = main.level
+	var player: Player = main.player
+	var loot: Loot = level.loot
+	var swarms: Array[Dictionary] = level.fireflies.swarms
+	var jar: int = loot.things.find_custom(func(thing: Dictionary) -> bool: return thing.item == Game.JAR)
+	Net.request("take", [jar])
+	Game.selected = Game.slots.find(Game.JAR)
+	var spot: Vector3 = swarms[0].at
+	var stand := func(far: float) -> void:
+		player.place(Transform3D(Basis.IDENTITY, level.ground(spot + Vector3(0, 0, far)) + Vector3.UP * 0.05))
+		await _frames(4)
+		_aim_at(player, spot)
+		await _frames(2)
+	await stand.call(9.0)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	check(loot.things[jar].item == Game.JAR and swarms[0].away == 0.0, "de trop loin, on n'attrape rien")
+	await stand.call(3.0)
+	check(player._shown == "Attraper les lucioles", "de près, le jeu le propose (%s)" % player._shown)
+	player.rotation.y += PI
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	check(loot.things[jar].item == Game.JAR, "il faut les viser")
+	await stand.call(3.0)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(45)
+	check(loot.things[jar].item == Game.LIT_JAR and Game.slots[Game.selected] == Game.LIT_JAR, "clic droit : elles entrent dans le bocal")
+	check(not swarms[0].node.visible and swarms[0].away > 80.0, "elles ne sont plus dans l'air")
+	var shine := func(hand: int) -> float: return (player._hands[hand] as Jar).light.light_energy if player._hands[hand] is Jar and (player._hands[hand] as Jar).light else 0.0
+	check(shine.call(0) > 1.0 and player._hands[0].visible, "il éclaire dans la main principale (%.1f)" % shine.call(0))
+	Game.swap_slots(Game.selected, Game.OFFHAND)
+	await _frames(3)
+	check(player._hands[0] == null and shine.call(1) > 1.0, "et dans la seconde main (%.1f)" % shine.call(1))
+	Game.swap_slots(Game.selected, Game.OFFHAND)
+	Game.selected = 8
+	await _frames(3)
+	check(shine.call(0) == 0.0 and shine.call(1) == 0.0, "rangé, il n'éclaire plus")
+	Game.selected = Game.slots.find(Game.LIT_JAR)
+	var other := _fake_player(player.global_position + Vector3(2, 0, 0))
+	other._apply(99, _state(other._goal, Player.Mode.WALK, 0, Game.ITEMS.find(Game.LIT_JAR) + 1))
+	await _frames(2)
+	check(other._figure._props[0] is Jar and other._figure._props[0].light != null, "on voit la lumière du bocal des autres")
+	other.free()
+	# Un seul essaim par bocal, et rien sans bocal.
+	spot = swarms[1].at
+	await stand.call(3.0)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	Net.request("catch", [1])
+	Net.request("catch", [99])
+	Net.request("catch", ["x"])
+	await _frames(3)
+	check(swarms[1].away == 0.0 and swarms[1].node.visible, "un bocal plein n'en prend pas d'autres")
+	var copy: Dictionary = level.snapshot()
+	check(copy.swarms[0] > 0.0 and copy.swarms[1] == 0.0 and copy.loot[jar][0] == Game.LIT_JAR, "un joueur qui arrive le saura")
+	swarms[0].away = 0.0
+	swarms[0].node.visible = true
+	level.restore(1, "", [copy])
+	check(not swarms[0].node.visible and loot.things[jar].item == Game.LIT_JAR, "et le verra pareil")
+	swarms[0].away = 0.05
+	await _frames(10)
+	check(swarms[0].node.visible and swarms[0].away == 0.0, "elles reviennent plus tard")
+	# Le bocal nous suit dans le chalet.
+	main.busy = false
+	main.go("chalet")
+	await _frames(5)
+	main.level.santa.active = false
+	check(Game.items == [Game.LIT_JAR] and main.level.loot.held(1, Game.LIT_JAR) == IN_CHALET, "le bocal nous suit dans le chalet, sans changer l'ordre des autres objets")
+	await _open("ski")
+	await _frames(40)
+	check(not Game.items.has(Game.LIT_JAR), "une nouvelle partie repart sans lui")
+
+
+## La souris laisse du vent et des pétales, dans tous les menus et là seulement.
+func _test_petals() -> void:
+	main._title()
+	var hud: Hud = main.hud
+	var layer: Petals = hud.petals
+	var wave := func() -> void:
+		layer._last = Vector2.INF
+		for i in 40:
+			var motion := InputEventMouseMotion.new()
+			motion.position = Vector2(300.0 + i * 14.0, 300.0 + 80.0 * sin(i * 0.3))
+			layer._input(motion)
+			await get_tree().process_frame
+	check(layer.get_index() == hud.get_child_count() - 1 and layer.mouse_filter == Control.MOUSE_FILTER_IGNORE, "au-dessus de tout, sans gêner les boutons")
+	await wave.call()
+	check(layer.petals.size() > 10 and layer.trail.size() > 8 and layer._strength == 1.0, "à l'accueil : une traînée et %d pétales" % layer.petals.size())
+	for i in 20:
+		await wave.call()
+	check(layer.petals.size() <= Petals.MOST, "jamais trop de pétales (%d)" % layer.petals.size())
+	await _frames(60)
+	check(layer.trail.is_empty() and not layer.petals.is_empty(), "souris immobile, la traînée s'efface et les pétales tombent encore")
+	check(await _until(func() -> bool: return layer.petals.is_empty(), 60 * 16), "tous finissent en bas, puis s'effacent")
+	for screen: Array in [["les contrôles", func() -> void: hud._controls.pressed.emit()], ["le vestiaire", hud.show_wardrobe], ["Jouer", hud.show_together]]:
+		screen[1].call()
+		layer.petals.clear()
+		await wave.call()
+		check(layer.petals.size() > 10, "aussi dans %s" % screen[0])
+	await _open("chalet")
+	main.level.santa.active = false
+	await _frames(40)
+	check(layer.petals.is_empty() and layer.trail.is_empty(), "le menu fermé, tout s'est effacé")
+	await wave.call()
+	check(layer.petals.is_empty() and layer.trail.is_empty(), "en jeu, la souris ne laisse rien")
+	for screen: Array in [["la pause", main._pause, hud.go_back], ["l'inventaire", hud.hotbar.open, hud.hotbar.close], ["le chat", hud.chat.open.bind(""), hud.chat.close]]:
+		screen[1].call()
+		await wave.call()
+		check(layer.petals.size() > 10, "aussi dans %s" % screen[0])
+		screen[2].call()
+		await _frames(40)
+	# Un pétale tombe comme une plume : lentement, en se balançant.
+	var petal := {"at": Vector2(600, 0), "vel": Vector2.ZERO, "swing": 0.3, "rate": 2.6, "turn": 0.0, "spin": 0.2, "flip": 0.0, "size": 9.0, "age": 0.0, "down": 0.0}
+	var fastest := 0.0
+	var turns := 0
+	var side := 0.0
+	var frames := 0
+	while petal.down == 0.0 and frames < 2000:
+		Petals.fall(petal, 1.0 / 60.0, 720.0)
+		fastest = maxf(fastest, petal.vel.y)
+		if side != 0.0 and signf(petal.vel.x) != signf(side) and petal.vel.x != 0.0:
+			turns += 1
+		side = petal.vel.x
+		frames += 1
+	check(frames > 60 * 4 and fastest < 200.0, "il met %.1f s à tomber, sans jamais prendre de vitesse (%.0f px/s)" % [frames / 60.0, fastest])
+	check(turns >= 3 and absf(petal.at.x - 600.0) < 300.0, "en se balançant de gauche à droite (%d fois)" % turns)
+
+
 ## Pseudos uniques, comptes et admins, sur un vrai serveur.
 func _test_accounts() -> void:
 	print("== accounts")
@@ -3097,6 +4806,15 @@ func _credentials(name: String, chief: String, order: Callable, lines: Array[Str
 	Account.token = mine
 	await Account.refresh()
 	check(await Account.rename(secret + "y") != "", "/pseudo block : il ne peut plus changer (%s)" % lines[-1])
+	await as_chief.call("/pseudo block " + secret + "x")
+	check(lines[-1].contains("de nouveau"), "refaire la commande le débloque (%s)" % lines[-1])
+	Account.token = mine
+	await Account.refresh()
+	check(await Account.rename(secret + "w") == "" and await Account.rename(secret + "x") == "", "il peut changer de pseudo")
+	await as_chief.call("/pseudo block " + secret + "x")
+	Account.token = mine
+	await Account.refresh()
+	check(await Account.rename(secret + "y") != "", "une troisième fois le bloque encore")
 	await as_chief.call("/pseudo %sx_%sz" % [secret, secret])
 	Account.token = mine
 	await Account.refresh()

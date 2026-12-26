@@ -16,6 +16,7 @@ var figure: Figure
 var handle: Interactable
 var _goal := Vector3.ZERO
 var _pull_left := 0.0
+var _pull_fast := 5.0
 var _stains: MultiMeshInstance3D
 var _count := 0
 var _pool := -1 ## Numéro de la flaque qui grandit, -1 si le corps bouge.
@@ -29,8 +30,9 @@ var _blood := 1.0 ## Le sang s'épuise à force de traîner le corps.
 static var _blob: ArrayMesh
 
 
-static func drop(where: Level, name_id: String, owner_peer: int, skis: bool, at: Transform3D, impulse: Vector3) -> Corpse:
-	return _lay(where, name_id, owner_peer, [], Figure.dressed(Net.look(owner_peer), skis), at, impulse)
+## Sans skis : ils tombent à côté, avec les autres objets.
+static func drop(where: Level, name_id: String, owner_peer: int, at: Transform3D, impulse: Vector3) -> Corpse:
+	return _lay(where, name_id, owner_peer, [], Figure.dressed(Net.look(owner_peer)), at, impulse)
 
 
 static func drop_npc(where: Level, name_id: String, who: Array, dressed: Figure, at: Transform3D, impulse: Vector3) -> Corpse:
@@ -132,9 +134,10 @@ func shove(from: Vector3, push: Vector3) -> bool:
 
 
 ## Appelé en continu par le joueur qui traîne le corps, ou depuis le réseau.
-func pull(to: Vector3) -> void:
+func pull(to: Vector3, fast := 5.0) -> void:
 	_goal = to
 	_pull_left = 0.3
+	_pull_fast = fast
 
 
 func _physics_process(dt: float) -> void:
@@ -157,7 +160,7 @@ func _physics_process(dt: float) -> void:
 	if _pull_left > 0.0:
 		_pull_left -= dt
 		body.sleeping = false
-		body.linear_velocity = ((_goal - body.global_position) * 7.0).limit_length(5.0)
+		body.linear_velocity = ((_goal - body.global_position) * 7.0).limit_length(_pull_fast)
 	_bleed(dt, body.global_position)
 
 

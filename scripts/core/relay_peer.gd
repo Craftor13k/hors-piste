@@ -167,6 +167,18 @@ func only_invited(on: bool) -> void:
 	_ws.send_text("white:1" if on else "white:0")
 
 
+## Admin : ne plus apparaître dans les listes de parties.
+func hide_me(on: bool) -> void:
+	if _status == CONNECTION_CONNECTED:
+		_ws.send_text("vanish:1" if on else "vanish:0")
+
+
+## Des octets attendent encore de partir : un gros envoi doit patienter, pour que
+## les positions passent avant lui.
+func crowded() -> bool:
+	return _ws.get_current_outbound_buffered_amount() > 4000
+
+
 ## Demande au relais de relire les droits de tous les joueurs du salon.
 func refresh_rights() -> void:
 	if _status == CONNECTION_CONNECTED:

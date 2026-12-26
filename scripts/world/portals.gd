@@ -146,4 +146,3 @@ func _cross(player: Player, from: Node3D, to: Node3D) -> void:
 		look = out
 	var flat := Vector3(look.x, 0, look.z)
 	player.warp(feet, atan2(-flat.x, -flat.z) if flat.length() > 0.2 else player.rotation.y, push.limit_length(18.0))
-	Sfx.play("pickup", -6.0, 0.5)

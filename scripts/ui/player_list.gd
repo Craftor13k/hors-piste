@@ -20,12 +20,14 @@ func _process(_dt: float) -> void:
 ## [pseudo, précisions, couleur] de chaque joueur, l'hôte en premier.
 func rows() -> Array[Array]:
 	var all: Array[Array] = []
-	var peers := Net.peers()
+	var peers := Net.seen()
 	peers.sort_custom(func(a: int, b: int) -> bool: return a == Net.host_id and b != Net.host_id)
 	for peer in peers:
 		var more: Array[String] = []
 		if peer == Net.me():
 			more.append("toi")
+		if Net.is_vanished(peer):
+			more.append("caché")
 		if Net.online and peer == Net.host_id:
 			more.append("hôte")
 		if Net.is_admin(peer):

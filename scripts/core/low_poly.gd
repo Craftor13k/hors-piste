@@ -4,7 +4,46 @@ extends RefCounted
 ## un appel de rendu par objet, sans texture. Chaque facette reçoit une
 ## légère variation de teinte, ce qui donne le relief "papier plié".
 
-static var _materials: Dictionary[String, StandardMaterial3D] = {}
+const BAND := 45.0 ## Longueur d'une bande de terrain.
+
+## La matière éclairée de tout le décor, une seule pour ne pas figer les
+## navigateurs (voir Daylight). Ses réglages en font aussi celle des éclats de
+## neige, et des plantes qui plient au vent.
+const LIT := """shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform bool raw = false; // Couleurs à prendre telles quelles, pour les particules.
+uniform vec3 glow : source_color = vec3(0.0); // Lumière propre.
+uniform float give = 0.0; // De combien la plante se penche, à cette hauteur (Breeze).
+uniform float high = 8.0;
+uniform float now = 0.0;
+
+void vertex() {
+	if (!OUTPUT_IS_SRGB && !raw) {
+		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
+	}
+	if (give > 0.0) {
+		mat3 turn = mat3(MODEL_MATRIX);
+		vec3 root = MODEL_MATRIX[3].xyz;
+		float size = length(turn[1]);
+		// La rafale : la même formule que Breeze.gust_at.
+		float gust = smoothstep(-0.2, 1.0, sin(now * 0.55 - root.x * 0.045 + sin(root.z * 0.021 + now * 0.07) * 1.4));
+		float quiver = sin(now * 2.1 + root.x * 0.7 + root.z * 0.9);
+		float lean = give * pow(max(VERTEX.y, 0.0) * size / high, 1.6) * (0.1 + 0.8 * gust + 0.18 * quiver * (0.4 + gust));
+		vec3 push = vec3(lean, 0.0, lean * 0.25 * quiver);
+		// Le bout des branches frémit.
+		push.y = sin(now * 5.3 + VERTEX.x * 2.7 + VERTEX.z * 3.1 + root.x) * length(VERTEX.xz) * size * 0.03 * (0.25 + gust);
+		VERTEX += transpose(turn) * push / (size * size);
+	}
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.92;
+	EMISSION = glow;
+}"""
+
+static var _lit: Shader
+static var _materials: Dictionary[String, Material] = {}
 static var _unit_faces: Dictionary[String, PackedVector3Array] = {}
 
 var verts := PackedVector3Array()
@@ -15,18 +54,35 @@ var tone := 0.13 ## Amplitude de la variation de teinte par facette.
 
 
 ## kind : "lit", "glow" (non éclairé) ou "sky" (non éclairé, sans brouillard).
-static func material(kind := "lit") -> StandardMaterial3D:
-	if _materials.has(kind):
-		return _materials[kind]
+## commit() accepte aussi "leaf" et "grass", que le vent penche (Breeze).
+static func material(kind := "lit") -> Material:
+	if not _materials.has(kind):
+		if kind == "lit":
+			_materials[kind] = lit()
+		else:
+			var m := plain()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.disable_fog = kind == "sky"
+			_materials[kind] = m
+	return _materials[kind]
+
+
+## La matière du décor, à régler (LIT).
+static func lit() -> ShaderMaterial:
+	if _lit == null:
+		_lit = Shader.new()
+		_lit.code = LIT
+	var m := ShaderMaterial.new()
+	m.shader = _lit
+	return m
+
+
+## La même faite par le moteur, pour ce qui doit être transparent ou non éclairé.
+static func plain() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.vertex_color_is_srgb = true
 	m.roughness = 0.92
-	if kind != "lit":
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if kind == "sky":
-		m.disable_fog = true
-	_materials[kind] = m
 	return m
 
 
@@ -176,7 +232,7 @@ static func tree(variant := 0, detail := true, snowy := true) -> ArrayMesh:
 				var cover := 0.34 + 0.3 * rand(i, s, t)
 				lp.facet(peak + up, peak.lerp(left, cover * 0.8) + up, peak.lerp(tip, cover) + up, inside, white)
 				lp.facet(peak + up, peak.lerp(tip, cover) + up, peak.lerp(right, cover * 0.8) + up, inside, white)
-	return lp.commit()
+	return lp.commit("leaf")
 
 
 ## Montagne à arêtes irrégulières, enneigée au sommet.
@@ -214,7 +270,7 @@ func commit(kind := "lit") -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = colors
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, material(kind))
+	mesh.surface_set_material(0, Breeze.skin(kind) if Breeze.SOFT.has(kind) else material(kind))
 	return mesh
 
 
@@ -277,33 +333,40 @@ static func forest(parent: Node, spots: Array[Transform3D]) -> void:
 		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## Terrain à facettes depuis une fonction de hauteur height.call(x, z).
-static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, step: float, tint: Callable, solid := true) -> MeshInstance3D:
-	var lp := LowPoly.new()
-	lp.tone = 0.05
-	var x := from.x
-	while x < to.x:
-		var z := from.y
-		while z < to.y:
-			var a := Vector3(x, height.call(x, z), z)
-			var b := Vector3(x + step, height.call(x + step, z), z)
-			var c := Vector3(x + step, height.call(x + step, z + step), z + step)
-			var d := Vector3(x, height.call(x, z + step), z + step)
-			var color: Color = tint.call(x, z)
-			lp.triangle(a, b, c, color)
-			lp.triangle(a, c, d, color.darkened(0.03))
+## Terrain à facettes depuis une fonction de hauteur height.call(x, z). Il est fait
+## de bandes : au plus huit lampes éclairent un même maillage.
+static func terrain(parent: Node, height: Callable, from: Vector2, to: Vector2, step: float, tint: Callable, solid := true) -> Array[MeshInstance3D]:
+	var bands: Array[MeshInstance3D] = []
+	var faces := PackedVector3Array()
+	var rows := maxi(1, int(BAND / step))
+	var z := from.y
+	while z < to.y:
+		var lp := LowPoly.new()
+		lp.tone = 0.05
+		for row in rows:
+			var x := from.x
+			while x < to.x and z < to.y:
+				var a := Vector3(x, height.call(x, z), z)
+				var b := Vector3(x + step, height.call(x + step, z), z)
+				var c := Vector3(x + step, height.call(x + step, z + step), z + step)
+				var d := Vector3(x, height.call(x, z + step), z + step)
+				var color: Color = tint.call(x, z)
+				lp.triangle(a, b, c, color)
+				lp.triangle(a, c, d, color.darkened(0.03))
+				x += step
 			z += step
-		x += step
-	var ground := lp.node(parent)
+		bands.append(lp.node(parent))
+		if solid:
+			faces.append_array(lp.verts)
 	if solid:
 		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(lp.verts)
+		shape.set_faces(faces)
 		var collider := CollisionShape3D.new()
 		collider.shape = shape
 		var body := StaticBody3D.new()
 		body.add_child(collider)
 		parent.add_child(body)
-	return ground
+	return bands
 
 
 ## Hauteur exacte du terrain affiché (sur la facette, pas sur la courbe).

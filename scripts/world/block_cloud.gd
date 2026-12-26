@@ -128,7 +128,7 @@ func _add(i: int, count: int, kind: int, tint: Color, haze: Color) -> void:
 
 
 ## Projette l'ombre des nuages sur ce sol.
-func shade(ground: GeometryInstance3D, color: Color) -> void:
+func shade(ground: Array[MeshInstance3D], color: Color) -> void:
 	if _shadow == null:
 		if _shadow_shader == null:
 			_shadow_shader = Shader.new()
@@ -136,7 +136,8 @@ func shade(ground: GeometryInstance3D, color: Color) -> void:
 		_shadow = ShaderMaterial.new()
 		_shadow.shader = _shadow_shader
 		_shadow.set_shader_parameter("tint", color)
-	ground.material_overlay = _shadow
+	for band in ground:
+		band.material_overlay = _shadow
 	_process(0.0)
 
 

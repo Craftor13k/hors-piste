@@ -25,7 +25,7 @@ static func _particles(parent: Node3D, amount: int, lifetime: float, size: float
 
 
 static var _puff: StandardMaterial3D
-static var _chunk: StandardMaterial3D
+static var _chunk: ShaderMaterial
 
 
 static func _puff_material() -> StandardMaterial3D:
@@ -51,13 +51,57 @@ static func _puff_material() -> StandardMaterial3D:
 	return _puff
 
 
-static func _chunk_material() -> StandardMaterial3D:
+static func _chunk_material() -> ShaderMaterial:
 	if _chunk == null:
-		_chunk = StandardMaterial3D.new()
-		_chunk.vertex_color_use_as_albedo = true
-		_chunk.emission_enabled = true
-		_chunk.emission = Color(0.12, 0.14, 0.2)
+		_chunk = LowPoly.lit()
+		_chunk.set_shader_parameter("raw", true)
+		_chunk.set_shader_parameter("glow", Color(0.12, 0.14, 0.2))
 	return _chunk
+
+
+static var _star: StandardMaterial3D
+
+
+## Une étoile à quatre branches, dessinée par le code.
+static func _star_material() -> StandardMaterial3D:
+	if _star == null:
+		var picture := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		for x in 64:
+			for y in 64:
+				var a := absf(x - 31.5) / 32.0
+				var b := absf(y - 31.5) / 32.0
+				var arms := pow(1.0 - a, 2.0) * exp(-b * 30.0) + pow(1.0 - b, 2.0) * exp(-a * 30.0)
+				picture.set_pixel(x, y, Color(1, 1, 1, clampf(arms + exp(-(a * a + b * b) * 34.0), 0.0, 1.0)))
+		_star = _puff_material().duplicate()
+		_star.albedo_texture = ImageTexture.create_from_image(picture)
+		_star.disable_fog = true
+	return _star
+
+
+## Étincelles jaunes et orange qui naissent et s'éteignent sur place.
+static func sparkle(parent: Node3D, amount: int, half: Vector3, lifetime := 0.9) -> CPUParticles3D:
+	var p := _particles(parent, amount, lifetime, 0.2, Color.WHITE, true)
+	(p.mesh as QuadMesh).material = _star_material()
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = half
+	p.local_coords = true
+	p.gravity = Vector3.ZERO
+	p.angle_min = -25.0
+	p.angle_max = 25.0
+	p.scale_amount_min = 0.35
+	p.scale_amount_max = 1.0
+	p.lifetime_randomness = 0.4
+	var life := Curve.new()
+	life.add_point(Vector2(0, 0))
+	life.add_point(Vector2(0.3, 1))
+	life.add_point(Vector2(1, 0))
+	p.scale_amount_curve = life
+	var colors := Gradient.new()
+	colors.set_color(0, Color(1.7, 0.5, 0.02))
+	colors.set_color(1, Color(2.0, 1.75, 0.6))
+	colors.add_point(0.6, Color(1.9, 1.05, 0.06))
+	p.color_initial_ramp = colors
+	return p
 
 
 static func _shrink() -> Curve:
@@ -190,6 +234,38 @@ static func embers(parent: Node3D, pos: Vector3) -> CPUParticles3D:
 	p.initial_velocity_max = 1.6
 	p.gravity = Vector3(0, 0.4, 0)
 	p.scale_amount_curve = _shrink()
+	return p
+
+
+## Poudreuse que le vent fait courir au ras du sol ; activer avec emitting.
+static func powder(parent: Node3D) -> CPUParticles3D:
+	var p := _particles(parent, 60, 1.9, 1.0, Color("eaf4ff"), true)
+	var quad := p.mesh as QuadMesh
+	quad.size = Vector2(3.4, 0.5)
+	quad.material = _puff_material().duplicate()
+	# De près, on verrait des taches au lieu d'un voile.
+	quad.material.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	quad.material.distance_fade_min_distance = 2.0
+	quad.material.distance_fade_max_distance = 8.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(15, 0.1, 16)
+	p.direction = Vector3.RIGHT
+	p.spread = 2
+	p.initial_velocity_min = 5.0
+	p.initial_velocity_max = 9.0
+	p.gravity = Vector3(0, 0.08, 0)
+	p.scale_amount_min = 0.5
+	var grow := Curve.new()
+	grow.max_value = 2.0
+	grow.add_point(Vector2(0, 0.35))
+	grow.add_point(Vector2(1, 1.5))
+	p.scale_amount_curve = grow
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	fade.add_point(0.35, Color(1, 1, 1, 0.3))
+	p.color_ramp = fade
+	p.emitting = false
 	return p
 
 

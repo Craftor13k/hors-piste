@@ -1,7 +1,7 @@
 # Hors-Piste
 
 Jeu d'horreur low-poly pour PC, iPhone (navigateur) et Android, jouable seul ou jusqu'à 4 par internet. Fait avec Godot 4.8 (GDScript).
-Univers, personnages, niveaux, modèles et sons originaux : tout est généré par le code du projet.
+Univers, personnages, niveaux et modèles originaux : tout est généré par le code du projet. Le jeu est muet.
 
 ## Jouer
 
@@ -36,7 +36,7 @@ Tout le monde doit avoir la même version du jeu.
 
 **Inviter**, au salon et dans le menu pause, propose la partie à ses amis. Celui qui a créé la partie peut aussi taper `/invite`, `/kick`, `/ban`, `/unban` et `/whitelist` dans le chat.
 
-On peut rejoindre une partie déjà commencée : le menu pause rappelle son code. Si l'hôte s'en va, le joueur présent depuis le plus longtemps prend sa place et la partie continue.
+On peut rejoindre une partie déjà commencée : `/code` et la liste des joueurs rappellent son code. Si l'hôte s'en va, le joueur présent depuis le plus longtemps prend sa place et la partie continue.
 
 Sous Windows, le pare-feu peut demander une autorisation au premier hébergement (ports UDP 24565 à 24567).
 
@@ -51,9 +51,10 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Interagir (viser l'objet) ; à maintenir pour réanimer | Clic droit | A |
 | Courir | X | Clic stick gauche |
 | S'accroupir | Maj gauche | B |
+| Glisser, allongé par terre | Maj gauche deux fois de suite | B deux fois |
 | Sauter | Espace | RB |
 | Lampe | N | Y |
-| Zoom (maintenir) | V | LB |
+| Zoom (maintenir) ; molette : plus ou moins | V | LB |
 | Descendre d'un véhicule | Maj gauche (s'accroupir) | B |
 | Échanger l'objet tenu et celui de la seconde main | Z | |
 | Liste des joueurs (maintenir) | È (P hors clavier français) | |
@@ -74,17 +75,31 @@ Le téléphone ou la manette vibre quand on tombe, prend un coup, meurt ou explo
 
 Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**, dans le menu, permet de les déplacer et de changer leur taille.
 
+### Glisser et skier
+
+S'accroupir deux fois de suite lance une glissade : deux fois plus vite pendant une seconde. Dans une pente de plus de 10 degrés, elle ne s'arrête plus et accélère jusqu'à trois fois notre vitesse. Après trois secondes, elle renverse ceux qui sont debout. Reculer ou s'accroupir encore l'arrête ; sauter garde l'élan.
+
+Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la neige, ils ne servent à rien.
+
+### À trouver
+
+- **Sniper** : près de la tente de la station, et à l'étage du chalet. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes.
+- **Bocal** : sur une table en terrasse du village. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet.
+
 ### Vie
 
-Un coup retire 10 % de vie. Sous 30 %, l'écran rougit et le cœur bat ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+Un coup retire 10 % de vie. Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Admins
 
 Les admins ont dans le menu un bouton **Parties en cours** : qui joue, où, et le code pour rejoindre. Le bouton **Joueurs** liste tous les joueurs du jeu, en ligne ou non.
 
+L'interrupteur **Vanish**, dans tous les menus, les cache : personne ne les voit, ils ne ramassent rien, traversent joueurs et passants, et ni la liste des joueurs ni le chat ne parlent d'eux.
+
 L'inventaire créatif contient des objets introuvables sur la carte :
 
-- **Cape d'invisibilité** : portée à la place du plastron, elle rend invisible, y compris pour le Père Noël. Clic droit l'enfile ; on l'enlève depuis l'inventaire.
+- **Cape d'invisibilité** : portée à la place du plastron, elle rend invisible, y compris pour le Père Noël. Soi seul, on se voit à moitié transparent. Clic droit l'enfile ; on l'enlève depuis l'inventaire.
+- **Gravity gun** : déplace un objet, un véhicule, un passant, un joueur, un corps ou le Père Noël là où l'on vise. Clic droit maintenu : rayon bleu. Clic gauche : rayon orange, qui tient jusqu'au clic suivant. La molette éloigne ou rapproche, et un geste vif lance la prise.
 - **Armure** : casque, plastron, pantalon et bottes. Clic droit pour les enfiler ; chaque pièce arrête 10 % des coups.
 - **Pistolet à portails** : clic gauche pose le portail orange, clic droit le bleu. Entrer dans l'un fait sortir par l'autre.
 - **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
@@ -104,19 +119,22 @@ Elles se tapent dans le chat et sont refusées aux autres joueurs. `/aide` affic
 | `/invite <pseudo>` | Invite un joueur dans la partie, même commencée |
 | `/kick <pseudo>`, `/ban <pseudo>`, `/unban <pseudo>` | Exclut une fois, exclut pour de bon, lève l'exclusion ; sans effet sur les admins |
 | `/whitelist`, `/whitelist off` | Réserve la partie aux invités et aux admins, ou l'ouvre à tous |
-| `/pseudo block <pseudo>` | Empêche un joueur de changer de pseudo |
+| `/pseudo block <pseudo>` | Empêche un joueur de changer de pseudo ; la refaire le lui permet de nouveau |
 | `/pseudo <ancien>_<nouveau>` | Change le pseudo d'un joueur |
 | `/reset <pseudo>` | Annule le mot de passe d'un compte et donne un code provisoire à transmettre au joueur (aussi dans **Profil**) |
+| `/screamer <joueur>` | Demande un fichier (image, GIF, vidéo ou son), qui surgit sur l'écran d'un joueur de la partie |
 
-En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, on traverse les murs. Les portes verrouillées s'ouvrent sans clé et la réanimation est immédiate. En vol, sauter fait monter et s'accroupir fait descendre.
+`/screamer` garde les 10 premières secondes. Images, GIF, MP3, WAV et OGG marchent partout ; vidéos et autres sons, sur PC et dans un navigateur, pas depuis l'application Android. Le son de ce fichier est le seul du jeu.
+
+En créatif, sauter deux fois de suite fait voler, et deux fois encore fait retomber. En vol, on traverse les murs. Toutes les portes s'ouvrent, même s'il manque une clé ou une action, et la réanimation est immédiate. En vol, sauter fait monter et s'accroupir fait descendre.
 
 ## Déroulé
 
-1. **Station** : ski, foule que l'on peut bousculer, musique calme. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
-2. **Vestiaire** : on retire l'équipement, la musique s'arrête.
-3. **Nuit** : station déserte, un chalet éclairé au loin.
+1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
+2. **Vestiaire** : on retire l'équipement.
+3. **Nuit** : station déserte, des lucioles, un chalet éclairé au loin.
 4. **Chalet** : trois niveaux, des clés, un coffre et des énigmes pour obtenir trois objets ; le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
-5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et percuté par des rennes ; courir allume une fusée, vite vidée et lente à recharger. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
+5. **Descente** : motoneige, puis deltaplane jusqu'à la vallée, poursuivi en traîneau volant et percuté par des rennes ; courir allume une fusée, vite vidée et lente à recharger : cabré, elle fait monter, en piqué, elle fait foncer. Sapins, boules de neige et chocs entre joueurs font exploser la motoneige ; le Père Noël est plus rapide mais tourne mal.
 
 ## Développer
 
@@ -133,4 +151,4 @@ Lancer tous les tests, dont des parties à deux et trois processus :
     bash tests/run.sh chemin/vers/godot                                      # Linux
     powershell -File tests/run.ps1 -Godot chemin\vers\Godot_console.exe      # Windows
 
-Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) pour l'organisation du code, le réseau et la publication d'une version.
+Lire d'abord les [règles de développement](CLAUDE.md), dont la première : jamais de son sans que ce soit demandé. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) décrit l'organisation du code, le réseau et la publication d'une version.

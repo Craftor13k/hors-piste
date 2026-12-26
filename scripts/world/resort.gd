@@ -22,6 +22,7 @@ var night := false
 var runs := 0
 var closed := false
 var _on_slope := true
+var _skis_due := false ## L'hôte ne m'a pas encore inscrit mes skis.
 var _elapsed := 0.0
 var _skiers: Array[Dictionary] = []
 var _crowd: Array[Dictionary] = []
@@ -58,7 +59,7 @@ func spawn() -> Transform3D:
 
 
 func _ready() -> void:
-	skiing = not night
+	snowy = true
 	var snow := LowPoly.terrain(self, height, GRID_FROM, Vector2(90, 40), GRID_STEP, _tint)
 	_ski_tracks = SnowTracks.create(self, "skis", 2600)
 	_foot_tracks = SnowTracks.create(self, "feet", 500)
@@ -70,6 +71,12 @@ func _ready() -> void:
 	for c in COTTAGES:
 		Scenery.cabin(self, ground(Vector3(c.x, 0, c.y)), Vector3(8, 3.4, 7), Color("8f5f3d").lerp(Color("a8794f"), LowPoly.rand(c.x)), false, deg_to_rad(c.z))
 	_village()
+	breeze = Breeze.create(self, func(x: float, z: float) -> float: return ground(Vector3(x, 0, z)).y, not night)
+	Birds.create(self, night)
+	if night:
+		fireflies = Fireflies.create(self, _swarms())
+	else:
+		Butterflies.create(self, ground)
 	if night:
 		sky(Color("060b1f"), Color("1d2c58"), 0.42, Color("16224a"), 0.0042)
 		var moon := sun(Color("8db8ff"), 0.75, Vector3(-28, 160, 0))
@@ -98,18 +105,30 @@ func _tint(x: float, z: float) -> Color:
 
 
 func begin() -> void:
-	Fx.snowfall(player)
+	breeze.snow = Fx.snowfall(player)
 	if night:
 		player.set_mode(Player.Mode.WALK)
 		player.cold = true
-		Sfx.music("horror")
 		Game.objective("Trouver quelqu'un")
 		Game.say("Il fait déjà nuit ? Et… où est passé tout le monde ?")
 	else:
-		player.set_mode(Player.Mode.SKI)
-		Sfx.music("chill")
+		_put_on_skis()
 		Game.objective("Profite de la descente !")
-		Game.say("Gauche/droite : tourner.  Arrière : freiner.")
+		Game.say("Gauche/droite : tourner.  Arrière : freiner.\nLes skis se retirent dans l'inventaire.")
+
+
+func _put_on_skis() -> void:
+	Game.wear_skis()
+	player.set_mode(Player.Mode.SKI)
+	_skis_due = true
+
+
+## Tout le monde repart du haut, skis aux pieds : ceux d'avant disparaissent.
+func _wake_all(chances: int) -> void:
+	super(chances)
+	loot.clear_away(Game.SKIS)
+	if not night:
+		_put_on_skis()
 
 
 # --- Décor --------------------------------------------------------------------
@@ -146,11 +165,31 @@ func _nature() -> void:
 	for i in 70:
 		var x := (-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(36, 62)
 		_put(x, rng.randf_range(-430, 20), rng.randf() * TAU).rock(rng.randf_range(0.5, 2.6), Vector3(0, 0.2, 0), Color("6f7788").lerp(Color("8a7d74"), rng.randf()), i, Vector3(1.2, 0.85, 1.0))
+	var tufts: Array[Array] = [[], [], []]
 	for i in 130:
 		var x := rng.randf_range(-44, 44)
 		var z := rng.randf_range(-425, 10)
 		if absf(x) > 31.0 or z < -268.0:
-			Scenery.grass(_put(x, z, 0, rng.randf_range(0.8, 1.5)), i)
+			tufts[i % 3].append(Transform3D(Basis(Vector3.UP, i).scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), ground(Vector3(x, 0, z))))
+	for i in 3:
+		var blades := LowPoly.new()
+		Scenery.grass(blades, i)
+		var list: Array[Transform3D] = []
+		list.assign(tufts[i])
+		LowPoly.scatter(self, blades.commit("grass"), list)
+
+
+## Où dansent les lucioles : au hasard dans le village, mais loin les unes des
+## autres, et pareil chez tout le monde.
+func _swarms() -> Array[Vector3]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1789
+	var spots: Array[Vector3] = [ground(Vector3(-15.5, 0, -361.5)) + Vector3.UP * 1.1] # Près de la tente.
+	for i in 400:
+		var at := Vector3(rng.randf_range(-35, 35), 0, rng.randf_range(-412, -278))
+		if spots.size() < 11 and _is_free(at) and spots.all(func(spot: Vector3) -> bool: return Vector2(spot.x - at.x, spot.z - at.z).length() > 19.0):
+			spots.append(ground(at) + Vector3.UP * rng.randf_range(1.0, 1.35))
+	return spots
 
 
 ## Jalons, portes de slalom, canons à neige, panneaux et arche de départ.
@@ -209,6 +248,8 @@ func _village() -> void:
 	# La nuit, le feu est éteint : les flammes ne sont pas ajoutées au décor.
 	Scenery.campfire(_props.at(fire), LowPoly.new() if night else _glow.at(fire))
 	Scenery.tent(_put(-24, -360, 0.8), Color("d8662c"))
+	loot.add(Game.SNIPER, ground(Vector3(-20.4, 0, -360.2)) + Vector3.UP * 0.16) # Oublié devant la tente.
+	loot.add(Game.JAR, ground(Vector3(-25, 0, -322)) + Basis(Vector3.UP, 0.2) * Vector3(0.62, 1.0, 0.12)) # Sur une table.
 	if not night:
 		bulb(fire + Vector3.UP, Color("ff9a3c"), 2.0, 8)
 		Fx.embers(self, fire + Vector3.UP * 0.6)
@@ -225,10 +266,10 @@ func _lodge() -> void:
 
 
 func _enter_lodge() -> void:
-	if night:
-		Game.say("Fermé à clé. De l'intérieur.")
-	elif closed:
+	if closed or Net.is_creative(Net.me()): # En créatif, aucune porte ne résiste.
 		Net.ready_for("locker")
+	elif night:
+		Game.say("Fermé à clé. De l'intérieur.")
 	else:
 		Game.say("Encore une descente avant la fermeture !")
 
@@ -270,7 +311,7 @@ func _lift() -> void:
 ## Autant de fois qu'on veut, même quand les vestiaires sont ouverts.
 func _ride() -> void:
 	player.place(Transform3D(Basis.IDENTITY, ground(Vector3(0, 0, -4)) + Vector3.UP * 0.3))
-	player.set_mode(Player.Mode.SKI)
+	player.set_mode(player.standing())
 	_on_slope = true
 	Game.objective("Skier, puis rentrer au vestiaire quand tu veux" if closed else "Descendre la piste")
 
@@ -378,15 +419,10 @@ func _judge(sender: int, what: String, args: Array) -> void:
 		"npc_hit":
 			if args.size() != 4 or not _is_npc(args[0], args[1]) or not Vehicles._fine(args[2]) or not Vehicles._fine(args[3]):
 				return
-			var key := Vector2i(args[0], args[1])
-			if body.global_position.distance_to(args[2]) > 6.0 or now - _punched.get(sender, -9999) < 300 or _life.get(key, 100.0) <= 0.0:
+			if body.global_position.distance_to(args[2]) > 6.0 or now - _punched.get(sender, -9999) < 300:
 				return
 			_punched[sender] = now
-			# Au calme, la vie revient, comme pour un joueur.
-			var rested := maxf(0.0, (now - _hit_at.get(key, now) - Game.REST) / 1000.0)
-			_hit_at[key] = now
-			var left := maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - Player.DAMAGE)
-			Net.event("npc", [args[0], args[1], left, args[2], (args[3] as Vector3).limit_length(8.0)])
+			_wound(Vector2i(args[0], args[1]), Player.DAMAGE, args[2], (args[3] as Vector3).limit_length(8.0))
 		"npc_blast":
 			var burst: Array = vehicles.bursts.get(sender, [])
 			if args.size() != 1 or not args[0] is Array or burst.is_empty() or now - burst[1] > 5000:
@@ -403,6 +439,21 @@ func _judge(sender: int, what: String, args: Array) -> void:
 				var corpse: Corpse = corpses.get("npc:%d:%d" % args)
 				if corpse and corpse.torso().global_position.distance_to(body.global_position) < 6.0:
 					Net.event("npc_up", args)
+
+
+## Hôte : ce passant perd de la vie. Au calme, elle revient, comme pour un joueur.
+func _wound(key: Vector2i, amount: float, at: Vector3, push: Vector3) -> void:
+	if _life.get(key, 100.0) <= 0.0:
+		return
+	var now := Time.get_ticks_msec()
+	var rested := maxf(0.0, (now - _hit_at.get(key, now) - Game.REST) / 1000.0)
+	_hit_at[key] = now
+	Net.event("npc", [key.x, key.y, maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - amount), at, push])
+
+
+func shot(kind: int, key: Variant, spot: Vector3, push: Vector3) -> void:
+	if kind == GravityGun.NPC and _is_npc(key.x, key.y) and not night:
+		_wound(key, Shots.HEAD if spot.y - ground(spot).y > Shots.FACE else Shots.BODY, ground(spot), push)
 
 
 func npc_facing(from: Player) -> Array:
@@ -441,8 +492,6 @@ func _strike(kind: int, i: int, left: float, at: Vector3, push: Vector3) -> void
 	var who: Dictionary = list[i] if i < list.size() else {} # Moins de passants sur téléphone.
 	var figure: Figure = who.get("node")
 	if left > 0.0:
-		if push != Vector3.ZERO:
-			Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
 		if figure and not figure.down:
 			_bring(kind, who, at)
 			figure.redden()
@@ -459,7 +508,6 @@ func _strike(kind: int, i: int, left: float, at: Vector3, push: Vector3) -> void
 		_talk.enabled = false
 	corpses[id] = Corpse.drop_npc(self, id, [kind, i], _dressed(kind, i), Transform3D(Basis(Vector3.UP, turn), at), push)
 	corpses[id].figure.redden()
-	Sfx.play("thump", -2.0, 0.7)
 	_tidy()
 
 
@@ -477,7 +525,6 @@ func _get_up(kind: int, i: int) -> void:
 	var at := ground(corpse.torso().global_position)
 	_leave_stain(corpse)
 	_life[Vector2i(kind, i)] = 50.0
-	Sfx.play("pickup", -4.0, 0.7)
 	if i < _list(kind).size():
 		_stand(kind, i, _list(kind)[i], at)
 		_bring(kind, _list(kind)[i], at)
@@ -528,7 +575,6 @@ func on_event(sender: int, what: String, args: Array) -> void:
 		closed = true
 		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
 		Game.say("« Mesdames et messieurs, les vestiaires sont ouverts. Le télésiège tourne encore pour les courageux. »")
-		Sfx.play("bell")
 
 
 func on_told(_sender: int, what: String, args: Array) -> void:
@@ -543,12 +589,11 @@ func on_told(_sender: int, what: String, args: Array) -> void:
 func _knock(figure: Figure, impulse: Vector3) -> void:
 	figure.knock(impulse)
 	Fx.burst(self, figure.position)
-	Sfx.play("thump", -4.0, randf_range(0.9, 1.15))
 
 
 ## Percuter quelqu'un à ski le projette ; il se relèvera tout seul.
 func _bump() -> void:
-	if player.mode != Player.Mode.SKI or player.ski_speed < KNOCK_SPEED:
+	if player.mode != Player.Mode.SKI or player.ski_speed < KNOCK_SPEED or Net.is_vanished(Net.me()):
 		return
 	var p := player.global_position
 	for node in get_tree().get_nodes_in_group("avatars"):
@@ -575,8 +620,60 @@ func _bump() -> void:
 			player.shake(0.8)
 
 
-## Renversés par un véhicule.
-func run_over(at: Vector3, push: Vector3, reach: float) -> void:
+# --- Gravity gun : tous les passants peuvent être pris ----------------------------
+
+func grabbable() -> Array:
+	var list := []
+	for kind in COUNTS.size():
+		var people := _list(kind)
+		for i in people.size():
+			var figure: Figure = people[i].node
+			if figure and not figure.down:
+				list.append([GravityGun.NPC, Vector2i(kind, i), figure.global_transform, AABB(Vector3(-0.4, 0.0, -0.4), Vector3(0.8, 1.8, 0.8))])
+	return list
+
+
+## Le passant debout que désigne cette clé, {} s'il n'y est plus.
+func _person(kind: int, key: Variant) -> Dictionary:
+	if kind != GravityGun.NPC or not _is_npc(key.x, key.y) or key.y >= _list(key.x).size():
+		return {}
+	var who := _list(key.x)[key.y]
+	return who if who.node and not who.node.down else {}
+
+
+func tow(kind: int, key: Variant, goal: Vector3, dt: float) -> Vector3:
+	var who := _person(kind, key)
+	if who.is_empty():
+		return Vector3.INF
+	var figure: Figure = who.node
+	var feet := goal - Vector3.UP * 0.9
+	feet = Vector3(clampf(feet.x, -84.0, 84.0), maxf(feet.y, ground(feet).y), clampf(feet.z, -448.0, 32.0))
+	who.towed = Time.get_ticks_msec()
+	figure.position = figure.position.lerp(feet, minf(1.0, 10.0 * dt))
+	figure.rotation.z = 0.0
+	figure.dangle()
+	return figure.position + Vector3.UP * 0.9
+
+
+func toss(kind: int, key: Variant, at: Vector3, push: Vector3) -> void:
+	var who := _person(kind, key)
+	if who.is_empty():
+		return
+	who.towed = -9999
+	who.node.position = at - Vector3.UP * 0.9
+	who.node.knock(push + Vector3.UP * 0.5)
+	if key.x != SKIER: # Il ne retraverse pas toute la station pour rentrer chez lui.
+		who.home = Vector3(at.x, 0, at.z)
+		who.goal = who.home
+
+
+func _towed(who: Dictionary) -> bool:
+	return Time.get_ticks_msec() - who.get("towed", -9999) < 300
+
+
+## Renversés par un véhicule ou une glissade. Vrai si quelqu'un est tombé.
+func run_over(at: Vector3, push: Vector3, reach: float) -> bool:
+	var fallen := false
 	for kind in COUNTS.size():
 		var list := _list(kind)
 		for i in list.size():
@@ -587,6 +684,8 @@ func run_over(at: Vector3, push: Vector3, reach: float) -> void:
 			if not figure.down and absf(away.y) < 1.6 and Vector2(away.x, away.z).length() < reach:
 				_knock(figure, push)
 				Net.tell("knock", [kind, i, push])
+				fallen = true
+	return fallen
 
 
 func _physics_process(dt: float) -> void:
@@ -603,7 +702,7 @@ func _physics_process(dt: float) -> void:
 			body.global_position.y = height(p.x, p.z) + 0.5
 	p = player.global_position
 	for node in get_tree().get_nodes_in_group("players"):
-		if (node is Player and not (node as Player).is_on_floor()) or node.mode not in [Player.Mode.WALK, Player.Mode.SKI]:
+		if (node is Player and not (node as Player).is_on_floor()) or node.mode not in [Player.Mode.WALK, Player.Mode.SKI] or Net.is_vanished(peer_of(node)):
 			continue
 		if absf(node.global_position.y - ground(node.global_position).y) > 0.8:
 			continue
@@ -623,7 +722,6 @@ func _update_night(p: Vector3) -> void:
 		Fx.burst(self, _watcher.position)
 		_watcher.queue_free()
 		_watcher = null
-		Sfx.play("bell", -6)
 		Game.objective("Aller vers la lumière du chalet")
 		Game.say("Il y avait quelqu'un, là… Vite, le chalet est éclairé.")
 
@@ -636,6 +734,11 @@ func _move_chairs() -> void:
 
 func _update_day(dt: float, p: Vector3) -> void:
 	_elapsed += dt
+	# Redemandé tant que l'hôte, qui charge peut-être encore, n'a pas répondu.
+	if _skis_due and Engine.get_physics_frames() % 30 == 0:
+		_skis_due = loot.held(Net.me(), Game.SKIS) < 0
+		if _skis_due:
+			Net.request("skis")
 	if _on_slope and p.z < SLOPE_END:
 		_on_slope = false
 		runs += 1
@@ -655,6 +758,8 @@ func _update_day(dt: float, p: Vector3) -> void:
 		_move_walker(WALKER, c, dt)
 	for c in _guides:
 		_move_walker(GUIDE, c, dt)
+		if c.node and _talk:
+			_talk.position = c.node.position + Vector3.UP
 	_move_chairs()
 
 
@@ -664,7 +769,7 @@ func _move_skier(i: int, dt: float, p: Vector3) -> void:
 	if node == null:
 		return
 	var spray: CPUParticles3D = s.spray
-	if node.down:
+	if node.down or _towed(s):
 		spray.emitting = false
 		# Il reprendra sa descente là où il s'est relevé.
 		s.z = node.position.z
@@ -686,7 +791,7 @@ func _move_skier(i: int, dt: float, p: Vector3) -> void:
 
 func _move_walker(kind: int, c: Dictionary, dt: float) -> void:
 	var node: Figure = c.node
-	if node == null or node.down or _recoil(kind, c, dt):
+	if node == null or node.down or _towed(c) or _recoil(kind, c, dt):
 		return
 	var to: Vector3 = c.goal - node.position
 	to.y = 0

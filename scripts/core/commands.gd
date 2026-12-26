@@ -31,7 +31,7 @@ func _init(owner: Node) -> void:
 	_add("gm", "<0|1>", "te passe en survie (0) ou en créatif (1)", _gamemode)
 	_add("op", "<pseudo> ou list", "donne les droits d'admin, ou liste les admins", Callable())
 	_add("deop", "<pseudo>", "retire les droits d'admin", Callable())
-	_add("pseudo", "<pseudo>_<nouveau>, block <pseudo> ou unblock <pseudo>", "change le pseudo d'un joueur, ou l'empêche d'en changer", Callable())
+	_add("pseudo", "<pseudo>_<nouveau>, ou block <pseudo>", "change le pseudo d'un joueur, ou l'empêche d'en changer ; refait, block le débloque", Callable())
 	_add("reset", "<pseudo>", "enlève le mot de passe d'un compte", Callable())
 	_add("invite", "<pseudo>", "invite un joueur dans la partie", _allow)
 	_add("kick", "<pseudo>", "retire un joueur de la partie", _kick)
@@ -50,8 +50,7 @@ func _init(owner: Node) -> void:
 	_add("tuer", "<joueur>", "met un joueur à terre", _kill)
 	_add("noel", "<stop|go>", "arrête ou relance le Père Noël", _santa)
 	_add("annonce", "<texte>", "affiche un message à tous", _announce)
-
-
+	_add("screamer", "<joueur>", "choisis une image, un gif, une vidéo ou un son, qui surgit sur son écran", _screamer)
 
 func _add(name: String, usage: String, help: String, action: Callable) -> void:
 	list[name] = {"usage": usage, "help": help, "action": action}
@@ -192,6 +191,8 @@ func _find(sender: int, args: PackedStringArray, at := 0) -> int:
 		return sender
 	var close := 0
 	for peer in Net.peers():
+		if peer != sender and Net.is_vanished(peer):
+			continue # Un admin caché n'est pas là, même pour les autres admins.
 		var name := Net.title(peer).to_lower()
 		if name == args[at].to_lower():
 			return peer
@@ -232,7 +233,7 @@ func _tpall(sender: int, _args: PackedStringArray) -> String:
 	var body: Node3D = main.level.body_of(sender) if main.player else null
 	if body == null:
 		return NOT_HERE
-	var others := Net.peers().filter(func(peer: int) -> bool: return peer != sender)
+	var others := Net.peers().filter(func(peer: int) -> bool: return peer != sender and not Net.is_vanished(peer))
 	for peer: int in others:
 		Net.effect("tp", [peer, body.feet() + Vector3(0, 0.1, 0)])
 	return "%d joueur(s) → %s" % [others.size(), Net.title(sender)]
@@ -312,6 +313,17 @@ func _announce(_sender: int, args: PackedStringArray) -> String:
 	if args.is_empty():
 		return _usage("annonce")
 	Net.effect("say", [" ".join(args)])
+	return ""
+
+
+## L'expéditeur choisit alors un fichier, et son jeu l'envoie droit au joueur visé.
+func _screamer(sender: int, args: PackedStringArray) -> String:
+	if args.is_empty():
+		return _usage("screamer")
+	var who := _find(sender, args)
+	if who == 0:
+		return "Joueur introuvable."
+	Net.effect("scream", [sender, who])
 	return ""
 
 

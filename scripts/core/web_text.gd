@@ -52,13 +52,18 @@ static func needed() -> bool:
 	return Game.on_web and Game.touch
 
 
+## Donne la police du jeu à la page.
+static func dress() -> void:
+	if not _dressed:
+		_dressed = true
+		JavaScriptBridge.eval("new FontFace('hp', 'url(data:font/opentype;base64,%s)').load().then((f) => document.fonts.add(f)).catch(() => {})" % Fonts.encoded(), true)
+
+
 ## done.call(texte), ou done.call(null) si le joueur annule.
 static func ask(title: String, value: String, secret: bool, limit: int, done: Callable) -> void:
 	_reply = JavaScriptBridge.create_callback(func(args: Array) -> void: done.call(args[0]))
 	JavaScriptBridge.get_interface("window").horsPisteText = _reply
-	if not _dressed:
-		_dressed = true
-		JavaScriptBridge.eval("new FontFace('hp', 'url(data:font/opentype;base64,%s)').load().then((f) => document.fonts.add(f)).catch(() => {})" % Fonts.encoded(), true)
+	dress()
 	JavaScriptBridge.eval(PAGE % [JSON.stringify(title), JSON.stringify(value), "true" if secret else "false", limit], true)
 
 

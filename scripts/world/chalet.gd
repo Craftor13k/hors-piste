@@ -108,11 +108,18 @@ func _ready() -> void:
 	# Même ordre que Game.ITEMS : les numéros servent aux commandes.
 	for item: String in LOCKS:
 		loot.add(item, homes[GIVES.find_key(item)], Loot.HIDDEN)
+	var taken: Array[Vector3] = []
 	for spec: Array in [["Clé du grenier", 0], ["Clé du coffre", 2]]:
 		var spots := Maze.find("i").filter(func(cell: Vector2i) -> bool: return Maze.storey(cell) == spec[1])
 		var at := Maze.world(spots[rng.randi_range(0, spots.size() - 1)])
 		_table(at)
 		loot.add(spec[0], at + Vector3.UP * 0.78)
+		taken.append(at)
+	# Une arme, à l'étage : elle arrête le Père Noël un moment, pas pour de bon.
+	var free := Maze.find("i").filter(func(cell: Vector2i) -> bool: return Maze.storey(cell) == 1 and Maze.world(cell) not in taken)
+	var rack := Maze.world(free[rng.randi_range(0, free.size() - 1)])
+	_table(rack)
+	loot.add(Game.SNIPER, rack + Vector3.UP * 0.82)
 	loot.taken.connect(func(_index: int, peer: int) -> void:
 		if peer == Net.me() and Game.items.size() == 1:
 			Game.say("Chaque objet porté fait du bruit quand tu marches…"))
@@ -130,10 +137,8 @@ func begin() -> void:
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
 	player.lamp.visible = true
-	Game.chances = Game.MAX_CHANCES + Net.peers().size() - 1
-	Sfx.music("horror")
-	Sfx.play("slam", 4.0)
-	Game.objective("S'échapper : trouver un pied-de-biche, un fusible et une clé")
+	Game.chances = Game.MAX_CHANCES + Net.crew().size() - 1
+	Game.objective("S'échapper : trouver pied-de-biche, fusible et clé")
 	Game.say("La porte s'est verrouillée !  Accroupi : silencieux.")
 
 
@@ -254,7 +259,9 @@ func _front_door() -> void:
 	door.node(self)
 	Interactable.create(self, spawn().origin + Vector3(0, 1.25, Maze.CELL / 2 - 0.12), "Ouvrir la porte",
 		func() -> void:
-			Sfx.play("slam", -8)
+			if Net.is_creative(Net.me()):
+				Net.ready_for("night")
+				return
 			Game.noise(player.global_position, 14.0)
 			Game.say("Verrouillée. Il a dû t'entendre…"), 2.4, Vector3(1.7, 2.5, 0.25))
 
@@ -590,7 +597,6 @@ func _try_open(what: String) -> void:
 	if Game.items.has(NEEDS[what]) or Net.is_creative(Net.me()):
 		Net.request("open", [what])
 		return
-	Sfx.play("slam", -14.0, 1.5)
 	Game.say("Fermé à clé. Il faut : %s." % NEEDS[what])
 
 
@@ -598,7 +604,6 @@ func _try_open(what: String) -> void:
 func _open(what: String) -> void:
 	opened[what] = true
 	if not _quiet:
-		Sfx.play("slam", -8.0, 1.3)
 		Game.say(OPENED[what])
 	var turn := {"attic": Vector3(0, 1.5, 0), "chest": Vector3(-1.9, 0, 0), "safe": Vector3(0, -1.9, 0), "levers": Vector3(0, -1.9, 0)}[what] as Vector3
 	var leaf := _leaves[what]
@@ -661,6 +666,30 @@ func restore(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
 
 
+# --- Gravity gun : le Père Noël aussi peut être pris, par l'hôte qui le dirige ------
+
+func grabbable() -> Array:
+	return [[GravityGun.SANTA, 0, santa.global_transform, AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 2.3, 1.2))]]
+
+
+func tow(kind: int, _key: Variant, goal: Vector3, dt: float) -> Vector3:
+	if kind != GravityGun.SANTA:
+		return Vector3.INF
+	if Net.is_host():
+		santa.tow(goal - Vector3.UP * 1.1, dt)
+	return santa.global_position + Vector3.UP * 1.1
+
+
+func toss(kind: int, _key: Variant, _at: Vector3, push: Vector3) -> void:
+	if kind == GravityGun.SANTA and Net.is_host():
+		santa.toss(push)
+
+
+func shot(kind: int, _key: Variant, _spot: Vector3, _push: Vector3) -> void:
+	if kind == GravityGun.SANTA and santa.daze():
+		Net.event("dazed")
+
+
 ## Nouvel hôte : le Père Noël obéit maintenant à cet ordinateur.
 func take_over() -> void:
 	santa.puppet = false
@@ -683,7 +712,7 @@ func on_request(sender: int, what: String, args: Array) -> void:
 		return
 	match what:
 		"noise":
-			if not Net.is_creative(sender):
+			if not Net.is_creative(sender) and not Net.is_vanished(sender):
 				santa.hear(args[0], minf(args[1], 25.0))
 		"open":
 			var key := loot.held(sender, NEEDS.get(args[0], ""))
@@ -696,11 +725,16 @@ func on_request(sender: int, what: String, args: Array) -> void:
 			if args[0] is int and args[0] in [0, 1, 2] and not opened.has("safe"):
 				var turned := dials.duplicate()
 				turned[args[0]] = (turned[args[0]] + 1) % 10
+				if Net.is_creative(sender):
+					turned = code # En créatif, un seul geste suffit, ici comme aux leviers.
 				Net.event("dials", [turned])
 				if turned == code:
 					Net.event("opened", ["safe"])
 		"lever":
-			if args[0] is int and args[0] in order and not opened.has("levers") and not pulled.has(args[0]):
+			if args[0] is int and args[0] in order and not opened.has("levers") and Net.is_creative(sender):
+				Net.event("levers", [order, args[0]])
+				Net.event("opened", ["levers"])
+			elif args[0] is int and args[0] in order and not opened.has("levers") and not pulled.has(args[0]):
 				var down := pulled.duplicate()
 				down.append(args[0])
 				var right: bool = order[pulled.size()] == args[0]
@@ -710,12 +744,10 @@ func on_request(sender: int, what: String, args: Array) -> void:
 				elif not right:
 					santa.hear(Maze.world(Maze.find("l")[0]), 25.0)
 		"unlock":
-			if remaining.is_empty():
+			# En créatif, la porte s'ouvre même avec ses planches et son cadenas.
+			if remaining.is_empty() or Net.is_creative(sender):
 				santa.active = false
 				Net.travel("descent")
-				return
-			if Net.is_creative(sender):
-				Net.event("unlocked", [remaining[0], sender])
 				return
 			for index in loot.carried(sender):
 				var item: String = loot.things[index].item
@@ -735,15 +767,16 @@ func on_event(sender: int, what: String, args: Array) -> void:
 			santa.active = args[3]
 		"spotted":
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
+		"dazed":
+			santa.redden()
+			Game.say("Touché ! Il vacille… mais il va se relever.")
 		"opened":
 			_open(args[0])
 		"dials":
 			_show_dials(args[0])
-			Sfx.play("step", -8.0, 1.8)
 		"levers":
 			var wrong: bool = args[0].is_empty()
 			_show_levers(args[0])
-			Sfx.play("bell" if wrong else "slam", 0.0 if wrong else -12.0, 1.0 if wrong else 1.6)
 			if wrong:
 				Game.say("Mauvais ordre ! Les leviers remontent… et ça fait du bruit.")
 		"unlocked":
@@ -773,7 +806,6 @@ func _unlocked(item: String, peer: int) -> void:
 	_lock_nodes[item].visible = false
 	if peer == Net.me():
 		Game.noise(player.global_position, 10.0)
-	Sfx.play("slam", -10.0, 1.4)
 	Game.say(LOCKS[item][1])
 
 
@@ -802,7 +834,6 @@ func _on_caught(victim: Node3D) -> void:
 
 
 func _caught(peer: int) -> void:
-	Sfx.play("caught", 3.0)
 	var victim := body_of(peer)
 	var push := Vector3.UP * 1.5
 	if victim:
@@ -833,7 +864,7 @@ func _count_down(dt: float) -> void:
 			_down_for[peer] = 0.0
 			Net.event("respawn", [peer, Game.chances - 1])
 			return
-	Game.back_in = RESPAWN - _down_for[Net.me()] if downed.has(Net.me()) and Game.chances > 1 and Net.peers().size() > 1 else -1.0
+	Game.back_in = RESPAWN - _down_for[Net.me()] if downed.has(Net.me()) and Game.chances > 1 and Net.crew().size() > 1 else -1.0
 
 
 func _respawn(peer: int, chances: int) -> void:
@@ -852,8 +883,6 @@ func _respawn(peer: int, chances: int) -> void:
 
 func _physics_process(dt: float) -> void:
 	_count_down(dt)
-	var chasing := santa.active and santa.state == Santa.State.CHASE
-	Sfx.music("chase" if chasing else "horror", -5.0 if chasing else -8.0)
 	_tick += 1
 	if _tick % 10 == 1:
 		_show_storeys()
@@ -868,7 +897,6 @@ func _physics_process(dt: float) -> void:
 		var p := player.global_position
 		if trap.cooldown <= 0.0 and absf(p.y - trap.at.y) < 0.5 and Vector2(p.x - trap.at.x, p.z - trap.at.z).length() < 0.8 and not player.crouching:
 			trap.cooldown = 3.0
-			Sfx.play("bell", 2.0)
 			Game.noise(trap.at, 20.0)
 			Game.say("Des grelots au sol ! Passe accroupi pour ne pas les faire sonner.")
 

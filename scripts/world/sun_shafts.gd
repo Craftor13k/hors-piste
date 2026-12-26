@@ -8,6 +8,7 @@ extends MeshInstance3D
 const MAP := 256
 const SPAN := 1500.0 ## Côté de la zone couverte par la carte, en mètres.
 const BASE := 95.0 ## Hauteur du dessous des nuages.
+const PRIORITY := 100 ## Ce qui est transparent et proche doit se dessiner après.
 
 ## Rouge : à l'ombre. Vert : dans une trouée, là où un faisceau descend.
 const MAP_SHADER := "
@@ -124,7 +125,7 @@ static func create(parent: Node3D, center: Vector3, sun_dir: Vector3) -> SunShaf
 	var material := shafts._material
 	material.shader = Shader.new()
 	material.shader.code = SHADER.replace("STEPS", "12" if Game.low_quality else "28")
-	material.render_priority = 100
+	material.render_priority = PRIORITY
 	material.set_shader_parameter("shade_map", view.get_texture())
 	material.set_shader_parameter("sun_dir", sun_dir)
 	material.set_shader_parameter("center", Vector2(center.x, center.z))
