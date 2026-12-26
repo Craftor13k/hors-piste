@@ -515,7 +515,7 @@ func _load(next: String) -> void:
 		level.player = player
 		player.level = level
 		add_child(player)
-	hud.player_changed(player)
+	hud.player_changed(player, level.has_bag)
 	add_child(level)
 	if player:
 		var start := level.spawn()

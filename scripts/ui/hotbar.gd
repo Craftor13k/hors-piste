@@ -19,6 +19,7 @@ const CATALOG := 2000
 const YELLOW := Color("ffd52e") ## Barre de sprint.
 
 var player: Player
+var alone := false ## Un inventaire sans personnage à pied : la descente.
 var opened := false
 var catalog := false ## Page des objets du mode créatif, à la place du sac.
 var second := false ## Sac de conversion ouvert, au-dessus du sac.
@@ -127,6 +128,10 @@ func cell_at(point: Vector2) -> int:
 		if (i < 9 or i >= Game.GEAR or not catalog_open()) and cell(i).grow(GAP / 2).has_point(point):
 			return i
 	return -1
+
+
+func usable() -> bool:
+	return alone or (player != null and is_instance_valid(player))
 
 
 func item_in(index: int) -> String:

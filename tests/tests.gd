@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -375,29 +375,33 @@ func _steer(level: Node, obstacles: Array[Vector3], margin: float, look: float, 
 
 
 ## Pilote attentif : compare les trajectoires possibles sur deux secondes, avec
-## ce qu'un joueur voit (sapins, boules, ligne rouge), et garde la plus dégagée.
+## ce qu'un joueur voit (sapins, rochers, boules, ligne rouge), et garde la plus dégagée.
 func _drive(level: Node) -> void:
 	var from: Vector3 = level.pos
-	var near: Array = level.trees.filter(func(tree: Vector3) -> bool: return tree.z < from.z + 3.0 and tree.z > from.z - 62.0)
+	var near: Array = []
+	for list: Array in [level.trees, level.rocks]:
+		for spot: Vector3 in list:
+			if spot.z < from.z + 3.0 and spot.z > from.z - 85.0:
+				near.append([Vector2(spot.x, spot.z), 1.35 if list == level.trees else 2.3])
 	var best := -INF
 	var want := from.x
-	for i in 17:
-		var goal := (i - 8) * 2.6
+	for i in 19:
+		var goal := (i - 9) * 2.6
 		var x := from.x
 		var santa: Vector2 = level._santa_at
 		var score := 20.0 - absf(goal) * 0.02 - absf(goal - from.x) * 0.03
 		for step in 20:
 			var time := (step + 1) * 0.1
-			x = move_toward(x, goal, 1.5)
+			x = move_toward(x, goal, 1.8)
 			var here := Vector2(x, from.z - level.speed * time)
 			var room := 9.0
-			for tree: Vector3 in near:
-				room = minf(room, here.distance_to(Vector2(tree.x, tree.z)) - 1.35)
+			for spot: Array in near:
+				room = minf(room, here.distance_to(spot[0]) - spot[1])
 			for ball: Dictionary in level.balls:
 				var at: Vector3 = ball.node.position + ball.vel * time
 				room = minf(room, here.distance_to(Vector2(at.x, at.z)) - ball.radius - 0.7)
-			if level.charging:
-				santa = Vector2(move_toward(santa.x, x, 0.5) if santa.y - here.y > level.SANTA_COMMIT else santa.x, santa.y - 3.5)
+			if level.charging and level.gap < level.LANE:
+				santa = Vector2(move_toward(santa.x, x, 0.6) if santa.y - here.y > level.SANTA_COMMIT else santa.x, santa.y - 4.8)
 				if absf(santa.y - here.y) < 4.5:
 					room = minf(room, absf(santa.x - x) - 1.9)
 			if room < 0.0:
@@ -408,41 +412,54 @@ func _drive(level: Node) -> void:
 			best = score
 			want = goal
 	var delta: float = want - from.x
-	Game.joystick = Vector2(clampf(delta, -1.0, 1.0) if absf(delta) > 0.2 else 0.0, -1.0)
+	Game.joystick = Vector2(clampf(delta, -1.0, 1.0) if absf(delta) > 0.2 else 0.0, 0.0)
 
 
-## Même idée en vol : piliers, traîneau et rennes, en largeur comme en hauteur.
+## Même idée en vol : aiguilles, traîneau, rennes et oiseaux, en largeur comme en hauteur.
+## Au bout, vise une motoneige garée et lâche l'aile au bon moment.
 func _fly(level: Node) -> void:
 	var from: Vector3 = level.pos
+	var end: float = Slope.ZONES[level.zone][2]
+	if from.z < end + 150.0 and level.zone > 1:
+		var there: Vector3 = level.landing()
+		var seat := _nearest_seat(level, there)
+		var side := seat.x - from.x
+		Game.joystick = Vector2(clampf(side, -1.0, 1.0) if absf(side) > 0.3 else 0.0, 1.0 if from.y - Slope.height(from.x, from.z) < 16.0 else 0.0)
+		if there.z < seat.z + 1.5 and absf(side) < 2.5:
+			level._let_go()
+			Game.joystick = Vector2.ZERO
+		return
 	var best := -INF
 	var want := Vector2.ZERO
 	for i in 13:
 		for climb: float in [-1.0, 0.0, 1.0]:
-			var goal := from.x + (i - 6) * 5.0
+			var goal := clampf(from.x + (i - 6) * 5.0, -50.0, 50.0)
 			var x := from.x
-			var santa := Vector3(level._santa_at.x, level._santa_y, level._santa_at.y)
+			var over := from.y - Slope.line(from.z) # Hauteur au-dessus de la ligne de vol.
+			var chase := Vector3(level._santa_at.x, level._santa_y - Slope.line(level._santa_at.y), level._santa_at.y)
 			var score := 30.0 - absf(goal) * 0.05 - absf(goal - from.x) * 0.02 - absf(climb) * 0.3
-			var low: float = from.y - level.height(from.x, from.z - 60.0)
-			if low < 60.0:
-				score += climb * 2.0
-			for draft: Vector3 in level.drafts:
-				if draft.z < from.z and draft.z > from.z - 60.0 and low < 120.0:
-					score -= absf(goal - draft.x) * 0.1
-			for step in 30:
+			score -= absf(over + climb * 6.0 - 16.0) * 0.12
+			for step in 26:
 				var time := (step + 1) * 0.1
-				x = move_toward(x, goal, 1.7)
-				var here := Vector3(x, from.y + (-3.2 + climb * (2.0 if climb > 0.0 else 7.0)) * time, from.z - level.speed * time)
+				x = move_toward(x, goal, 2.1)
+				over += (-level.SINK + climb * (6.0 if climb > 0.0 else 11.0)) * 0.1
+				var here := Vector3(x, 0, from.z - level.speed * time)
+				here.y = Slope.line(here.z) + over
 				var room := 9.0
-				for pillar: Vector3 in level.pillars:
-					room = minf(room, Vector2(x - pillar.x, here.z - pillar.z).length() - 10.5)
+				for needle: Array in level.needles:
+					if here.y < needle[2] + 1.0:
+						room = minf(room, Vector2(x - needle[0].x, here.z - needle[0].z).length() - needle[1] - 2.6)
 				for one: Dictionary in level.deer:
-					room = minf(room, (one.node.position + one.vel * time + Vector3.UP * 1.1).distance_to(here + Vector3.UP * 1.4) - 2.6)
-				if level.charging:
-					var side := 0.6 if santa.z - here.z > level.AIR_COMMIT else 0.0
-					santa = Vector3(move_toward(santa.x, x, side), move_toward(santa.y, here.y, side) - 0.32, santa.z - 3.0)
-					if absf(santa.z - here.z) < 6.0:
-						room = minf(room, Vector2(santa.x - x, santa.y - here.y).length() - 3.0)
-				if room < 0.0 or here.y < level.height(x, here.z) + 3.0:
+					room = minf(room, (one.node.position + one.vel * time + Vector3.UP * 1.1).distance_to(here + Vector3.UP * 1.4) - 2.8)
+				for flock: Dictionary in level.flocks:
+					for k in [0, 3, 4, 7, 8]:
+						room = minf(room, (level._bird(flock, k) + flock.vel * time).distance_to(here + Vector3.UP * 1.8) - 2.6)
+				if not level.herding and level.gap < level.LANE:
+					var side := 0.7 if chase.z - here.z > level.AIR_COMMIT else 0.0
+					chase = Vector3(move_toward(chase.x, x, side), move_toward(chase.y, over, side), chase.z - maxf(level.AIR_SPEED, level.speed + 8.0) * 0.1)
+					if absf(chase.z - here.z) < 6.0:
+						room = minf(room, Vector2(chase.x - x, chase.y - over).length() - 3.2)
+				if room < 0.0 or here.y < Slope.height(x, here.z) + 3.0:
 					score -= 30.0 - step * 0.8
 					break
 				score -= maxf(0.0, 1.0 - room) * 0.4
@@ -453,15 +470,63 @@ func _fly(level: Node) -> void:
 	Game.joystick = Vector2(clampf(delta, -1.0, 1.0) if absf(delta) > 0.3 else 0.0, want.y)
 
 
-## Le vol : fusée, charge du traîneau, rennes.
+## La motoneige garée la plus facile à viser : le repère de chute ne l'a pas encore passée.
+func _nearest_seat(level: Node, there: Vector3) -> Vector3:
+	var best := level.parked[-1] as Vector3
+	var least := INF
+	for seat: Vector3 in level.parked:
+		var ahead := there.z - seat.z
+		var cost := absf(seat.x - level.pos.x) + ahead * 0.2
+		if ahead > -1.0 and ahead < 330.0 and cost < least:
+			least = cost
+			best = seat
+	return best
+
+
+## Fait toute la descente comme un joueur : sauts, ailes, voile à changer.
+func _pilot(level: Node) -> void:
+	# Un appui ne compte pas dans l'image où l'on relâche.
+	var free := not Input.is_action_pressed("jump")
+	Input.action_release("jump")
+	var end: float = Slope.ZONES[level.zone][2]
+	match level.stage:
+		level.Stage.SLED:
+			_drive(level)
+			if end > Slope.BOTTOM and level.pos.z < end + 45.0 and free:
+				Input.action_press("jump")
+		level.Stage.GLIDE:
+			_fly(level)
+		level.Stage.LEAP:
+			if not Slope.ZONES[level.zone][0] and not level._torn and free:
+				Input.action_press("jump")
+		level.Stage.FOOT:
+			if Game.slots[Game.GEAR + 1] != Game.GLIDER:
+				Game.equip(Game.slots.find(Game.GLIDER))
+			var to := Vector3.INF
+			for seat: Vector3 in level.parked:
+				if seat.distance_to(level.pos) < to.distance_to(level.pos):
+					to = seat
+			var way: Vector3 = to - level.pos
+			Game.joystick = Vector2(way.x, way.z).limit_length()
+
+
+## Le vol : fusée, charge du traîneau, rennes, oiseaux, nuages.
 func _test_glide() -> void:
 	await _open("descent")
 	var level: Node = main.level
-	check(not level._summits.visible, "aucune montagne autour de la motoneige")
-	check(level.CLIFF <= -1300.0 and level.trees.size() > 130, "piste plus longue (%d m, %d sapins)" % [-level.CLIFF, level.trees.size()])
-	level._start_glide()
-	level._deer_in = 999.0
-	level._santa_at.y = level.pos.z + 70.0
+	check(Slope.BOTTOM <= -3900.0 and level.trees.size() > 140 and level.rocks.size() > 25, "une longue montagne (%d m, %d sapins, %d rochers)" % [-Slope.BOTTOM, level.trees.size(), level.rocks.size()])
+	check(Slope.line(-1000.0) / -1000.0 >= 0.45, "une pente bien plus raide")
+	var kinds := Slope.ZONES.map(func(zone: Array) -> bool: return zone[0])
+	check(kinds == [false, true, false, true, false, true, false], "motoneige et deltaplane s'enchaînent")
+	var quiet := func() -> void:
+		level.pos.x = 0.0
+		level._start_zone(3)
+		level.needles.clear()
+		level._safe = 0.0
+		level.herding = false
+		level._flock_in = 999.0
+		level._santa_at.y = level.pos.z + 200.0
+	await quiet.call()
 	await _frames(5)
 	check(level._team.visible and main.hud._rocket.visible and level.stamina == 1.0, "des rennes tirent le traîneau, la réserve s'affiche")
 	Input.action_press("run")
@@ -472,103 +537,208 @@ func _test_glide() -> void:
 		top = maxf(top, level.speed)
 		burning += int(level._rig.get_node("Glider/Flames").visible)
 	_release()
-	check(top > 28.0, "la fusée propulse (%.0f m/s)" % top)
+	check(top > 42.0, "la fusée propulse (%.0f m/s)" % top)
 	check(burning > 24 and burning < 32, "réserve vide en 0,45 s, dix fois plus vite qu'à pied (%d images)" % burning)
 	var wind: Array = level._rig.get_meta("wind")
 	check(wind.size() == 4 and wind.all(func(ribbon: Ribbon) -> bool: return ribbon.is_visible_in_tree() and ribbon.length() > 20), "le vent laisse des traînées derrière l'aile")
 	# La fusée fait monter ; c'est l'aile qui choisit entre la hauteur et la vitesse.
 	var flights := {}
 	for wing: Array in [["cabré", "back"], ["à plat", ""], ["en piqué", "forward"]]:
-		level.pillars.clear()
-		level.drafts.clear()
-		level._start_glide()
-		level._deer_in = 999.0
-		level._santa_at.y = level.pos.z + 70.0
-		var start: float = level.pos.y
+		await quiet.call()
+		var start: float = level.pos.y - Slope.line(level.pos.z)
 		flights[wing[0]] = [0.0, 0.0]
 		if wing[1]:
 			Input.action_press(wing[1])
 		Input.action_press("run")
-		for i in 150:
+		for i in 90:
 			await _frames(1)
-			flights[wing[0]][0] = maxf(flights[wing[0]][0], level.pos.y - start)
+			flights[wing[0]][0] = maxf(flights[wing[0]][0], level.pos.y - Slope.line(level.pos.z) - start)
 			flights[wing[0]][1] = maxf(flights[wing[0]][1], level.speed)
 		_release()
-	check(flights["cabré"][0] > 20.0 and flights["cabré"][1] < 24.0, "cabré, elle fait gagner %.0f m sans prendre de vitesse (%.0f m/s)" % flights["cabré"])
-	check(flights["à plat"][0] > 8.0 and flights["à plat"][0] < flights["cabré"][0] and flights["à plat"][1] < 36.0, "à plat, un peu des deux (%.0f m, %.0f m/s)" % flights["à plat"])
-	check(flights["en piqué"][0] < 3.0 and flights["en piqué"][1] > 50.0, "en piqué, elle fonce (%.0f m, %.0f m/s)" % flights["en piqué"])
-	level._start_glide()
-	level._deer_in = 999.0
-	level._santa_at.y = level.pos.z + 70.0
+	check(flights["cabré"][0] > 15.0 and flights["cabré"][1] < 37.0, "cabré, elle fait gagner %.0f m sans prendre de vitesse (%.0f m/s)" % flights["cabré"])
+	check(flights["à plat"][0] > 5.0 and flights["à plat"][0] < flights["cabré"][0] and flights["à plat"][1] < 50.0, "à plat, un peu des deux (%.0f m, %.0f m/s)" % flights["à plat"])
+	check(flights["en piqué"][0] < 5.0 and flights["en piqué"][1] > 60.0, "en piqué, elle fonce (%.0f m, %.0f m/s)" % flights["en piqué"])
+	await quiet.call()
 	level.stamina = 0.0
-	var left: float = level.stamina
-	level.pos.x = 85.0
 	await _frames(60)
-	check(absf(level.stamina - left - 0.053) < 0.006, "elle se recharge trois fois moins vite (%.3f par seconde)" % (level.stamina - left))
-	# Sans bouger, le traîneau nous rattrape.
-	level.pillars.clear()
-	level._start_glide()
-	level._deer_in = 999.0
-	var z: float = level.pos.z
-	level.pos.z -= 60.0
-	level.pos.x = 80.0
-	level._place_santa(40.0)
-	level._santa_at.x = 80.0
-	level._santa_y = level.pos.y
-	check(await _until(func() -> bool: return level.pos.z > z - 10.0, 60 * 8), "le traîneau rattrape qui n'esquive pas")
-	level._deer_in = 999.0
-	level.pos = Vector3(80, level.pos.y, z - 60.0)
-	level._place_santa(22.0)
-	level._santa_at.x = 80.0
-	level._santa_y = level.pos.y
+	check(absf(level.stamina - 0.053) < 0.006, "elle se recharge trois fois moins vite (%.3f par seconde)" % level.stamina)
+	# La charge commence pile derrière nous, même si l'on s'est décalé entre-temps.
+	await quiet.call()
+	level._place_santa(50.0)
+	Game.joystick = Vector2(1, 0)
+	check(await _until(func() -> bool: return level._lane[0].visible or level._lane[1].visible, 200) and Vector2(level._santa_at.x - level.pos.x, 0).length() < 1.5 and level.gap > 24.0, "la ligne rouge apparaît pile derrière nous (%.1f m d'écart)" % absf(level._santa_at.x - level.pos.x))
 	Game.joystick = Vector2(-1, 0)
-	check(await _until(func() -> bool: return not level.charging, 60 * 6) and level.pos.z < z - 60.0, "s'écarter l'évite")
+	check(await _until(func() -> bool: return level.herding, 400) and level.stage == level.Stage.GLIDE, "s'écarter l'évite")
 	Game.joystick = Vector2.ZERO
+	# Puis c'est aux rennes, sans lui.
+	var both := false
+	var charges := 0
+	for i in 200:
+		await _frames(1)
+		level._safe = 1.0
+		level.pos.z = maxf(level.pos.z, Slope.ZONES[3][2] + 230.0)
+		charges = maxi(charges, level.deer.size())
+		both = both or (level._santa.visible and not level.deer.is_empty())
+	check(charges >= 2 and not both, "les rennes chargent à leur tour, jamais en même temps que lui (%d à la fois)" % charges)
+	await quiet.call()
+	level._place_santa(29.0)
+	level._warned = true
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 300), "le traîneau rattrape qui n'esquive pas")
+	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 200) and level.pos.z > Slope.ZONES[3][1] - 40.0, "et le vol recommence")
 	# Un renne fait exploser, puis on repart de là.
-	level._add_deer(level.pos + Vector3(0, 0, -12), Vector3(0, 0, 10))
+	await quiet.call()
+	level.pos.z -= 120.0
+	level.pos.y = Slope.line(level.pos.z) + 15.0
+	level._santa_at.y = level.pos.z + 200.0
+	level._add_deer(level.pos + Vector3(0, -5, -14), Vector3(0, 5, 10))
 	var far: float = level.pos.z
 	var booms: int = level.blasts
 	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 40), "percuter un renne fait exploser")
-	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() == 1 and level.deer.is_empty(), "l'aile disparaît, le pilote est projeté")
+	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() >= 1 and level.deer.is_empty(), "l'aile disparaît, le pilote est projeté")
 	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 150) and level._rig.visible, "puis on repart en vol")
-	check(level.pos.z < far and level.pos.y > level.height(level.pos.x, level.pos.z) + 20.0 and level.gap > 40.0, "au même endroit, bien au-dessus du sol, le traîneau loin derrière")
-	level.deer.clear()
-	level._deer_in = 0.0
+	check(absf(level.pos.z - far) < 40.0 and level.pos.y > Slope.height(level.pos.x, level.pos.z) + 20.0 and level.gap > 40.0, "au même endroit, bien au-dessus du sol, le traîneau loin derrière")
+	# Une bande d'oiseaux fait perdre le contrôle.
+	await quiet.call()
+	level._send_flock()
+	check(level.flocks.size() == 1 and level.flocks[0].at.z < level.pos.z - 80.0, "des oiseaux arrivent en bande")
+	level.flocks[0].at = level.pos + Vector3(0, 0, -20)
+	level.flocks[0].vel = Vector3(0, -11, 10)
+	check(await _until(func() -> bool: return level._stun > 0.0, 60) and level.stage == level.Stage.GLIDE, "les heurter fait perdre le contrôle un instant")
+	# À travers un nuage, on traîne de la brume.
+	await quiet.call()
+	var cloud: Vector3 = level._clouds[1]._clouds[1].at
+	level.pos = cloud + Vector3(0, 8, 0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _frames(2)
+	check(level._soak() > 0.5, "on passe à travers les nuages (%.2f)" % level._soak())
+	level.pos = cloud + Vector3(60, 0, -60)
+	level.pos.y = Slope.line(level.pos.z) + 15.0
+	level._santa_at.y = level.pos.z + 200.0
+	await _frames(12)
+	var mist: Array = level._rig.get_meta("mist")
+	check(mist[0].strength > 0.5 and mist[0].length() > 3 and level._rig.get_meta("puffs").emitting, "on en sort avec des traînées de nuage")
+	await _frames(130)
+	check(mist[0].strength == 0.0, "qui s'effacent")
+	check(level.tune() == "chasse", "la musique de poursuite joue")
+
+
+## Les passages d'un engin à l'autre, et la voile à changer soi-même.
+func _test_swaps() -> void:
+	await _open("descent")
+	var level: Node = main.level
+	var body := Game.GEAR + 1
+	check(Game.slots[body] == Game.GLIDER and main.hud.hotbar.visible, "le deltaplane est porté à la place du plastron, l'inventaire est là")
+	var end: float = Slope.ZONES[0][2]
+	var ride := func(before: float) -> void:
+		level.zone = 0
+		level.trees.clear()
+		level.rocks.clear()
+		level.pos = Vector3(0, 0, end + before)
+		level._ride(32.0)
+		level._ball_in = 999.0
+		level._safe = 99.0
+		level._santa_at.y = level.pos.z + 200.0
+	var tap := func(action: String) -> void:
+		Input.action_press(action)
+		await _frames(2)
+		Input.action_release(action)
+		await _frames(2)
+	await ride.call(300.0)
+	await tap.call("jump")
+	check(level.stage == level.Stage.SLED, "loin des rochers, on reste sur la motoneige")
+	await ride.call(20.0)
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 90), "sans sauter, on se fracasse sur les rochers")
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > end + 150.0, "et l'on repart avec de l'élan")
+	await ride.call(45.0)
+	await tap.call("jump")
+	check(level.stage == level.Stage.LEAP and level._empty.size() == 1, "sauter quitte la motoneige, qui continue seule")
+	check(await _until(func() -> bool: return level._empty.is_empty(), 120) and level.stage == level.Stage.LEAP and level.pos.y > Slope.height(level.pos.x, level.pos.z) + 3.0, "elle explose sur les rochers, pas nous")
+	await tap.call("jump")
+	check(level.stage == level.Stage.GLIDE and level.zone == 1, "un second saut ouvre le deltaplane")
+	await ride.call(45.0)
+	Game.fill(body, "", 0)
+	await tap.call("jump")
+	await tap.call("jump")
+	check(level.stage == level.Stage.LEAP, "sans deltaplane sur le dos, rien ne s'ouvre")
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 400), "et l'on s'écrase")
+	# Le renne, au bout du premier vol.
+	level._start_zone(1)
+	level.needles.clear()
+	await tap.call("crouch")
+	await tap.call("crouch")
+	check(level.stage == level.Stage.GLIDE, "au premier vol, on ne peut pas lâcher l'aile")
+	level.pos = Vector3(0, Slope.line(-1216.0) + 12.0, -1216.0)
+	level._santa_at.y = level.pos.z + 200.0
+	Game.joystick = Vector2(0.4, -0.9) # Même en piquant à fond pour lui échapper.
+	check(await _until(func() -> bool: return level._torn, 240), "un renne qu'on ne peut pas éviter déchire la voile")
+	Game.joystick = Vector2.ZERO
+	check(Game.slots[body] == Game.TORN and level._rig.get_node("Torn").visible, "le deltaplane porté est déchiré")
+	check(await _until(func() -> bool: return level.stage == level.Stage.FOOT, 240) and level.blasts > 0 and absf(level.pos.z - Slope.ZONES[2][1] + 50.0) < 2.0, "on tombe dans la neige, près des motoneiges")
+	check(Game.slots.find(Game.GLIDER) in range(36), "un deltaplane neuf est dans le sac")
+	level.pos = level.parked[2] + Vector3(1.0, 0, 0)
+	level._nagged = -9.0
+	await _frames(3)
+	check(level.stage == level.Stage.FOOT, "voile déchirée sur le dos, on ne peut pas repartir")
+	await _press(KEY_B)
+	check(main.hud.hotbar.opened, "l'inventaire s'ouvre dans la descente")
+	Game.quick(body)
+	check(Game.slots[body].is_empty(), "on enlève la voile déchirée soi-même")
+	Game.quick(Game.slots.find(Game.GLIDER))
+	check(Game.slots[body] == Game.GLIDER, "et l'on enfile la neuve")
+	await _press(KEY_B)
+	level._nagged = -9.0
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 20) and level.zone == 2, "alors on monte sur la motoneige")
+	# Lâcher l'aile au-dessus d'une motoneige.
+	level._start_zone(3)
+	level.needles.clear()
+	var seat: Vector3 = level.parked[Slope.PARKED.size() + 2]
+	level.pos = Vector3(seat.x, Slope.line(seat.z + 90.0) + 12.0, seat.z + 90.0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _frames(2)
+	check(level._target.visible, "un repère montre où l'on tomberait")
+	check(await _until(func() -> bool: return level.landing().z < seat.z + 1.5, 300), "le repère arrive sur la motoneige")
+	Input.action_press("crouch")
 	await _frames(1)
-	check(level.deer.size() == 1 and level.deer[0].node.position.z < level.pos.z - 80.0, "d'autres arrivent de face")
-	level._on_shared(1, "deer", [Vector3(NAN, 0, 0), Vector3.ZERO])
-	check(level.deer.size() == 1, "un renne truqué est ignoré")
+	Input.action_release("crouch")
+	await _frames(1)
+	check(level.stage == level.Stage.GLIDE, "un seul appui ne lâche rien")
+	Input.action_press("crouch")
+	await _frames(1)
+	Input.action_release("crouch")
+	await _frames(1)
+	check(level.stage == level.Stage.LEAP, "deux appuis lâchent l'aile")
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 240) and level.zone == 4, "on tombe sur la motoneige")
+	level._start_zone(3)
+	level.pos = Vector3(4, Slope.line(seat.z + 60.0) + 30.0, seat.z + 60.0)
+	level._let_go()
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 300), "tomber à côté fait mal")
+	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 200) and level.pos.z > Slope.ZONES[3][2] + 200.0, "on reprend le vol avec de quoi viser")
+	level.pos.z = Slope.ZONES[3][2] - 108.0
+	level.pos.y = Slope.line(level.pos.z) + 25.0
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "impossible de continuer en volant au-dessus de la neige")
+	level._wreck = 99.0
 
 
+## Toute la montagne d'une traite, jusqu'à la police.
 func _test_descent() -> void:
 	await _open("descent")
 	var level: Node = main.level
-	var counts := {"passes": 0, "frames": 0}
-
-	var was := [true]
-	var flying := await _until(func() -> bool:
+	var counts := {"frames": 0, "last": -1}
+	var seen: Array[int] = []
+	var down := await _until(func() -> bool:
 		counts.frames += 1
-		_drive(level)
-		if was[0] and not level.charging:
-			counts.passes += 1
-		was[0] = level.charging
-		return level.stage == level.Stage.GLIDE, 60 * 240)
-
-	check(flying, "la motoneige atteint la falaise en %d s (%d explosions)" % [counts.frames / 60, level.blasts])
-	check(counts.passes >= 1, "le Père Noël double et se fait esquiver (%d fois)" % counts.passes)
+		if level.zone not in seen:
+			seen.append(level.zone)
+		_pilot(level)
+		return level.stage == level.Stage.ARREST, 60 * 600)
 	Game.joystick = Vector2.ZERO
-	var falls := [0, 0]
-	var last := [0.0]
-	var landed := await _until(func() -> bool:
-		if main.phase == "menu":
-			return true
-		falls[1] += 1
-		falls[0] += int(main.level.pos.z > last[0] + 20.0 and falls[1] > 2)
-		last[0] = main.level.pos.z
-		_fly(main.level)
-		return false, 60 * 240)
-	Game.joystick = Vector2.ZERO
-	check(landed, "le deltaplane atteint la vallée et la fin en %d s (%d captures ou crashs)" % [falls[1] / 60, falls[0]])
+	_release()
+	check(down, "la vallée est atteinte en %d s (%d chutes)" % [counts.frames / 60, level.blasts])
+	check(seen == [0, 1, 2, 3, 4, 5, 6], "par toutes les zones %s" % [seen])
+	check(level.arrest.at_line == 0 and level.arrest._us.size() == 1, "la police attend")
+	check(await _until(func() -> bool: return level.arrest.at_line == 2, 60 * 12) and level.arrest._cuffed == [level.arrest._santa], "elle menotte d'abord le Père Noël")
+	check(await _until(func() -> bool: return level.arrest.at_line == 5, 60 * 20) and level.arrest._cuffed == level.arrest._us, "puis nous, à sa place")
+	check(await _until(func() -> bool: return main.phase == "prison", 60 * 20), "et l'on finit en prison")
 
 
 ## Chocs, explosions, boules de neige et charge du Père Noël.
@@ -576,31 +746,43 @@ func _test_sleds() -> void:
 	await _open("descent")
 	var level: Node = main.level
 	var clear := func() -> void:
-		level._start_sled()
+		level._start_zone(0)
 		level._safe = 0.0
 		level._ball_in = 999.0
-		level.stage = level.Stage.SLED
 		level.blasts = 0
 	Game.joystick = Vector2(0, -1)
 	await clear.call()
 	var gap: float = level.gap
 	await _frames(100)
-	check(level.gap < gap - 5.0 and level.speed > 27.0, "à fond, il va encore plus vite que nous (%.0f m puis %.0f m)" % [gap, level.gap])
-	var lane: float = level._santa_at.x
-	level.pos.x = lane + 20.0
-	await _frames(60)
-	check(absf(level._santa_at.x - lane) < 6.0, "mais il tourne lentement")
-	Game.joystick = Vector2.ZERO
-	# Sapin.
+	check(level.gap < gap - 5.0 and level.speed > 38.0, "à fond, il va encore plus vite que nous (%.0f m puis %.0f m)" % [gap, level.gap])
+	# Il se place exactement derrière nous avant de charger, même si l'on bouge.
 	await clear.call()
-	var tree: Vector3 = level.trees[3]
-	level.pos = Vector3(tree.x, 0, tree.z + 6.0)
-	level._place_santa(60.0)
-	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "un sapin fait exploser la motoneige")
-	check(not level._rig.visible and level._flying.size() == 1, "l'engin disparaît, le pilote est projeté")
+	level.trees.clear()
+	level.rocks.clear()
+	level.pos.x = -15.0
+	level._place_santa(46.0)
+	Game.joystick = Vector2(1, 0)
+	check(await _until(func() -> bool: return level.gap < level.LANE, 200) and absf(level._santa_at.x - level.pos.x) < 1.0, "la ligne rouge apparaît sous nos pieds, même en mouvement (%.1f m)" % absf(level._santa_at.x - level.pos.x))
+	Game.joystick = Vector2(0, -1)
+	var lane: float = level._santa_at.x
+	level.pos.x = lane - 20.0
+	await _frames(40)
+	check(absf(level._santa_at.x - lane) < 6.0, "lancé, il tourne lentement")
+	Game.joystick = Vector2.ZERO
+	# Sapin et rochers.
+	for kind: String in ["trees", "rocks"]:
+		await clear.call()
+		var spot := Vector3(3.0, 0, -90.0)
+		level.get(kind).append(spot)
+		level.pos = spot + Vector3(0, 0, 8.0)
+		level._place_santa(60.0)
+		check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "%s : la motoneige explose" % ("un sapin" if kind == "trees" else "un rocher"))
+	check(not level._rig.visible and level._flying.size() >= 1, "l'engin disparaît, le pilote est projeté")
 	var z: float = level.pos.z
 	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > z and level.pos.z < z + 20.0, "on repart presque au même endroit")
 	check(level._safe > 1.0, "avec un court répit")
+	level.trees.clear()
+	level.rocks.clear()
 	# Boule de neige.
 	await clear.call()
 	level.pos = Vector3(-20, 0, -30)
@@ -611,14 +793,15 @@ func _test_sleds() -> void:
 	level._ball_in = 0.0
 	level.stage = level.Stage.SLED
 	level.pos = Vector3(0, 0, -30)
+	level.speed = 32.0
 	level._roll(0.01)
-	check(level.balls.size() == 1 and absf(level.balls[0].node.position.x) > level.HALF_WIDTH + 10.0 and level.balls[0].node.position.y > level.snow(0, -60) + 5.0, "elles descendent des pentes")
+	check(level.balls.size() == 1 and absf(level.balls[0].node.position.x) > level.HALF_WIDTH + 10.0 and level.balls[0].node.position.y > Slope.snow(0, level.balls[0].node.position.z) + 5.0, "elles descendent des pentes")
 	# Père Noël : on recommence.
 	await clear.call()
-	level.pos = Vector3(-20, 0, -40)
-	level._santa_at = Vector2(-20, -36)
+	level.pos = Vector3(-20, 0, -140)
+	level._santa_at = Vector2(-20, -136)
 	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 30), "rattrapé, on explose")
-	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > -5.0, "et la descente recommence")
+	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 200) and level.pos.z > -5.0, "et le champ de neige recommence")
 	# Chocs entre joueurs.
 	var rig: Node3D = level._make_rig(Look.DEFAULT)
 	level.others[99] = rig
@@ -627,7 +810,7 @@ func _test_sleds() -> void:
 		if what == "ram":
 			rams.append(args))
 	await clear.call()
-	level.pos = Vector3(-20, level.snow(-20, -30), -30)
+	level.pos = Vector3(-20, Slope.snow(-20, -30), -30)
 	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false])
 	level.speed = 14.0
 	level._drift = 0.0
@@ -644,6 +827,8 @@ func _test_sleds() -> void:
 	check(level.stage == level.Stage.WRECK, "la motoneige percutée explose")
 	level._on_shared(99, "boom", [rig.position])
 	check(not rig.visible and level._flying.size() >= 1, "l'explosion de l'autre se voit")
+	level._on_state(99, [level.pos, Vector3.ZERO, level.Stage.GLIDE, Vector3.ZERO, true])
+	check(rig.get_node("Glider").visible and not rig.get_node("Sled").visible, "on voit l'autre en deltaplane")
 	var count: int = level.balls.size()
 	level._on_shared(99, "ball", [Vector3(NAN, 0, 0), Vector3.ZERO, 1.0])
 	check(level.balls.size() == count, "une boule truquée est ignorée")
@@ -1660,27 +1845,81 @@ func _phase_shots(folder: String, only: String) -> void:
 			main.level.santa.visible = true
 			main.level.santa.process_mode = Node.PROCESS_MODE_INHERIT
 		if phase == "descent":
-			main.level._place_santa(18.0)
-			main.level._add_ball(main.level.pos + Vector3(-9, 0, -20), Vector3(3, 0, -20), 1.5)
-			await _shot(folder, "3_charge")
-			main.level._santa_at.y = main.level.pos.z - 8.0
-			main.level.charging = false
-			main.level._safe = 0.0
-			main.level.stage = main.level.Stage.SLED
-			main.level.explode("En plein dans le sapin !")
-			await _shot(folder, "3_explosion")
-			main.level._start_glide()
-			main.level._place_santa(26.0)
-			main.level._santa_at.x = main.level.pos.x + 6.0
-			Input.action_press("run")
-			await _shot(folder, "2_glide")
-			_release()
-			main.level._add_deer(main.level.pos + Vector3(-3, 1, -22), Vector3(0, 0, 6))
-			main.level._add_deer(main.level.pos + Vector3(5, 0, -26), Vector3(0, 0, 6))
-			main.level._santa_at = Vector2(main.level.pos.x + 9.0, main.level.pos.z - 14.0)
-			main.level._santa_y = main.level.pos.y + 2.0
-			main.level.charging = false
-			await _shot(folder, "2_rennes")
+			await _descent_shots(folder)
+
+
+func _descent_shots(folder: String) -> void:
+	var level: Node = main.level
+	var hold := func(z: float, over: float) -> void:
+		level.pos = Vector3(level.pos.x, Slope.line(z) + over, z)
+		level._camera.position = level.pos + Vector3(0, 6, 9)
+	level._start_zone(0)
+	level._safe = 0.0
+	level.pos.z = -330.0
+	level._place_santa(21.0)
+	level._warned = true
+	level._add_ball(level.pos + Vector3(-9, 0, -24), Vector3(3, 0, -20), 1.5)
+	await _shot(folder, "3_charge", 0.4)
+	level._start_zone(0)
+	level.pos.z = -640.0
+	level._santa_at.y = level.pos.z + 200.0
+	level.speed = 32.0
+	await _shot(folder, "3_rochers", 0.8)
+	level._jump_off()
+	await _shot(folder, "3_saut", 1.1)
+	level._take_off()
+	await _shot(folder, "3_vol", 0.7)
+	level._start_zone(1)
+	hold.call(-960.0, 15.0)
+	level._place_santa(29.0)
+	level._santa_at.x += 5.0
+	await _shot(folder, "3_traineau", 0.7)
+	level._start_zone(1)
+	hold.call(-960.0, 15.0)
+	level.herding = true
+	level._herd_left = 9.0
+	level._flock_in = 99.0
+	for i in 3:
+		level._add_deer(level.pos + Vector3(-7 + i * 6, 0, -48 - i * 5), Vector3(0, 0, 4))
+	await _shot(folder, "3_rennes", 0.5)
+	level._start_zone(3)
+	hold.call(-2130.0, 15.0)
+	level._santa_at.y = level.pos.z + 200.0
+	level._flock_in = 99.0
+	level._send_flock()
+	level.flocks[0].at = level.pos + Vector3(-3, 1, -42)
+	level.flocks[0].vel = Vector3(3, -8, 6)
+	await _shot(folder, "3_oiseaux", 0.5)
+	for part: Array in [["3_nuage", 60.0, 1.0], ["3_sortie", 60.0, 2.6]]:
+		level._start_zone(3)
+		var cloud: Vector3 = level._clouds[1]._clouds[0].at
+		level.pos = cloud + Vector3(0, 32, part[1] - 15.0)
+		level.pos.y = Slope.line(level.pos.z) + 8.0
+		level._santa_at.y = level.pos.z + 200.0
+		level._flock_in = 99.0
+		await _shot(folder, part[0], part[2])
+	level._start_zone(1)
+	hold.call(-1216.0, 12.0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _shot(folder, "3_dechire", 1.6)
+	Game.joystick = Vector2.ZERO
+	await _until(func() -> bool: return level.stage == level.Stage.FOOT, 400)
+	await _shot(folder, "3_pied", 1.2)
+	level._start_zone(3)
+	hold.call(-2330.0, 14.0)
+	level._santa_at.y = level.pos.z + 200.0
+	await _shot(folder, "3_viser", 0.5)
+	level._start_zone(6)
+	level.pos.z = -3850.0
+	level._santa_at.y = level.pos.z + 200.0
+	await _shot(folder, "3_bas", 0.8)
+	level.pos.z = Slope.BOTTOM
+	level._arrive()
+	for i in 7:
+		await _shot(folder, "4_scene_%d" % i, 2.9)
+		Input.action_press("jump")
+		await _frames(2)
+		Input.action_release("jump")
 
 
 func _finger(index: int, at: Vector2, pressed: bool) -> void:

@@ -10,6 +10,7 @@ extends Node3D
 
 var player: Player ## Null pour les phases sans joueur à pied (descente).
 var needs_player := true
+var has_bag := false ## Pas de joueur à pied, mais un inventaire (descente).
 var snowy := false ## Dehors, dans la neige : on peut y skier.
 
 const MAX_CORPSES := 12

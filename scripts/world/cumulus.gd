@@ -178,6 +178,13 @@ func shade(ground: Array[MeshInstance3D], color: Color) -> void:
 		band.material_overlay = _shadow
 
 
+## Pose un nuage à un endroit précis, où il reste à peu près.
+func lay(i: int, at: Vector3) -> void:
+	_clouds[i].at = at
+	_clouds[i].speed = 0.0
+	_process(0.0)
+
+
 ## Épaisseur du nuage à cet endroit : 0 dehors, 1 quand on y est plongé.
 func inside(at: Vector3) -> float:
 	var depth := 0.0

@@ -493,12 +493,13 @@ func at_home() -> bool:
 	return _menu.visible and _home and _profile.visible
 
 
-func player_changed(player: Player) -> void:
+func player_changed(player: Player, with_bag := false) -> void:
 	hotbar.player = player
+	hotbar.alone = with_bag and player == null
 	hotbar.close()
 	chat.close()
 	rummage.close(false)
-	hotbar.visible = player != null
+	hotbar.visible = hotbar.usable()
 	_health.visible = player != null
 	chat.visible = not _menu.visible
 
@@ -676,8 +677,8 @@ func browsing() -> bool:
 func hide_menu(aiming := true) -> void:
 	_menu.visible = false
 	chat.visible = true
-	hotbar.visible = hotbar.player != null
-	_health.visible = hotbar.visible
+	hotbar.visible = hotbar.usable()
+	_health.visible = hotbar.player != null
 	_crosshair.visible = aiming
 	_touch.visible = Game.touch
 	# Un navigateur relâche la souris qu'on vient de lui prendre avec Échap, ce qui
@@ -774,7 +775,7 @@ func _process(dt: float) -> void:
 	elif _paused and _play.visible: # Juste au-dessus de « Reprendre ».
 		_vanish.position = _menu.position + _play.position + Vector2(34, -62)
 	_objective.visible = not _menu.visible and not hotbar.opened
-	_health.visible = hotbar.visible and not hotbar.opened and not menu_open() and not Net.is_creative(Net.me())
+	_health.visible = hotbar.visible and not hotbar.alone and not hotbar.opened and not menu_open() and not Net.is_creative(Net.me())
 	_version.visible = at_home()
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
@@ -826,7 +827,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_open_chat("")
 	elif typing and _is_slash(key):
 		_open_chat("/")
-	elif hotbar.player == null:
+	elif not hotbar.usable():
 		return
 	elif event.is_action_pressed("inventory"):
 		hotbar.open()
@@ -841,7 +842,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var wheel := event as InputEventMouseButton
 		if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var up := wheel.button_index == MOUSE_BUTTON_WHEEL_UP
-			if not hotbar.player.wheel(up):
+			if hotbar.alone or not hotbar.player.wheel(up):
 				hotbar.select(Game.selected + (-1 if up else 1))
 
 
