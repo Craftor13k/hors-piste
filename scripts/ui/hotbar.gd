@@ -190,7 +190,7 @@ func turn_page() -> void:
 
 
 ## Glisser-déposer, ou un clic pour prendre puis un clic pour poser. Clic droit : la
-## moitié d'une pile, puis un seul à la fois. Maj + clic, même en balayant : range vite.
+## moitié d'une pile, puis un seul à la fois. Double-clic : réunit les piles. Maj + clic, même en balayant : range vite.
 func _gui_input(event: InputEvent) -> void:
 	if not opened:
 		return
@@ -200,7 +200,10 @@ func _gui_input(event: InputEvent) -> void:
 			_sweep(cell_at(move.position))
 		return
 	var click := event as InputEventMouseButton
-	if click == null or click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+	if click == null:
+		return
+	if click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		by_button(click, send_to)
 		return
 	accept_event()
 	var index := cell_at(click.position)
@@ -217,6 +220,8 @@ func _gui_input(event: InputEvent) -> void:
 			_sweep(index)
 		elif index >= CATALOG:
 			_conjure(item_in(index))
+		elif click.double_click and _gather(index):
+			pass
 		elif held().is_empty():
 			if index >= 0 and not item_in(index).is_empty():
 				_put(index, Game.CURSOR)
@@ -238,6 +243,33 @@ func _gui_input(event: InputEvent) -> void:
 		_from = -1
 
 
+## Les cases 1 et 9 sont par défaut sur les boutons du côté de la souris, que ce panneau
+## reçoit à la place du jeu : on les traite ici.
+static func by_button(click: InputEventMouseButton, send: Callable) -> void:
+	for i in 9:
+		if click.is_action_pressed("slot_%d" % (i + 1)):
+			send.call(i, click.position)
+
+
+## Double-clic : tout ce qui est pareil rejoint la souris, les plus petites piles d'abord.
+func _gather(index: int) -> bool:
+	var item := held()
+	if item.is_empty() or Game.most(item) < 2 or (index >= 0 and item_in(index) not in ["", item]):
+		return false
+	var from: Array = range(Game.GEAR) + [Game.OFFHAND]
+	if pouch_open():
+		from += range(POUCH, POUCH + Pouch.SIZE)
+	from = from.filter(func(slot: int) -> bool: return item_in(slot) == item)
+	from.sort_custom(func(a: int, b: int) -> bool: return _many(a) < _many(b))
+	for slot: int in from:
+		_put(slot, Game.CURSOR)
+	return true
+
+
+func _many(index: int) -> int:
+	return Account.pouch.count_in(index - POUCH) if index >= POUCH else Game.count_in(index)
+
+
 ## Déplace une case vers une autre, sac de conversion compris.
 func _put(from: int, to: int, many := Game.STACK) -> void:
 	if from >= POUCH and to >= POUCH:
@@ -256,7 +288,7 @@ func _right(index: int) -> void:
 	if not held().is_empty():
 		_put(Game.CURSOR, index, 1)
 		return
-	var many := Account.pouch.count_in(index - POUCH) if index >= POUCH else Game.count_in(index)
+	var many := _many(index)
 	if many > 1:
 		_put(index, Game.CURSOR, ceili(many / 2.0))
 	elif index < POUCH:

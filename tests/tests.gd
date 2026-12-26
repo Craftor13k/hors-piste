@@ -3698,6 +3698,7 @@ func _test_bags() -> void:
 	check(Game.slots[9] == "Marteau", "barre pleine : la case la plus en haut à gauche du sac (%s)" % Game.slots[9])
 	bar.send_to(3, bar.cell(9).get_center())
 	check(Game.slots[3] == "Marteau" and not Game.slots[9].is_empty(), "une touche de case échange la case visée et celle de la barre")
+	await _aim_keys(bar)
 	# Balayer avec Maj : comme un Maj + clic sur chaque case.
 	Game.clear_items()
 	for i in 4:
@@ -3739,6 +3740,42 @@ func _test_bags() -> void:
 	_click(bar.pouch_box(0).get_center(), true, true)
 	check(Game.items.count("Pile") == 3 and pouch.empty(), "Maj + clic le vide")
 	bar.close()
+
+
+## Une touche de case, en visant une case vide, y envoie ce qu'il y a dans la barre ; même
+## quand cette touche est un bouton de la souris. Le double-clic réunit les piles.
+func _aim_keys(bar: Hotbar) -> void:
+	Game.clear_items()
+	Game.fill(0, "Pile", 5)
+	Game.fill(2, "Marteau", 1)
+	bar.send_to(2, bar.cell(20).get_center()) # Sans fenêtre, Godot ne sait pas où est la souris.
+	check(Game.slots[20] == "Marteau" and Game.slots[2].is_empty(), "une touche de case, en visant une case vide, y envoie l'objet de la barre")
+	Game.fill(8, "Bougie", 2)
+	for spec: Array in [["slot_1", 21, "Pile"], ["slot_9", 22, "Bougie"]]: # Des boutons de la souris.
+		var at := bar.get_global_transform_with_canvas() * bar.cell(spec[1]).get_center()
+		for down: bool in [true, false]:
+			var event: InputEventMouseButton = InputMap.action_get_events(spec[0])[0].duplicate()
+			event.pressed = down
+			event.position = at
+			event.global_position = at
+			get_viewport().push_input(event, true)
+		check(Game.slots[spec[1]] == spec[2], "« %s » aussi (%s)" % [Controls.name_of(spec[0]), Game.slots[spec[1]]])
+	check(Game.slots[0].is_empty() and Game.slots[8].is_empty(), "les cases de la barre sont vides à leur tour")
+	Game.clear_items()
+	for spec: Array in [[0, 5], [12, 7], [30, 14], [Game.OFFHAND, 3]]:
+		Game.fill(spec[0], "Pile", spec[1])
+	Game.fill(13, "Bougie", 2)
+	var twice := InputEventMouseButton.new()
+	twice.button_index = MOUSE_BUTTON_LEFT
+	twice.position = bar.cell(12).get_center()
+	for i in 4:
+		twice.pressed = i % 2 == 0
+		twice.double_click = i == 2
+		bar._gui_input(twice)
+	check(bar.held() == "Pile" and Game.count_in(Game.CURSOR) == Game.STACK, "un double-clic réunit les piles du même objet, sans dépasser %d (%d)" % [Game.STACK, Game.count_in(Game.CURSOR)])
+	check(Game.items.count("Pile") == 29 and Game.count_in(13) == 2, "rien ne se perd, et les autres objets ne bougent pas (%d)" % Game.items.count("Pile"))
+	_click(bar.cell(12).get_center(), true)
+	_click(bar.cell(12).get_center(), false)
 
 
 func _test_music() -> void:
@@ -3846,6 +3883,15 @@ func _test_ranks() -> void:
 	Net._tiers[99] = 2
 	Net.roster_changed.emit()
 	check(other.tag.text() == "ADMIN Lila HT2" and other.tag.get_child_count() == 7, "le badge devant, lettre par lettre")
+	var low := _state(other._goal)
+	low[4] = true
+	other._apply(other.peer, low)
+	await _frames(2)
+	check(not other.tag.visible, "accroupi, son pseudo est caché")
+	low[4] = false
+	other._apply(other.peer, low)
+	await _frames(2)
+	check(other.tag.visible, "debout, on le revoit")
 	var spots := other.tag.get_children().map(func(label: Label3D) -> float: return label.offset.x)
 	var sorted := spots.duplicate()
 	sorted.sort()

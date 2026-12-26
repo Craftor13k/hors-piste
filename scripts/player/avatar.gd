@@ -195,6 +195,7 @@ func _process(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
 	if _tumble == Dash.NONE and mode != Player.Mode.SIT and not _figure.down:
 		_figure.lie(dt, sliding, crouching, Figure.along(_motion, _yaw))
+	tag.visible = not crouching # Accroupi, on se cache : le pseudo aussi.
 	_kick_up()
 	if mode != Player.Mode.DOWN:
 		_figure.show_skis(mode == Player.Mode.SKI)
