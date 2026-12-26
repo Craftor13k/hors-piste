@@ -87,7 +87,7 @@ func _ready() -> void:
 		Scenery.mountains(self, Vector3(0, 0, -210), 430.0, 18, Color("3a4870"))
 		Scenery.clouds(self, Vector3(0, 0, -210), moon.basis.z, 8, false, Color("7f9acf"), Color("1d2c58"))
 		Backdrop.create(self, Cumulus.night(Color("5a72ac"), Color("1d2c58")), moon.basis.z, 0.55)
-		_watcher = Figure.santa()
+		_watcher = Noel.new()
 		_watcher.position = ground(Vector3(-6, 0, -392))
 		add_child(_watcher)
 	else:
@@ -300,7 +300,7 @@ func _village() -> void:
 	Scenery.campfire(_props.at(fire), LowPoly.new() if night else _glow.at(fire))
 	Scenery.tent(_put(-24, -360, 0.8), Color("d8662c"))
 	loot.add(Game.JAR, ground(Vector3(-25, 0, -322)) + Basis(Vector3.UP, 0.2) * Vector3(0.62, 1.0, 0.12)) # Sur une table.
-	loot.add(Game.ORB, ground(Vector3(-30, 0, -322)) + Vector3(0.62, 1.0, 0.12)) # Oubliée sur celle d'à côté.
+	loot.add(Game.BALL, ground(Vector3(-30, 0, -322)) + Vector3(0.62, 1.0, 0.12)) # Oubliée sur celle d'à côté.
 	if not night:
 		bulb(fire + Vector3.UP, Color("ff9a3c"), 2.0, 8)
 		Fx.embers(self, fire + Vector3.UP * 0.6)

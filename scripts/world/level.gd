@@ -23,7 +23,6 @@ var portals := Portals.new()
 var vehicles := Vehicles.new()
 var gravity := GravityGun.new()
 var shots := Shots.new()
-var pets := Pets.new()
 var breeze: Breeze ## Dehors seulement.
 var fireflies: Fireflies ## Dehors, la nuit.
 var _deaths: Dictionary[int, int] = {}
@@ -48,8 +47,6 @@ func _init() -> void:
 	add_child(gravity)
 	shots.level = self
 	add_child(shots)
-	pets.level = self
-	add_child(pets)
 
 
 func on_request(sender: int, what: String, args: Array) -> void:
@@ -77,7 +74,7 @@ func snapshot() -> Dictionary:
 		var corpse := corpses[id]
 		if corpse.torso() and corpse.peer != 0:
 			bodies.append([id, corpse.peer, corpse.torso().global_position, corpse.waiting()])
-	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot(), "pets": pets.snapshot(), "swarms": fireflies.snapshot() if fireflies else []}
+	return {"chances": Game.chances, "loot": loot.snapshot(), "bodies": bodies, "portals": portals.snapshot(), "vehicles": vehicles.snapshot(), "swarms": fireflies.snapshot() if fireflies else []}
 
 
 ## Reçu à l'arrivée, ou d'un nouvel hôte : peut être appliqué plusieurs fois.
@@ -89,7 +86,6 @@ func restore(_sender: int, _what: String, args: Array) -> void:
 	loot.restore(now.loot)
 	portals.restore(now.portals)
 	vehicles.restore(now.vehicles)
-	pets.restore(now.get("pets", []))
 	if fireflies:
 		fireflies.restore(now.swarms)
 	for body: Array in now.bodies:

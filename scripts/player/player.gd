@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## Joueur local, vu de l'intérieur, de dos ou de face : à pied, à ski, caché,
 ## immobilisé, renversé (ragdoll) ou mort.
 
+var _eater: Noel ## Celui qui est en train de m'engloutir.
 enum Mode { WALK, SKI, HIDDEN, FROZEN, DOWN, DEAD, RIDE, SIT }
 
 ## À pied, tout vient de Stride. À ski, on tombe plus doucement.
@@ -324,6 +325,26 @@ func die(corpse: Corpse) -> void:
 	_watched = corpse
 
 
+## Entre les mains du Père Noël : je vois sa tête grossir, puis plus rien.
+func be_eaten(by: Noel) -> void:
+	_eater = by
+
+
+func _stare(dt: float) -> void:
+	if not is_instance_valid(_eater) or mode != Mode.FROZEN:
+		_eater = null
+		camera.transform = Transform3D(Basis(Vector3.RIGHT, _pitch), Vector3.UP * 1.55)
+		return
+	var ahead := -_eater.global_basis.z
+	var face := _eater.head().global_position
+	var place := _eater.hands() + ahead * 0.35 + Vector3.UP * 0.12
+	if _eater.eating < Noel.MEAL - Noel.GULP + 0.2: # Sa tête vient à moi.
+		place = _eater.global_position + ahead * 0.95 + Vector3.UP * 1.75
+	camera.global_position = camera.global_position.lerp(place, minf(1.0, 7.0 * dt))
+	if camera.global_position.distance_to(face) > 0.2:
+		camera.look_at(face)
+
+
 func rise(at: Vector3) -> void:
 	set_mode(standing())
 	global_position = at + Vector3.UP * 0.05
@@ -415,7 +436,7 @@ func plunging() -> bool:
 
 ## Avec ces armes, « Taper » tire.
 func _boxes() -> bool:
-	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY, Game.ORB, Game.EMPTY_ORB]
+	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY, Game.BALL]
 
 
 func punch() -> void:
@@ -757,7 +778,7 @@ func _run_over() -> void:
 func tool() -> int:
 	for slot: int in [Game.selected, Game.OFFHAND]:
 		var item := Game.slots[slot]
-		if item in Loot.GUNS or item in Game.VEHICLES or item in [Game.JAR, Game.ORB, Game.EMPTY_ORB] or Game.piece_of(item) >= 0:
+		if item in Loot.GUNS or item in Game.VEHICLES or item in [Game.JAR, Game.BALL] or Game.piece_of(item) >= 0:
 			return slot
 	return Game.selected
 
@@ -891,14 +912,14 @@ func _snipe() -> void:
 	level.shots.fire(line[0], way)
 
 
-## Lance l'orbe tenue, un peu au-dessus de ce que je vise.
+## Lance la Ball tenue, un peu au-dessus de ce que je vise.
 func _hurl() -> void:
 	var index := level.loot.held(Net.me(), holding())
 	if index < 0 or mode not in [Mode.WALK, Mode.SKI] or dragging:
 		return
 	var line := sight_line()
 	var wall := _aim(0.7, 1)
-	Net.request("hurl", [index, line[0] if wall else line[0] + line[1] * 0.5, line[1] * Orb.HURL + Vector3.UP * 2.0 + velocity * 0.5])
+	Net.request("hurl", [index, line[0] if wall else line[0] + line[1] * 0.5, line[1] * Ball.HURL + Vector3.UP * 2.0 + velocity * 0.5])
 	figure.punch()
 
 
@@ -1049,7 +1070,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			level.gravity.toggle()
 		elif holding() == Game.SNIPER:
 			_snipe()
-		elif holding() in [Game.ORB, Game.EMPTY_ORB]:
+		elif holding() == Game.BALL:
 			_hurl()
 		elif holding() != Game.PORTALS or (target and target.get_parent() is Vehicle):
 			punch()
@@ -1118,9 +1139,9 @@ func _hold(thing: Node3D, item: String, side: float) -> void:
 		thing.position = Vector3(0.25 * side, -0.165, -0.5)
 		thing.rotation = Vector3(0.16, 0.4 * side, -0.07 * side)
 		thing.scale = Vector3.ONE * 0.58
-	elif item in [Game.ORB, Game.EMPTY_ORB]:
+	elif item == Game.BALL:
 		thing.position = Vector3(0.22 * side, -0.16, -0.46)
-		thing.rotation = Vector3(0.45, 0.3 * side + Time.get_ticks_msec() * 0.0004, 0)
+		thing.rotation = Vector3(-0.25, PI + 0.45 * side, 0) # Le bouton vers soi.
 		thing.scale = Vector3.ONE * 0.72
 	elif item == Game.SNIPER:
 		var back := _kick * _kick
@@ -1143,10 +1164,8 @@ func _explain(item: String) -> void:
 			text = "%s : tirer.  %s : lunette.%s" % [first, second, "" if Game.touch else "\nMolette : grossir."]
 		Game.JAR:
 			text = "La nuit, vise des lucioles et %s : elles entrent dans le bocal." % ("touche « Agir »" if Game.touch else "appuie sur %s" % second)
-		Game.ORB:
-			text = "%s : lancer l'orbe. Tisonnet en sort, te suit et t'éclaire." % first
-		Game.EMPTY_ORB:
-			text = "%s : lance-la sur une créature pour la capturer." % first
+		Game.BALL:
+			text = "%s : lancer la Ball. Elle s'ouvre en vol." % first
 		Game.LIT_JAR:
 			text = "Il éclaire tant que tu le tiens, d'une main ou de l'autre."
 	if not text.is_empty():
@@ -1186,6 +1205,8 @@ func _physics_process(dt: float) -> void:
 	_stepped = Time.get_ticks_msec()
 	if not Game.ui_open:
 		_look(Game.look_delta * 0.005 * Game.sensitivity + Game.stick_look() * dt)
+	if _eater:
+		_stare(dt)
 	_strap()
 	_hide_under_cape()
 	figure.wear(Game.worn())

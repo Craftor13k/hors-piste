@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -1068,6 +1068,10 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "u_pause", 0.8)
 		main.hud.hide_menu()
 		get_tree().paused = false
+	elif only == "arrestation":
+		await _arrest_shots(folder)
+	elif only == "noel":
+		await _noel_shots(folder)
 	elif only == "prison":
 		await _prison_shots(folder)
 	elif only == "enigmes":
@@ -1173,7 +1177,7 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "x_creatif")
 		Net.creative.clear()
 	elif only == "orbe":
-		await _orb_shots(folder)
+		await _ball_shots(folder)
 	elif only == "parquet":
 		await _floor_shots(folder)
 	elif only == "vehicules":
@@ -1283,7 +1287,7 @@ func _people_shots(folder: String) -> void:
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
 	_clear_people(level)
 	main.hud._root.visible = false
-	var row: Array[Figure] = [Figure.dressed([0, 0, 0, 0, 0, 0]), Figure.dressed([2, 1, 1, 2, 2, 1]), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Figure.santa()]
+	var row: Array[Figure] = [Figure.dressed([0, 0, 0, 0, 0, 0]), Figure.dressed([2, 1, 1, 2, 2, 1]), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Noel.new()]
 	for i in row.size(): # Un support : certaines poses déplacent la figure.
 		var stand := Node3D.new()
 		level.add_child(stand)
@@ -6627,7 +6631,9 @@ func _test_matter() -> void:
 	Daylight.frugal = true
 	var noon := 0.0
 	for phase: String in ["menu", "ski", "locker", "descent", "night", "chalet"]:
-		if phase != "menu":
+		if phase == "menu":
+			main._title()
+		else:
 			await _open(phase)
 		var shelf := Node3D.new()
 		main.level.add_child(shelf)
@@ -7875,89 +7881,165 @@ func _floor_shots(folder: String) -> void:
 	await _shot(folder, "f_noir_bocal", 1.0)
 
 
-func _orb_shots(folder: String) -> void:
+func _ball_shots(folder: String) -> void:
 	await _open("night")
-	await _orb_view(folder, "nuit")
+	await _ball_view(folder, "nuit")
 	await _open("ski")
 	main.player.set_mode(Player.Mode.WALK)
-	await _orb_view(folder, "jour")
+	await _ball_view(folder, "jour")
 
 
-func _orb_view(folder: String, name: String) -> void:
+func _ball_view(folder: String, name: String) -> void:
 	var level: Node = main.level
 	var player: Player = main.player
 	Game.clear_items()
-	level.loot._taken(level.loot.add(Game.ORB, Vector3.ZERO, Loot.HIDDEN), 1)
-	Game.selected = Game.slots.find(Game.ORB)
+	var index: int = level.loot.add(Game.BALL, Vector3.ZERO, Loot.HIDDEN)
+	level.loot._taken(index, 1)
+	Game.selected = Game.slots.find(Game.BALL)
 	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1))
 	await _shot(folder, "w_main_" + name, 0.8)
-	player._pitch = -0.35
+	player._pitch = -0.5
 	player._hurl()
-	await _shot(folder, "w_vol_" + name, 0.16)
-	await _until(func() -> bool: return not level.pets.list.is_empty(), 200)
-	await _shot(folder, "w_sortie_" + name, 0.25)
-	await get_tree().create_timer(2.0).timeout
-	var pet: Tisonnet = level.pets.list.values()[0]
-	player.place(Transform3D(Basis.IDENTITY, pet.global_position + Vector3(0.5, 0.05, 1.7)))
-	pet.rotation.y = 2.6
-	_aim_at(player, pet.middle())
-	pet.set_physics_process(false)
-	await _shot(folder, "w_tisonnet_" + name, 0.7)
+	await _shot(folder, "w_vol_" + name, 0.3)
+	await _until(func() -> bool: return not level.loot._falling.has(index), 200)
+	var there: Vector3 = level.loot.things[index].node.global_position
+	player.place(Transform3D(Basis(Vector3.UP, 0.3), there + Vector3(0.2, -0.75, 0.75)))
+	level.loot._left[index] = true
+	player.set_physics_process(false)
+	player.camera.global_position = there + Vector3(0.3, 0.4, 0.6)
+	player.camera.look_at(there)
+	_aim_at(player, there)
+	(level.loot.things[index].shape as Ball).open()
+	await _shot(folder, "w_ouverte_" + name, 1.2)
+	player.set_physics_process(true)
 
 
-## Lancer l'orbe fait sortir la créature ; une orbe vide la capture.
-func _test_orb() -> void:
+## Le Père Noël sous tous les angles : pas, course, repas, arrestation.
+func _noel_shots(folder: String) -> void:
+	main._title()
+	await _shot(folder, "x_menu", 1.0)
+	await _open("chalet")
+	var level: Node = main.level
+	var player: Player = main.player
+	level.santa.active = false
+	level.santa.set_physics_process(false)
+	var hall := Maze.world(Vector2i(8, 7))
+	level.santa.reset_to(hall)
+	level.santa.rotation.y = -PI / 2 - 0.5
+	player.place(Transform3D(Basis(Vector3.UP, PI / 2), hall + Vector3(3.2, 0.05, 0)))
+	var ogre: Noel = level.santa.ogre()
+	for one: Array in [["debout", 0.0], ["marche", 1.9], ["course", 4.7]]:
+		for i in 25:
+			ogre.walk(0.016, one[1])
+			await get_tree().process_frame
+		await _shot(folder, "x_" + one[0], 0.0)
+	ogre.pose(1.1, 0.4)
+	await _shot(folder, "x_genoux", 0.1)
+	ogre.pose(1.2, 1.4)
+	await _shot(folder, "x_assis", 0.1)
+	ogre.cuff()
+	await _shot(folder, "x_menotte", 0.1)
+	ogre.uncuff()
+	level.santa.rotation.y = -PI / 2 - 0.9
+	ogre.devour(Figure.dressed([0, 1, 1, 2, 2, 1]), Transform3D(Basis.IDENTITY, hall + Vector3(1.2, 0, 0.4)))
+	for i in 6:
+		await _shot(folder, "x_repas_%d" % i, 0.42)
+	player.place(Transform3D(Basis(Vector3.UP, PI / 2), hall + Vector3(1.2, 0.05, 0)))
+	Game.fast = false
+	level._caught(1)
+	for i in 6:
+		await _shot(folder, "x_vu_%d" % i, 0.42)
+	Game.fast = true
+
+
+func _arrest_shots(folder: String) -> void:
+	await _open("descent")
+	var level: Node = main.level
+	level._arrive()
+	for i in 9:
+		await _until(func() -> bool: return level.arrest.at_line >= i / 2 or level.arrest.at_line < 0, 900)
+		await _shot(folder, "y_%d" % i, 1.3)
+
+
+## Lancée, la Ball s'ouvre puis se referme, et se ramasse.
+func _test_ball() -> void:
+	check(Game.ITEMS.has("Ball") and not Game.ITEMS.any(func(item: String) -> bool: return item.contains("Orbe")), "la Ball remplace les orbes")
 	await _open("ski")
 	var level: Node = main.level
 	var player: Player = main.player
 	var loot: Loot = level.loot
-	check(loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.ORB and thing.holder == Loot.LYING), "une orbe attend dans le village")
+	check(loot.things.any(func(thing: Dictionary) -> bool: return thing.item == Game.BALL and thing.holder == Loot.LYING), "une Ball attend dans le village")
 	await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120)
 	Game.swap_slots(Game.GEAR + 3, 20)
-	Net.event("packed", [Game.ORB, 1])
-	var orb := loot.held(1, Game.ORB)
-	Game.selected = Game.slots.find(Game.ORB)
+	Net.event("packed", [Game.BALL, 1])
+	var index := loot.held(1, Game.BALL)
+	Game.selected = Game.slots.find(Game.BALL)
 	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.05))
 	await _frames(20)
-	check(player.holding() == Game.ORB and not player._boxes(), "je la tiens en main")
+	check(player.holding() == Game.BALL and not player._boxes(), "je la tiens en main")
+	check(loot.jars() == [[Game.BALL, 1]], "elle me suit d'une phase à l'autre")
 	player._pitch = -0.3
 	player._hurl()
 	await _frames(4)
-	check(not Game.items.has(Game.ORB) and loot._falling.has(orb), "elle quitte la main et vole")
-	Net.request("take", [orb])
-	check(loot.things[orb].holder == Loot.LYING, "en vol, on ne la ramasse pas")
-	check(await _until(func() -> bool: return level.pets.list.size() == 1, 200), "au sol, Tisonnet en sort")
-	check(loot.things[orb].item == Game.EMPTY_ORB and loot.things[orb].holder == Loot.LYING, "l'orbe reste par terre, vide")
-	var pet: Tisonnet = level.pets.list.values()[0]
-	check(pet.owner_peer == 1 and level.snapshot().pets.size() == 1, "il est à moi, un arrivant le verra")
-	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(2.0, 0, -299)) + Vector3.UP * 0.05))
-	check(await _until(func() -> bool: return pet.global_position.distance_to(player.global_position) < 2.3, 400), "il me suit (%.1f m)" % pet.global_position.distance_to(player.global_position))
-	check(absf(pet.global_position.y - level.ground(pet.global_position).y) < 0.35, "les pattes au sol")
-	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0, 0, -340)) + Vector3.UP * 0.05))
-	check(await _until(func() -> bool: return pet.global_position.distance_to(player.global_position) < 2.3, 400), "trop loin, il me rejoint d'un bond")
-	# Capturer.
-	Net.request("take", [orb])
-	await _frames(3)
-	Game.selected = Game.slots.find(Game.EMPTY_ORB)
-	player.place(Transform3D(Basis.IDENTITY, pet.global_position + Vector3(0, 0.05, 3.0)))
-	pet.owner_peer = 77
-	await _frames(10)
-	_aim_at(player, pet.middle())
-	player._pitch += 0.02
-	await _frames(2)
-	player._hurl()
-	check(await _until(func() -> bool: return level.pets.list.is_empty(), 90), "une orbe vide lancée sur lui le capture")
-	check(loot.things[orb].item == Game.ORB, "elle est de nouveau habitée")
-	await _until(func() -> bool: return not loot._falling.has(orb), 200)
-	await _frames(30)
-	check(level.pets.list.is_empty() and not is_instance_valid(pet), "il reste dedans quand elle retombe")
+	check(not Game.items.has(Game.BALL) and loot._falling.has(index), "elle quitte la main et vole")
+	Net.request("take", [index])
+	check(loot.things[index].holder == Loot.LYING, "en vol, on ne la ramasse pas")
+	var ball: Ball = loot.things[index].shape
+	check(ball.opening, "lancée, elle s'ouvre")
+	check(await _until(func() -> bool: return ball._lid.rotation.x < -1.7 or ball._lid.rotation.x > 1.7, 200), "le couvercle bascule en grand")
+	check(await _until(func() -> bool: return not ball.opening, 300) and absf(ball._lid.rotation.x) < 0.05, "puis se referme")
+	check(await _until(func() -> bool: return not loot._falling.has(index), 200) and loot.things[index].item == Game.BALL, "elle reste par terre")
+	Net.request("take", [index])
+	check(Game.items.has(Game.BALL), "et se ramasse")
+	loot.things[index].holder = Loot.LYING
 	# Messages truqués.
-	Net.request("hurl", [orb, Vector3.ZERO, Vector3.ONE])
+	Net.request("hurl", [index, Vector3.ZERO, Vector3.ONE])
 	Net.request("hurl", ["x", 1, 2])
-	Net.request("hurl", [orb, Vector3(NAN, 0, 0), Vector3.ONE])
-	check(not loot.things[orb].has("hurled"), "on ne lance pas ce qu'on ne tient pas")
-	# La créature et l'orbe suivent leur ami d'une phase à l'autre.
-	loot._taken(loot.add(Game.EMPTY_ORB, Vector3.ZERO, Loot.HIDDEN), 1)
-	level.pets.release(9, 1, player.global_position)
-	check(loot.jars() == [[Game.ORB, 1]], "d'une phase à l'autre, il rentre dans l'orbe %s" % [loot.jars()])
+	Net.request("hurl", [index, Vector3(NAN, 0, 0), Vector3.ONE])
 	Net.request("hurl", [])
+	check(not loot.things[index].has("hurled"), "on ne lance pas ce qu'on ne tient pas")
+
+
+## Le modèle du Père Noël : marche, course, et repas quand il attrape quelqu'un.
+func _test_noel() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var player: Player = main.player
+	var santa: Santa = level.santa
+	santa.active = false
+	var ogre := santa.ogre()
+	check(ogre != null, "le Père Noël a son nouveau modèle")
+	# Au repos, sans autre ordre, il ne se met pas à manger dans le vide.
+	var idle := Noel.new()
+	level.add_child(idle)
+	idle._player.advance(2.2)
+	check(idle._bones.get_bone_pose_scale(idle._bones.find_bone("head")).x < 1.2, "au repos, il reste tranquille")
+	idle.queue_free()
+	ogre.walk(0.1, 1.9)
+	check(ogre._player.current_animation == "marche", "en ronde, il marche")
+	ogre.walk(0.1, Santa.SPEED[Santa.State.CHASE])
+	check(ogre._player.current_animation == "course", "en chasse, il court")
+	ogre.pose(1.1, 0.4)
+	check(not ogre._player.is_playing(), "à genoux, ses animations s'arrêtent")
+	santa.set_physics_process(false)
+	ogre._stand()
+	var tall := (ogre.head().global_position.y - santa.global_position.y)
+	check(tall > 1.4 and tall < 2.2, "il est à la taille du jeu (tête à %.2f m)" % tall)
+	santa.set_physics_process(true)
+	# Il attrape : l'animation se joue en entier avant que le corps ne tombe.
+	santa.reset_to(Maze.world(Vector2i(8, 7)))
+	player.place(Transform3D(Basis.IDENTITY, santa.global_position + Vector3(0.9, 0.05, 0)))
+	Game.fast = false
+	level._on_caught(player)
+	check(ogre.eating > 3.0 and ogre._player.current_animation == "engloutir", "il attrape : il engloutit")
+	check(player.mode == Player.Mode.FROZEN and player._eater == ogre, "je le regarde faire")
+	check(ogre._hands.get_child_count() == 1, "il tient une silhouette")
+	ogre.walk(0.1, 4.0)
+	check(ogre._player.current_animation == "engloutir", "rien n'interrompt son repas")
+	await get_tree().create_timer(2.4).timeout
+	check(ogre._bones.get_bone_pose_scale(ogre._bones.find_bone("head")).x > 3.0, "sa tête devient énorme")
+	check(ogre._hands.get_child_count() == 0 and not level.downed.has(1), "elle est avalée, je ne suis pas encore à terre")
+	check(await _until(func() -> bool: return level.downed.has(1), 120), "puis je suis à terre")
+	check(await _until(func() -> bool: return santa.active, 120) and ogre.eating <= 0.0, "et il repart")
+	check(player.camera.position.is_equal_approx(Vector3(0, player.camera.position.y, 0)), "la vue revient à sa place")
+	Game.fast = true

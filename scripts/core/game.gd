@@ -22,7 +22,7 @@ const SETTINGS := "user://settings.cfg"
 
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
 const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER,
-	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, ORB, EMPTY_ORB,
+	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, BALL,
 	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
@@ -39,9 +39,8 @@ const SNIPER := "Sniper" ## Se trouve aussi dans la station et dans le chalet.
 const SKIS := "Skis" ## Se portent à la place des bottes.
 const JAR := "Bocal"
 const LIT_JAR := "Bocal de lucioles"
-const ORB := "Orbe de Tisonnet" ## Lancée, la créature en sort. Voir Orb et Pets.
-const EMPTY_ORB := "Orbe vide" ## Lancée sur une créature, elle la capture.
-const KEPT: Array[String] = [JAR, LIT_JAR, ORB, EMPTY_ORB] ## Nous suivent d'une phase à l'autre.
+const BALL := "Ball" ## Lancée, elle s'ouvre. Voir scripts/player/ball.gd.
+const KEPT: Array[String] = [JAR, LIT_JAR, BALL] ## Nous suivent d'une phase à l'autre.
 const GLIDER := "Deltaplane" ## Se porte à la place du plastron.
 const TORN := "Deltaplane déchiré"
 const MAX_HEALTH := 100.0

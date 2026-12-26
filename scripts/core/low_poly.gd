@@ -20,6 +20,8 @@ uniform float give = 0.0; // De combien la plante se penche, à cette hauteur (B
 uniform float high = 8.0;
 uniform float now = 0.0;
 uniform float snow = 0.0; // 1 : le manteau neigeux, avec son relief, ses paillettes et ses ombres bleues.
+uniform float dressed = 0.0; // 1 : la couleur vient de cette image (Noel).
+uniform sampler2D cloth : source_color, filter_linear_mipmap;
 uniform sampler2D relief : filter_linear_mipmap, repeat_enable, hint_normal;
 varying float spark;
 varying vec3 place;
@@ -65,7 +67,7 @@ float pencil(vec2 at, float grain) {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	ALBEDO = dressed > 0.5 ? texture(cloth, UV).rgb : COLOR.rgb;
 	ROUGHNESS = 0.92;
 	spark = 0.0;
 	if (snow > 0.5) {

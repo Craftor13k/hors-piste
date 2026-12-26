@@ -45,7 +45,7 @@ func _dress(index: int) -> void:
 	if item == Game.SNIPER: # Couché sur le flanc, il attire l'œil de loin.
 		shape.transform = Transform3D(Basis.from_euler(Vector3(1.3, 0.4, 0)), Vector3(0.12, -0.1, 0))
 		shape.add_child(Gleam.create(Rifle.shape("Coque")))
-	if shape is Orb:
+	if shape is Ball:
 		shape.position.y = -0.055
 	it.prompt = "Prendre : " + item
 	it.add_child(shape)
@@ -134,11 +134,6 @@ func _fall(dt: float) -> void:
 			_falling.erase(i)
 			things[i].erase("hurled")
 			continue
-		if things[i].has("hurled") and things[i].item == Game.EMPTY_ORB and Net.is_host():
-			var pet := level.pets.near(it.global_position)
-			if pet >= 0:
-				Net.event("orb_in", [i, pet])
-				continue
 		_falling[i] += Vector3.DOWN * 16.0 * dt
 		var step := _falling[i] * dt
 		var ray := PhysicsRayQueryParameters3D.create(it.position, it.position + step + Vector3.DOWN * 0.16, 1)
@@ -152,40 +147,15 @@ func _fall(dt: float) -> void:
 		elif hit.normal.y > 0.5:
 			it.position = hit.position + Vector3.UP * 0.16
 			_falling.erase(i)
-			_landed(i)
+			things[i].erase("hurled")
 		else:
 			_falling[i] = _falling[i].bounce(hit.normal) * 0.3
 
 
-## Une orbe lancée vient de toucher le sol : la créature en sort là.
-func _landed(index: int) -> void:
-	if not things[index].has("hurled"):
-		return
-	var by: int = things[index].hurled
-	things[index].erase("hurled")
-	if things[index].item == Game.ORB and Net.is_host() and level.pets.list.size() < Pets.MOST:
-		Net.event("orb_out", [index, level.pets.next_id(), by, things[index].node.position - Vector3.UP * 0.14])
-
-
-func _open_orb(index: int) -> void:
-	if things[index].shape is Orb:
-		(things[index].shape as Orb).open()
-
-
-## Les bocaux et les orbes portés, que chacun garde dans la phase suivante : [objet,
-## joueur]. Une créature dehors rentre dans l'orbe vide de son ami, s'il en a une.
+## Les bocaux et les Balls portés, que chacun garde dans la phase suivante : [objet,
+## joueur].
 func jars() -> Array:
-	var all := things.filter(func(thing: Dictionary) -> bool: return thing.holder > 0 and thing.item in Game.KEPT).map(func(thing: Dictionary) -> Array: return [thing.item, thing.holder])
-	for id in (level.pets.list if level else {}):
-		var peer: int = level.pets.list[id].owner_peer
-		if level.body_of(peer) == null:
-			continue
-		var empty := all.find([Game.EMPTY_ORB, peer])
-		if empty >= 0:
-			all[empty][0] = Game.ORB
-		else:
-			all.append([Game.ORB, peer])
-	return all
+	return things.filter(func(thing: Dictionary) -> bool: return thing.holder > 0 and thing.item in Game.KEPT).map(func(thing: Dictionary) -> Array: return [thing.item, thing.holder])
 
 
 ## Fait disparaître tous les exemplaires posés d'un objet.
@@ -226,12 +196,12 @@ func request(sender: int, what: String, args: Array) -> bool:
 			var body := level.body_of(sender)
 			if things[args[0]].holder == sender and not level.downed.has(sender) and body and body.global_position.distance_to(args[1]) < 7.0:
 				Net.event("thrown", [args[0], args[1], body.global_position + Vector3.UP * 1.1])
-		"hurl": # Lancer une orbe : [numéro, départ, élan].
+		"hurl": # Lancer une Ball : [numéro, départ, élan].
 			if args.size() != 3 or not args[0] is int or not Vehicles._fine(args[1]) or not Vehicles._fine(args[2]) or args[0] < 0 or args[0] >= things.size():
 				return true
 			var hand := level.body_of(sender)
-			if things[args[0]].holder == sender and things[args[0]].item in [Game.ORB, Game.EMPTY_ORB] and not level.downed.has(sender) and hand and hand.global_position.distance_to(args[1]) < 4.0:
-				Net.event("hurled", [args[0], args[1], (args[2] as Vector3).limit_length(Orb.HURL * 1.4)])
+			if things[args[0]].holder == sender and things[args[0]].item == Game.BALL and not level.downed.has(sender) and hand and hand.global_position.distance_to(args[1]) < 4.0:
+				Net.event("hurled", [args[0], args[1], (args[2] as Vector3).limit_length(Ball.HURL * 1.4)])
 		"skis": # Au départ, chacun reçoit les siens.
 			if (level.snowy or level.ski_shop) and held(sender, Game.SKIS) < 0 and things.size() < MAX_THINGS:
 				Net.event("shod", [sender])
@@ -296,18 +266,7 @@ func event(what: String, args: Array) -> bool:
 			_lay(args[0], args[1], thrower)
 			toss(args[0], args[1], args[2], thrower)
 			things[args[0]].hurled = thrower
-		"orb_out":
-			change(args[0], Game.EMPTY_ORB)
-			_open_orb(args[0])
-			level.pets.release(args[1], args[2], args[3])
-		"orb_in":
-			things[args[0]].erase("hurled")
-			_falling[args[0]] = Vector3.UP * 2.0
-			change(args[0], Game.ORB)
-			_open_orb(args[0])
-			level.pets.take(args[1], things[args[0]].node.global_position)
-			if _left.has(args[0]):
-				Game.say("Tisonnet est dans l'orbe !")
+			(things[args[0]].shape as Ball).open()
 		"packed": # Un bocal nous suit d'une phase à l'autre.
 			if args[1] == Net.me():
 				Game.add_item(args[0])
@@ -398,8 +357,8 @@ func _physics_process(dt: float) -> void:
 static func prop(item: String) -> Node3D:
 	if item == Game.SNIPER:
 		return Rifle.new()
-	if item in [Game.ORB, Game.EMPTY_ORB]:
-		return Orb.create(item == Game.ORB)
+	if item == Game.BALL:
+		return Ball.create()
 	if item in [Game.JAR, Game.LIT_JAR]:
 		return Jar.create(item == Game.LIT_JAR)
 	var node := Node3D.new()

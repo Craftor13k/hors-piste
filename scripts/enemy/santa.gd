@@ -46,7 +46,7 @@ var _bow := 0.0 ## 1 : à genoux.
 
 ## Une autre silhouette : le gardien de la prison.
 func _init(figure: Figure = null) -> void:
-	_figure = figure if figure else Figure.santa()
+	_figure = figure if figure else Noel.new()
 
 
 func _ready() -> void:
@@ -153,6 +153,24 @@ func daze() -> bool:
 	_path.clear()
 	_prey = null
 	return true
+
+
+## Il engloutit ce joueur : dure tant de secondes, 0 si cette silhouette ne sait pas.
+func devour(victim: Node3D, prey: Figure) -> float:
+	var ogre := _figure as Noel
+	if ogre == null:
+		prey.free()
+		return 0.0
+	var to := victim.feet() - global_position as Vector3
+	if Vector2(to.x, to.z).length() > 0.05:
+		rotation.y = atan2(-to.x, -to.z)
+		_net_yaw = rotation.y
+	ogre.devour(prey, Transform3D(Basis(Vector3.UP, victim.rotation.y), victim.feet()))
+	return Noel.MEAL
+
+
+func ogre() -> Noel:
+	return _figure as Noel
 
 
 func redden() -> void:

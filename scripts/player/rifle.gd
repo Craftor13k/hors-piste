@@ -14,8 +14,9 @@ const LOOKS := {
 	"dark": [Color(0.075, 0.085, 0.108), 0.2, 0.0],
 	"rubber": [Color(0.028, 0.028, 0.034), 0.05, 0.0],
 	"glow": [Color(1.0, 0.40, 0.05), 0.0, 1.0],
-	"orb": [Color(0.30, 0.86, 0.84), 1.0, 0.0], # Voir Orb.
-	"gem": [Color(1.0, 0.45, 0.10), 0.2, 1.0],
+	"givre": [Color(0.03, 0.62, 0.60), 0.35, 0.0], # Celles-ci pour la Ball.
+	"nuit": [Color(0.045, 0.075, 0.24), 0.45, 0.0],
+	"glace": [Color(0.25, 0.85, 1.0), 0.1, 0.8],
 }
 ## Le miroir mélange un studio imaginaire, qui donne ses lignes nettes au chrome, et
 ## l'image déjà dessinée derrière l'arme (SCREEN), sauf sur téléphone. Dans un

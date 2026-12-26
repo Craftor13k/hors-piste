@@ -120,7 +120,7 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 
 - **Sniper** : introuvable sur la carte, seulement dans l'inventaire créatif. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
 - **Bocal** : sur une table en terrasse du village, et six au vestiaire. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet, où le Père Noël finit par couper la lumière.
-- **Orbe de Tisonnet** : sur la table voisine. Clic gauche la lance : Tisonnet, un petit bélier de braise, en sort, suit celui qui l'a lancée et l'éclaire. L'orbe vide se ramasse ; lancée sur une créature, elle la capture.
+- **Ball** : sur la table voisine. Clic gauche la lance : son couvercle s'ouvre dans un éclair, puis se referme. Elle se ramasse, et nous suit d'une phase à l'autre.
 
 ### Chutes
 
