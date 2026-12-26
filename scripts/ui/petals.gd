@@ -1,6 +1,6 @@
 class_name Petals
 extends Control
-## Dans les menus, la souris laisse une traînée de vent et des pétales de rose.
+## Dans les menus, la souris laisse une traînée de vent et des pétales bleus.
 ## Chaque pétale est une plaque légère : à plat, l'air la retient ; penchée, elle
 ## glisse de côté et tombe plus vite. Elle se balance donc comme une plume.
 
@@ -14,8 +14,8 @@ const LIFT := 330.0 ## Poussée de côté d'un pétale penché.
 const TRAIL := 0.42 ## Durée de la traînée, en secondes.
 const REST := 1.6 ## Secondes passées en bas de l'écran avant de s'effacer.
 
-## Du rouge profond au rose pâle.
-const COLORS: Array[Color] = [Color("a80f2c"), Color("d1183f"), Color("e94b6f"), Color("f77f9b"), Color("ffb3c4"), Color("ffd9e1")]
+## Du bleu foncé au bleu.
+const COLORS: Array[Color] = [Color("0a1a5c"), Color("10268a"), Color("1737b5"), Color("1f4fdc"), Color("2f6bf2"), Color("4a86ff")]
 ## Le tour d'un pétale, la pointe en bas et une encoche en haut.
 const OUTLINE: Array[Vector2] = [Vector2(0.0, 1.0), Vector2(0.42, 0.62), Vector2(0.78, 0.05), Vector2(0.80, -0.48), Vector2(0.46, -0.88), Vector2(0.0, -0.72), Vector2(-0.46, -0.88), Vector2(-0.80, -0.48), Vector2(-0.78, 0.05), Vector2(-0.42, 0.62)]
 ## Les filets de la traînée : écart, demi-largeur, force.
@@ -148,7 +148,7 @@ func _shape(petal: Dictionary, points: PackedVector2Array, colors: PackedColorAr
 	var look := Transform2D(petal.turn, petal.at) * Transform2D(Vector2(petal.size * thin, 0), Vector2(0, petal.size), Vector2.ZERO)
 	var color: Color = petal.color
 	if face < 0.0:
-		color = color.lerp(Color.WHITE, 0.28)
+		color = color.lerp(Color.WHITE, 0.12)
 	var first := points.size()
 	points.append(look * Vector2(0.0, -0.05))
 	colors.append(Color(color.lightened(0.16), fade))

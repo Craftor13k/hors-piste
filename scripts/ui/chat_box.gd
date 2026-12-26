@@ -121,13 +121,14 @@ func _browse(event: InputEvent) -> void:
 	entry.caret_column = entry.text.length()
 
 
-func add_line(author: String, text: String, color: Color) -> void:
+func add_line(author: String, text: String, color: Color, admin := false, tier := Tiers.LOWEST) -> void:
 	_quiet = 0.0
 	if not author.is_empty():
-		_log.push_color(color)
-		_log.add_text(author + " : ")
-		_log.pop()
-		_log.add_text(text)
+		for piece in Tiers.pieces(author, color, admin, tier):
+			_log.push_color(piece[1])
+			_log.add_text(piece[0])
+			_log.pop()
+		_log.add_text(" : " + text)
 	else:
 		_log.push_color(color)
 		_log.add_text(text)

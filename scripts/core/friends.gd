@@ -109,6 +109,7 @@ func _ask(op: String, pseudo: String) -> String:
 func _accept(answer: Dictionary) -> void:
 	if answer.has("admin"):
 		Account.set_admin(answer.admin == true)
+		Account.set_tier(answer.get("tier"))
 	if str(answer.get("me", Account.title)) != Account.title:
 		Account.refresh() # Un admin a changé notre pseudo.
 	for call: Variant in answer.get("invites", []):

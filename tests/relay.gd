@@ -22,6 +22,7 @@ class Client:
 	var base := "" ## Pseudo choisi ; name peut devenir « Bob_2 ».
 	var name := ""
 	var admin := false
+	var tier := 9
 	var kind := ""
 	var account := false
 	var greeted := false
@@ -36,6 +37,7 @@ var _founders := {} ## « scorpion », « craftor » -> uid
 var _sessions := {} ## jeton -> uid
 var _tickets := {}
 var _ops := {} ## uid -> encore admin ?
+var _tiers := {} ## uid -> rang, de 0 (HT1) à 9 (LT5)
 var _bonds := {} ## [demandeur, invité] -> accepté ?
 var _presence := {} ## uid -> [salon, instant]
 var _doing := {} ## uid -> « solo:ski », « wifi:chalet »
@@ -112,7 +114,7 @@ func _sort_names(room: String) -> bool:
 func _tell_names(room: String) -> void:
 	var players := _room(room)
 	for other in players:
-		other.ws.send_text(JSON.stringify({"t": "rights", "who": players.map(func(c: Client) -> Dictionary: return {"id": c.id, "admin": c.admin, "name": c.name})}))
+		other.ws.send_text(JSON.stringify({"t": "rights", "who": players.map(func(c: Client) -> Dictionary: return {"id": c.id, "admin": c.admin, "name": c.name, "tier": c.tier})}))
 
 
 func _welcome(client: Client) -> void:
@@ -127,6 +129,7 @@ func _welcome(client: Client) -> void:
 		client.name = client.base
 		client.admin = who.get("admin", false)
 		client.kind = who.get("kind", "")
+		client.tier = who.get("tier", 9)
 		if who.has("error"):
 			client.ws.close(4000, "identity")
 			return
@@ -163,10 +166,10 @@ func _welcome(client: Client) -> void:
 	if hosting:
 		_doors[client.room] = {"banned": {}, "white": false}
 	var renamed := _sort_names(client.room)
-	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "host": client.id if hosting else hosts[0].id, "name": client.name, "admin": client.admin, "peers": others.map(func(c: Client) -> int: return c.id),
-		"who": others.map(func(c: Client) -> Dictionary: return {"id": c.id, "name": c.name, "admin": c.admin})}))
+	client.ws.send_text(JSON.stringify({"t": "hi", "id": client.id, "host": client.id if hosting else hosts[0].id, "name": client.name, "admin": client.admin, "tier": client.tier, "peers": others.map(func(c: Client) -> int: return c.id),
+		"who": others.map(func(c: Client) -> Dictionary: return {"id": c.id, "name": c.name, "admin": c.admin, "tier": c.tier})}))
 	for other in others:
-		other.ws.send_text(JSON.stringify({"t": "join", "id": client.id, "name": client.name, "admin": client.admin}))
+		other.ws.send_text(JSON.stringify({"t": "join", "id": client.id, "name": client.name, "admin": client.admin, "tier": client.tier}))
 	if renamed:
 		_tell_names(client.room)
 
@@ -178,6 +181,7 @@ func _text(client: Client, text: String) -> void:
 		for other in _room(client.room):
 			if _players.has(other.uid):
 				other.admin = _is_admin(other.uid)
+				other.tier = _tiers.get(other.uid, 9)
 				other.kind = _players[other.uid].kind
 				other.base = _players[other.uid].name
 		_sort_names(client.room)
@@ -252,7 +256,7 @@ func _leave(client: Client, code := 1000, reason := "") -> void:
 
 func _describe(uid: String) -> Dictionary:
 	var player: Dictionary = _players[uid]
-	return {"ok": true, "name": player.name, "kind": player.kind, "admin": _is_admin(uid), "renew": player.get("renew", false)}
+	return {"ok": true, "name": player.name, "kind": player.kind, "admin": _is_admin(uid), "tier": _tiers.get(uid, 9), "renew": player.get("renew", false)}
 
 
 func _is_admin(uid: String) -> bool:
@@ -365,7 +369,7 @@ func _friends(mine: String, room: String) -> Dictionary:
 			var online: bool = state == "friend" and Time.get_ticks_msec() - seen[1] < 75000
 			list.append({"name": _players[other].name, "state": state, "online": online, "room": seen[0] if online else ""})
 	var open := _invites.filter(func(i: Dictionary) -> bool: return i.to == mine and not _room(i.room).is_empty())
-	return {"ok": true, "me": _players[mine].name, "admin": _is_admin(mine), "list": list, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
+	return {"ok": true, "me": _players[mine].name, "admin": _is_admin(mine), "tier": _tiers.get(mine, 9), "list": list, "invites": open.map(func(i: Dictionary) -> Dictionary: return {"room": i.room, "from": _players[i.author].name, "id": i.id})}
 
 
 func _games(mine: String) -> Dictionary:
@@ -402,6 +406,28 @@ func _everyone(mine: String) -> Dictionary:
 		list.append({"name": _players[uid].name, "kind": _players[uid].kind, "admin": _is_admin(uid), "online": Time.get_ticks_msec() - _presence.get(uid, ["", -999999])[1] < 75000})
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.online and not b.online)
 	return {"ok": true, "total": list.size(), "list": list}
+
+
+func _ranking(mine: String) -> Dictionary:
+	var list := []
+	for uid: String in _players:
+		var row := {"name": _players[uid].name, "tier": _tiers.get(uid, 9), "admin": _is_admin(uid), "me": uid == mine}
+		if _is_admin(mine):
+			row.id = uid
+		list.append(row)
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.tier < b.tier)
+	return {"ok": true, "total": list.size(), "list": list}
+
+
+func _set_tier(mine: String, uid: String, tier: Variant) -> Dictionary:
+	if not _is_admin(mine):
+		return {"error": "admin"}
+	if not tier is float or tier != floorf(tier) or tier < 0 or tier > 9:
+		return {"error": "server"}
+	if not _players.has(uid):
+		return {"error": "unknown"}
+	_tiers[uid] = int(tier)
+	return {"ok": true, "name": _players[uid].name, "tier": int(tier)}
 
 
 func _befriend(mine: String, name: String, room: String) -> Dictionary:
@@ -510,6 +536,10 @@ func _answer(ask: Dictionary) -> Dictionary:
 			return _publics()
 		"players":
 			return _everyone(mine)
+		"ranking":
+			return _ranking(mine)
+		"tier":
+			return _set_tier(mine, str(ask.get("id", "")), ask.get("tier"))
 		"friends":
 			_doing[mine] = ask.get("doing", "")
 			return _friends(mine, room)

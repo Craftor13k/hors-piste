@@ -9,7 +9,6 @@ var crouching := false
 var sliding := false
 var invisible := false
 var carving := 0.0
-var _lit := false
 var _goal := Vector3.ZERO
 var _motion := Vector3.ZERO ## Vers où il va, pour l'allonger dans ce sens.
 var _yaw := 0.0
@@ -17,7 +16,10 @@ var _pitch := 0.0
 var _speed := 0.0
 var _known := false
 var _figure: Figure
-var _lamp := SpotLight3D.new()
+var _worn: Array[int] = [] ## Sa tenue, pour voir qu'il en a changé.
+var tag := NameTag.new()
+var dust := Dust.new()
+var _leaping := false
 var _breath: CPUParticles3D
 var _breath_in := 1.0
 var cold := false
@@ -31,10 +33,21 @@ static func create(id: int) -> Avatar:
 
 
 func _dress() -> void:
+	_worn = Net.look(peer).duplicate()
 	_figure = Figure.dressed(Net.look(peer), true)
 	_figure.show_skis(false)
 	# La position vient du réseau : la figure se relève sur place.
 	_figure.anchor = func(_where: Vector3) -> void: _figure.transform = Transform3D.IDENTITY
+
+
+## Son nom, ses droits, son rang ou sa tenue ont pu changer.
+func _refresh() -> void:
+	tag.say(Net.title(peer), Look.coat(Net.look(peer)).lightened(0.3), Net.is_admin(peer), Net.tier(peer))
+	if _worn != Net.look(peer) and not _figure.down:
+		_figure.queue_free()
+		_dress()
+		add_child(_figure)
+		_breath = Fx.breath(_figure.head(), Vector3(0, -0.06, -0.24))
 
 
 func can_fall() -> bool:
@@ -53,8 +66,18 @@ func redden() -> void:
 	_figure.redden()
 
 
+## Son corps s'il est renversé, sinon null.
+func limp() -> Figure:
+	return _figure if visible and _figure.limp() else null
+
+
 func fallen() -> bool:
 	return _figure.down
+
+
+## Son personnage, tel qu'on le voit.
+func shape() -> Figure:
+	return _figure
 
 
 ## Le bout de ce qu'il tient, d'où part un rayon ou une balle.
@@ -77,23 +100,12 @@ func recoil() -> void:
 func _ready() -> void:
 	add_to_group("players")
 	add_child(_figure)
-	_lamp.position = Vector3(0, 1.6, -0.2)
-	_lamp.spot_range = 14
-	_lamp.spot_angle = 32
-	_lamp.light_energy = 1.8
-	_lamp.light_color = Color("fff0d0")
-	_lamp.visible = false
-	add_child(_lamp)
+	add_child(dust)
 	_breath = Fx.breath(_figure.head(), Vector3(0, -0.06, -0.24))
-	var label := Label3D.new()
-	label.text = Net.title(peer)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 44
-	label.pixel_size = 0.005
-	label.position.y = 2.25
-	label.modulate = Look.coat(Net.look(peer)).lightened(0.3)
-	add_child(label)
-	Fonts.raise(label)
+	tag.position.y = 2.25
+	add_child(tag)
+	_refresh()
+	Net.roster_changed.connect(_refresh)
 	Net.state_received.connect(_apply)
 	Net.peer_left.connect(func(id: int) -> void:
 		if id == peer:
@@ -103,7 +115,7 @@ func _ready() -> void:
 
 
 func _apply(id: int, state: Array) -> void:
-	if id != peer or state.size() not in [9, 10]:
+	if id != peer or state.size() not in [8, 9]:
 		return
 	_motion = (state[0] - _goal) * 20.0 if _known else Vector3.ZERO
 	_goal = state[0]
@@ -111,15 +123,15 @@ func _apply(id: int, state: Array) -> void:
 	_pitch = state[2]
 	if mode == Player.Mode.DOWN and state[3] != Player.Mode.DOWN:
 		_figure.get_up()
+		_refresh.call_deferred()
 	mode = state[3]
 	crouching = state[4]
-	_lit = state[5]
-	_speed = state[6]
+	_speed = state[5]
 	# Un nombre : 1 pour invisible, puis un bit par pièce d'armure, puis la glissade.
-	invisible = int(state[7]) & 1 == 1
-	_figure.wear(int(state[7]) >> 1 & 15)
-	sliding = int(state[7]) >> 5 & 1 == 1
-	var held := int(state[8]) if mode in [Player.Mode.WALK, Player.Mode.SKI] else 0
+	invisible = int(state[6]) & 1 == 1
+	_figure.wear(int(state[6]) >> 1 & 15)
+	sliding = int(state[6]) >> 5 & 1 == 1
+	var held := int(state[7]) if mode in [Player.Mode.WALK, Player.Mode.SKI] else 0
 	_figure.carry(_item(held % 64), _item(held / 64))
 	_figure.aim = _pitch
 	if mode != Player.Mode.RIDE:
@@ -143,8 +155,15 @@ func eye() -> Vector3:
 	return _goal + Vector3.UP * (0.55 if sliding else (0.95 if crouching else 1.6))
 
 
-func lit() -> bool:
-	return _lit
+
+## Sa poussière, déduite de ce qu'il envoie : monter si vite, c'est sauter.
+func _kick_up() -> void:
+	var walking := mode == Player.Mode.WALK and not _figure.down
+	var leaping := walking and _motion.y > Player.JUMP_SPEED * 0.65
+	if leaping and not _leaping:
+		dust.puff(0.6)
+	_leaping = leaping
+	dust.follow(walking and _speed > (Player.WALK_SPEED + Player.RUN_SPEED) / 2.0, walking and sliding, absf(_motion.y) < Player.JUMP_SPEED * 0.65)
 
 
 func _process(dt: float) -> void:
@@ -155,8 +174,7 @@ func _process(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
 	if not _figure.down:
 		_figure.lie(dt, sliding, crouching, Figure.along(_motion, _yaw))
-	_lamp.visible = _lit
-	_lamp.rotation.x = _pitch
+	_kick_up()
 	if mode != Player.Mode.DOWN:
 		_figure.show_skis(mode == Player.Mode.SKI)
 	if mode == Player.Mode.SKI:

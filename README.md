@@ -20,7 +20,11 @@ Au premier lancement, choisir un pseudo.
 - **Invité** : un pseudo suffit, mais il n'est pas réservé : un autre joueur peut porter le même.
 - **Compte** : pseudo et mot de passe, pour être seul à le porter, sur tous ses appareils. **Profil** permet ensuite de changer l'un et l'autre.
 
-Cliquer sur le personnage du menu ouvre le vestiaire.
+Cliquer sur son personnage, au menu principal ou dans le menu pause, ouvre le vestiaire. Le faire glisser, à la souris ou au doigt, le fait tourner.
+
+### Classement
+
+**Classement**, tout en bas du menu principal, montre le rang de chaque joueur : HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5 et LT5, du meilleur au dernier. Tout le monde commence en LT5. Le rang s'affiche derrière le pseudo : au-dessus de la tête, dans le chat et dans la liste des joueurs.
 
 ### Amis
 
@@ -53,7 +57,6 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | S'accroupir | Maj gauche | B |
 | Glisser, allongé par terre | Maj gauche deux fois de suite | B deux fois |
 | Sauter | Espace | RB |
-| Lampe | N | Y |
 | Zoom (maintenir) ; molette : plus ou moins | V | LB |
 | Descendre d'un véhicule | Maj gauche (s'accroupir) | B |
 | Échanger l'objet tenu et celui de la seconde main | Z | |
@@ -86,6 +89,10 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 - **Sniper** : près de la tente de la station, et à l'étage du chalet. Au sol, il brille. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes.
 - **Bocal** : sur une table en terrasse du village. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet.
 
+### Chutes
+
+Jusqu'à trois mètres environ, une chute ne fait rien ; plus haut, elle retire de la vie, et à partir de quatorze mètres elle est mortelle. L'armure en arrête une partie. En créatif, on ne craint rien.
+
 ### Vie
 
 On tape jusqu'à trois mètres devant soi : le viseur devient rouge quand le coup touchera. On peut taper sans attendre, mais la barre sous le viseur repart de zéro à chaque coup : pleine, il retire 10 % de vie ; vide, 2 %. Barre pleine et en courant, il repousse plus loin. Donné en redescendant d'un saut, il est critique : une fois et demie les dégâts, et des étoiles.
@@ -94,7 +101,7 @@ Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où 
 
 ### Admins
 
-Les admins ont dans le menu un bouton **Parties en cours** : qui joue, où, et le code pour rejoindre. Le bouton **Joueurs** liste tous les joueurs du jeu, en ligne ou non.
+Les admins ont dans le menu un bouton **Parties en cours** : qui joue, où, et le code pour rejoindre. Le bouton **Joueurs** liste tous les joueurs du jeu, en ligne ou non. Dans le **Classement**, ils changent le rang d'un joueur en le faisant glisser vers un autre. **ADMIN** s'affiche devant leur pseudo.
 
 L'interrupteur **Vanish**, dans tous les menus, les cache : personne ne les voit, ils ne ramassent rien, traversent joueurs et passants, et ni la liste des joueurs ni le chat ne parlent d'eux.
 

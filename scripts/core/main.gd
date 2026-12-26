@@ -27,6 +27,9 @@ var hero: Figure ## Le personnage du menu : cliquer dessus ouvre le vestiaire.
 var _hero_home := Transform3D.IDENTITY
 var _camera: Camera3D
 var _hovered := false
+var _hero_turn := 0.0 ## Au vestiaire, on le fait tourner en glissant.
+var _hero_spin := 0.0
+var _hero_held := false
 var _pause_asked := false ## Échap appuyé pendant un fondu.
 var _held_mouse := false ## La souris était capturée à l'image précédente.
 var _resumed_at := -9999
@@ -50,7 +53,7 @@ func _ready() -> void:
 		if phase != "menu":
 			_on_quit()
 		_on_code(code))
-	hud.wardrobe.look_changed.connect(_dress_hero)
+	hud.wardrobe.look_changed.connect(_change_look)
 	Net.commands = _commands.run
 	Net.own_commands = _commands.run_own
 	Game.item_wanted.connect(_on_item_wanted)
@@ -317,9 +320,7 @@ func _on_lost(reason: String) -> void:
 func _update_lobby() -> void:
 	if not Net.online or phase != "menu":
 		return
-	var text := "" if Net.room.is_empty() else "Code de la partie :   %s\n\n" % Hud.spaced(Net.room)
-	for id in Net.seen():
-		text += "•  %s%s\n" % [Net.title(id), ("  (toi, caché)" if Net.vanishing else "  (toi)") if id == Net.me() else ""]
+	var text := "" if Net.room.is_empty() else "Code de la partie :   %s\n" % Hud.spaced(Net.room)
 	if Net.is_host() and not Net.room.is_empty():
 		text += "\nPartie publique : elle est dans la liste des parties." if Net.listed else "\nPartie privée."
 		text += "\nDonne ce code aux autres joueurs, ou invite tes amis."
@@ -327,7 +328,7 @@ func _update_lobby() -> void:
 		text += "\nTon adresse : " + ("  ou  ".join(Net.addresses()) if not Net.addresses().is_empty() else "aucun réseau")
 	else:
 		text += "\nEn attente du lancement par l'hôte…"
-	hud.show_lobby(text, Net.is_host())
+	hud.show_lobby(text.strip_edges(), Net.is_host())
 
 
 func _menu(title: String, subtitle: String, button: String) -> void:
@@ -345,7 +346,9 @@ func _menu_scene() -> void:
 	# Champ de vision étroit, comme au cinéma : la lune et les sommets paraissent
 	# énormes. La caméra recule d'autant pour garder la même scène.
 	var moon := level.sun(Color("9fc4ff"), 0.75, Vector3(-13, 187, 0))
-	Scenery.night_sky(level, moon.basis.z)
+	var planet := Vector3(0.40, 0.27, -0.88)
+	Scenery.night_sky(level, moon.basis.z, planet)
+	Planet.create(level, planet, 14.5, moon.basis.z, Color("5a6ea8"), 0.45)
 	Scenery.mountains(level, Vector3(0, 0, -40), 300.0, 14, Color("46557c"))
 	Scenery.clouds(level, Vector3(0, -30, -120), moon.basis.z, 8, false, Color("8ea3dc"), Color("3a4a80"))
 	var hill := func(x: float, z: float) -> float: return sin(x * 0.35) * 0.35 + sin(z * 0.3) * 0.3 - absf(z + 4.0) * 0.05 + maxf(0.0, absf(x) - 14.0) * 0.12
@@ -391,6 +394,14 @@ func _menu_scene() -> void:
 	_camera.make_current()
 
 
+## Au menu, ou pendant une partie : les autres le voient aussitôt.
+func _change_look() -> void:
+	_dress_hero()
+	if player:
+		player.change_clothes()
+	Net.tell_look()
+
+
 func _dress_hero() -> void:
 	if phase != "menu":
 		return
@@ -398,6 +409,7 @@ func _dress_hero() -> void:
 		hero.queue_free()
 	hero = Figure.dressed(Game.look)
 	hero.transform = _hero_home
+	hero.rotation.y += _hero_turn
 	level.add_child(hero)
 
 
@@ -410,6 +422,14 @@ func _menu_hero(dt: float) -> void:
 		view = Transform3D(Basis.IDENTITY, front).looking_at(_hero_home.origin + Vector3.UP * 1.0)
 		view.origin -= view.basis.x * 0.95
 	_camera.transform = _camera.transform.interpolate_with(view, minf(1.0, 5.0 * dt))
+	if not dressing: # Il se remet de face.
+		_hero_held = false
+		_hero_spin = 0.0
+		_hero_turn = lerp_angle(_hero_turn, 0.0, minf(1.0, 6.0 * dt))
+	elif not _hero_held:
+		_hero_turn += _hero_spin * dt
+	_hero_spin = lerpf(_hero_spin, 0.0, minf(1.0, 4.0 * dt))
+	hero.rotation.y = _hero_home.basis.get_euler().y + _hero_turn
 	_hovered = hud.at_home() and not Game.touch and _hero_at(get_viewport().get_mouse_position())
 	hero.outline(_hovered)
 	hero.greet(_hovered, dt)
@@ -544,6 +564,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var click := event as InputEventMouseButton
 		if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and hud.at_home() and _hero_at(click.position):
 			hud.show_wardrobe()
+		elif hud.wardrobe.is_visible_in_tree():
+			_turn_hero(event)
 	elif event.is_action_pressed("pause"):
 		_pause()
 	elif _both_keys(event):
@@ -553,6 +575,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif Game.on_web and not Game.touch and event is InputEventMouseButton and event.pressed and not hud.menu_open() and not Game.ui_open:
 		# Échap libère la souris dans un navigateur : un clic la reprend.
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Glisser, à la souris ou au doigt, fait tourner le personnage.
+func _turn_hero(event: InputEvent) -> void:
+	var click := event as InputEventMouseButton
+	if click and click.button_index == MOUSE_BUTTON_LEFT:
+		_hero_held = click.pressed
+		if click.pressed:
+			_hero_spin = 0.0
+	var motion := event as InputEventMouseMotion
+	if motion and _hero_held:
+		_hero_turn += motion.relative.x * HeroView.SPIN
+		_hero_spin = motion.relative.x * HeroView.SPIN * 30.0
 
 
 ## F3 et F4 ensemble : survie ou créatif, pour les admins.

@@ -12,6 +12,7 @@ const MAX_MESSAGE = 32 * 1024;
 const MAX_PER_SECOND = 250;
 const SILENCE_MS = 20_000;
 const RIGHTS_MS = 1000;
+const LOWEST = 9; // Rang LT5, celui de départ.
 
 export default {
 	async fetch(request, env) {
@@ -80,7 +81,7 @@ export class Room extends DurableObject {
 	}
 
 	tellNames(players = this.players()) {
-		const who = players.map((ws) => ws.deserializeAttachment()).map((o) => ({ id: o.id, admin: o.admin, name: o.name }));
+		const who = players.map((ws) => ws.deserializeAttachment()).map((o) => ({ id: o.id, admin: o.admin, name: o.name, tier: o.tier ?? LOWEST }));
 		for (const ws of players) ws.send(JSON.stringify({ t: "rights", who }));
 	}
 
@@ -102,6 +103,7 @@ export class Room extends DurableObject {
 		const uid = who?.uid ?? "";
 		const admin = who?.admin ?? false;
 		const account = who?.kind === "account";
+		const tier = who?.tier ?? LOWEST;
 		const room = new URL(request.url).pathname.slice(-6);
 		const hosting = params.get("host") === "1";
 		const door = await this.door();
@@ -130,14 +132,14 @@ export class Room extends DurableObject {
 		const id = hosting ? 1 : 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2_000_000_000);
 		this.ctx.acceptWebSocket(server);
 		// heir : ce jeu sait devenir l'hôte si celui-ci part (depuis la version 0.7).
-		server.serializeAttachment({ id, uid, base, name: base, admin, account, version, room, host: hosting, heir: params.get("heir") === "1", open: hosting && params.get("open") === "1", locked: false, since: Date.now() });
+		server.serializeAttachment({ id, uid, base, name: base, admin, tier, account, version, room, host: hosting, heir: params.get("heir") === "1", open: hosting && params.get("open") === "1", locked: false, since: Date.now() });
 		// Une nouvelle partie n'hérite pas des règles de la précédente au même code.
 		if (hosting) this.saveDoor({ banned: {}, white: false, since: Date.now() - 5000 });
 		const renamed = this.sortNames([...players, server]);
 		const { name } = server.deserializeAttachment();
 		const others = players.map((ws) => ws.deserializeAttachment());
-		server.send(JSON.stringify({ t: "hi", id, name, admin, host: hosting ? id : host.deserializeAttachment().id, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin })) }));
-		for (const ws of players) ws.send(JSON.stringify({ t: "join", id, name, admin }));
+		server.send(JSON.stringify({ t: "hi", id, name, admin, tier, host: hosting ? id : host.deserializeAttachment().id, peers: others.map((o) => o.id), who: others.map((o) => ({ id: o.id, name: o.name, admin: o.admin, tier: o.tier ?? LOWEST })) }));
+		for (const ws of players) ws.send(JSON.stringify({ t: "join", id, name, admin, tier }));
 		if (renamed) this.tellNames([...players, server]);
 		await this.ctx.storage.setAlarm(Date.now() + SILENCE_MS);
 		this.report(room);
@@ -226,8 +228,8 @@ export class Room extends DurableObject {
 			const who = ws.deserializeAttachment();
 			const now = who.uid && found[uids.indexOf(who.uid)];
 			const account = now?.kind === "account";
-			if (!now || (who.admin === now.admin && who.base === now.name && who.account === account)) continue;
-			ws.serializeAttachment({ ...who, admin: now.admin, vanish: !!who.vanish && now.admin, base: now.name, account, name: who.base === now.name ? who.name : now.name });
+			if (!now || (who.admin === now.admin && who.base === now.name && who.account === account && who.tier === now.tier)) continue;
+			ws.serializeAttachment({ ...who, admin: now.admin, tier: now.tier, vanish: !!who.vanish && now.admin, base: now.name, account, name: who.base === now.name ? who.name : now.name });
 			changed = true;
 		}
 		if (this.sortNames() || changed) {

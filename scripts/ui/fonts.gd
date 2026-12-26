@@ -23,7 +23,10 @@ static func _pick(paths: Array[String]) -> Font:
 	for path in paths:
 		if ResourceLoader.exists(path):
 			var font := load(path) as FontFile
-			font.fallbacks = [_plain]
+			# Une seule fois : chaque changement refait la mise en page de tout le
+			# menu, sans fin s'il vient d'un dessin.
+			if font.fallbacks != [_plain]:
+				font.fallbacks = [_plain]
 			return font
 	return _plain
 

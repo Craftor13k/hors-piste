@@ -9,7 +9,7 @@ signal spotted(victim: Node3D)
 enum State { PATROL, INVESTIGATE, CHASE, SEARCH, DAZED }
 
 const SPEED := {State.PATROL: 1.6, State.INVESTIGATE: 2.5, State.CHASE: 3.9, State.SEARCH: 2.0}
-const VIEW_DISTANCE := 13.0
+const VIEW_DISTANCE := 10.0
 const VIEW_COS := 0.42
 const CATCH_DISTANCE := 1.3
 const CLOSET_DISTANCE := 2.1
@@ -91,7 +91,7 @@ func sees(target: Node3D) -> bool:
 	var eye := global_position + Vector3.UP * 1.9
 	var to: Vector3 = target.eye() - eye
 	var distance := to.length()
-	if distance > VIEW_DISTANCE * (1.0 if target.lit() else 0.75):
+	if distance > VIEW_DISTANCE:
 		return false
 	var flat := Vector3(to.x, 0, to.z).normalized()
 	if distance > 1.8 and flat.dot(-global_basis.z) < VIEW_COS:

@@ -28,6 +28,7 @@ const ERRORS := {
 var title := "" ## Pseudo, vide si le joueur n'en a pas encore.
 var kind := "" ## "guest" ou "account".
 var admin := false ## Confirmé par le serveur depuis le lancement, jamais enregistré.
+var tier := Tiers.LOWEST ## Rang au classement, décidé par le serveur.
 var token := ""
 var confirmed := false ## Le serveur a répondu depuis le lancement : admin est sûr.
 var renew := false ## Un admin a enlevé le mot de passe : il faut en choisir un autre.
@@ -61,6 +62,13 @@ func set_admin(on: bool) -> void:
 	confirmed = true
 	if admin != on:
 		admin = on
+		changed.emit()
+
+
+func set_tier(value: Variant) -> void:
+	var now := Tiers.clean(value)
+	if tier != now:
+		tier = now
 		changed.emit()
 
 
@@ -131,6 +139,7 @@ func _accept(answer: Dictionary) -> void:
 	title = str(answer.name)
 	kind = str(answer.kind)
 	admin = answer.admin == true
+	tier = Tiers.clean(answer.get("tier"))
 	confirmed = true
 	renew = answer.get("renew") == true
 	_save()
@@ -142,6 +151,7 @@ func _forget() -> void:
 	kind = ""
 	token = ""
 	admin = false
+	tier = Tiers.LOWEST
 	renew = false
 	_save()
 	changed.emit()

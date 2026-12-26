@@ -36,6 +36,7 @@ var mode := Mode.WALK
 var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les vues.
 var outer := Camera3D.new() ## Vue à la troisième personne.
 var figure: Figure
+var _worn: Array[int] = [] ## Ce que porte figure, pour le comparer à Game.look.
 var dragging: Corpse
 var reviving: Corpse
 var _help := 0.0
@@ -43,7 +44,6 @@ var speed_factor := 1.0
 var winded: bool:
 	get:
 		return _winded
-var lamp := SpotLight3D.new()
 var stamina := 1.0
 var ski_speed := 0.0
 var crouching := false
@@ -81,6 +81,7 @@ var _ghostly := false ## Mes mains sont déjà à moitié transparentes.
 var _tow := Vector3.ZERO ## Où m'emmène un gravity gun.
 var _tow_left := 0.0
 var skid := Skid.new() ## Glissade au sol.
+var dust := Dust.new()
 var _shaker := Shake.new()
 var _tilt := 0.0 ## Inclinaison de la vue, dans un virage ou une glissade.
 var _above := 0.0 ## De dos, la caméra reste haute quand on glisse allongé.
@@ -131,12 +132,6 @@ func _ready() -> void:
 	outer.top_level = true
 	outer.near = 0.07
 	outer.far = 1500
-	lamp.spot_range = 16
-	lamp.spot_angle = 34
-	lamp.light_energy = 2.2
-	lamp.light_color = Color("fff0d0")
-	lamp.visible = false
-	camera.add_child(lamp)
 	var skis := LowPoly.new()
 	for side: float in [-0.2, 0.2]:
 		skis.box(Vector3(0.12, 0.04, 2.1), Vector3(side, 0.06, -0.95), Color("1fc7b6"))
@@ -145,13 +140,32 @@ func _ready() -> void:
 	_skis = skis.node(self)
 	_skis.visible = false
 	_spray = Fx.spray(self, 40)
+	add_child(dust)
 	_breath = Fx.breath(camera, Vector3(0, -0.2, -0.4))
 	_dress()
+	_worn = Game.look.duplicate()
+	_make_arm()
+
+
+func _make_arm() -> void:
 	var arm := LowPoly.new()
 	arm.cyl(0.05, 0.07, 0.5, Vector3(0, 0, 0.25), Look.coat(Game.look), 7, Vector3(PI / 2, 0, 0))
 	arm.ball(0.07, Vector3(0, 0, -0.04), Look.CLOTH[Game.look[Look.HAT]].darkened(0.35))
 	_arm = arm.node(camera)
 	_arm.visible = false
+
+
+## Une nouvelle tenue, choisie pendant la pause.
+func change_clothes() -> void:
+	if figure.down:
+		return # Il l'aura en se relevant.
+	var skis := mode == Mode.SKI
+	figure.queue_free()
+	_dress()
+	figure.show_skis(skis)
+	_worn = Game.look.duplicate()
+	_arm.queue_free()
+	_make_arm()
 
 
 func _dress() -> void:
@@ -164,6 +178,7 @@ func _dress() -> void:
 	figure.recovered.connect(func() -> void:
 		_grace = 1.0
 		set_mode(_before))
+	figure.crashed.connect(func(speed: float) -> void: _crash(speed))
 	add_child(figure)
 
 
@@ -180,9 +195,6 @@ func feet() -> Vector3:
 func eye() -> Vector3:
 	return camera.global_position
 
-
-func lit() -> bool:
-	return lamp.visible
 
 
 ## Moi seul me vois, à moitié transparent : sous la cape, ou caché (vanish).
@@ -221,6 +233,11 @@ func place(xf: Transform3D) -> void:
 	_pitch = 0.0
 	camera.rotation = Vector3.ZERO
 	velocity = Vector3.ZERO
+
+
+## Mon corps si je suis renversé, sinon null.
+func limp() -> Figure:
+	return figure if mode == Mode.DOWN and figure.limp() else null
 
 
 ## Projeté par un autre joueur : même ragdoll et même durée que les passants.
@@ -284,6 +301,13 @@ func hurt(impulse: Vector3, amount := DAMAGE) -> void:
 	elif mode != Mode.DOWN:
 		velocity += Vector3(impulse.x, 0, impulse.z)
 		_slide = 0.35
+
+
+## Tombé de haut, debout ou renversé : on perd de la vie.
+func _crash(speed: float) -> void:
+	var amount := Fall.damage(speed)
+	if amount > 0.0:
+		hurt(Vector3.ZERO, amount)
 
 
 ## Pris dans l'explosion d'un obus.
@@ -374,6 +398,7 @@ func _wall_jump() -> void:
 		_jumped = true
 		velocity = out * WALL_PUSH + Vector3.UP * JUMP_SPEED
 		_slide = 0.4
+		dust.puff(0.6)
 		Game.noise(global_position, 7.0)
 		return
 
@@ -396,6 +421,7 @@ func jump() -> void:
 	_last_jump = now
 	if not flying and is_on_floor() and dragging == null:
 		_leap = true
+		dust.puff(0.6)
 		if skid.on: # On garde l'élan de la glissade.
 			skid.stop()
 			_slide = 0.6
@@ -666,6 +692,11 @@ func _aim(far: float, mask: int) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
+## Mon personnage, tel qu'on le voit.
+func shape() -> Figure:
+	return figure
+
+
 ## Le bout de ce que je tiens, d'où part un rayon ou une balle.
 func muzzle() -> Vector3:
 	if third_person():
@@ -824,8 +855,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_fire()
 		elif event.is_action_pressed("view"):
 			_close = not _close
-		elif event.is_action_pressed("lamp"):
-			lamp.visible = not lamp.visible
 	elif event.is_action_pressed("interact"):
 		# Au doigt ou à la manette, viser une porte l'ouvre quand même.
 		var free := target == null or event is InputEventMouseButton
@@ -843,8 +872,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		jump()
 	elif event.is_action_pressed("crouch"):
 		_crouch_tap()
-	elif event.is_action_pressed("lamp"):
-		lamp.visible = not lamp.visible
 	elif event.is_action_pressed("view"):
 		Game.view = (Game.view + 1) % 3
 
@@ -1015,6 +1042,8 @@ func _physics_process(dt: float) -> void:
 	camera.fov = lerpf(camera.fov, sight, minf(1.0, (14.0 if scoped or Game.held("zoom") or camera.fov < Game.fov * 0.95 else 3.0) * dt))
 	if mode in [Mode.WALK, Mode.SKI] and not flying and is_on_floor():
 		_firm = global_position
+	dust.snowy = level != null and level.snowy
+	dust.follow(mode == Mode.WALK and _sprinting and _pace() > WALK_SPEED, mode == Mode.WALK and skid.on, is_on_floor() and not flying and _tow_left <= 0.0)
 	_find_target()
 	foe = _seek_foe() if mode in [Mode.WALK, Mode.SKI] and _boxes() and not Game.ui_open else []
 	_push_doors()
@@ -1022,7 +1051,7 @@ func _physics_process(dt: float) -> void:
 	_place_outer(dt)
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
-		var state := [global_position, rotation.y, _pitch, mode, crouching, lamp.visible, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5), _carried()]
+		var state := [global_position, rotation.y, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5), _carried()]
 		if vehicle and seat == 0:
 			state.append([vehicle.id, vehicle.global_position, vehicle.rotation, vehicle.speed, vehicle.aim])
 		Net.send_state(state)
@@ -1085,6 +1114,8 @@ func _place_outer(dt: float) -> void:
 	if third != outer.current:
 		(outer if third else camera).make_current()
 	if not figure.down:
+		if _worn != Game.look:
+			change_clothes()
 		figure.visible = third and mode != Mode.DEAD
 		if mode == Mode.SKI:
 			figure.pose(0.0, -0.5)
@@ -1198,6 +1229,7 @@ func _fly(dt: float) -> void:
 ## Avance sans oublier la réception : elle secoue la vue.
 func _advance() -> void:
 	var falling := velocity.y
+	var before := velocity
 	var airborne := not is_on_floor()
 	move_and_slide()
 	if is_on_floor():
@@ -1206,6 +1238,10 @@ func _advance() -> void:
 		_shaker.land(-falling)
 		if falling < -9.0:
 			Game.rumble(0.5, 0.15) # Chute de plus de deux mètres.
+		if falling < -2.5:
+			dust.puff(clampf(-falling / 12.0, 0.4, 1.0))
+		# Une pente dans le sens de la chute amortit, comme pour un vrai skieur.
+		_crash(-before.dot(get_floor_normal()))
 
 
 ## Allongé sur le dos, les pieds devant.

@@ -13,6 +13,7 @@ const COLORS: Array[Color] = [Color("2f8bff"), Color("ff8a1e")] ## Maintenu, pui
 const PALE: Array[Color] = [Color("86d2ff"), Color("ffe14a")] ## Le rayon enroulé autour.
 const REACH := 45.0
 const NEAR := 1.7 ## Distance la plus courte entre les yeux et la prise.
+const NOTCH := 0.4 ## Mètres par cran de molette, au moins.
 const SEND_EVERY := 5 ## Images physiques entre deux messages.
 const SILENCE := 900 ## Millisecondes sans nouvelles avant de croire la prise lâchée.
 const FLING := 18.0 ## Élan le plus fort, en m/s.
@@ -59,11 +60,15 @@ func stop() -> void:
 	Net.share("release", [mine.kind, mine.key, at, (mine.push as Vector3).limit_length(FLING)], true)
 
 
-## La molette éloigne ou rapproche la prise. Faux s'il n'y en a pas.
+## La molette éloigne ou rapproche la prise. Faux si le rayon est éteint : allumé,
+## même dans le vide, un cran de trop rangerait l'arme.
 func wheel(up: bool) -> bool:
-	if not on() or holds[Net.me()].kind == NOTHING:
+	if not on():
 		return false
-	holds[Net.me()].far = clampf(holds[Net.me()].far * (1.12 if up else 0.89), NEAR, REACH)
+	var mine := holds[Net.me()]
+	if mine.kind != NOTHING:
+		var notch := maxf(NOTCH, mine.far * 0.12)
+		mine.far = clampf(mine.far + (notch if up else -notch), NEAR, REACH)
 	return true
 
 
@@ -76,6 +81,7 @@ func _begin(peer: int, color: int) -> void:
 
 func _end(peer: int) -> void:
 	if holds.has(peer):
+		_ring(holds[peer], null)
 		holds[peer].beam.queue_free()
 		holds.erase(peer)
 
@@ -145,12 +151,45 @@ func _process(_dt: float) -> void:
 		var body := level.body_of(peer)
 		# Un admin caché ne doit pas être trahi par son rayon.
 		beam.visible = body != null and (peer == Net.me() or body.visible)
+		_ring(hold, _node_of(hold) if beam.visible else null)
 		if beam.visible:
 			var from: Vector3 = body.call("muzzle")
 			var to: Vector3 = hold.get("end", hold.goal)
 			beam.paint(hold.color)
 			beam.stretch(from, body.call("ahead"), to.move_toward(from, minf(_thickness(hold), from.distance_to(to) * 0.5)))
 			beam.grip(hold.kind != NOTHING)
+
+
+## Entoure la prise d'un trait épais, de la couleur du rayon ; null l'enlève.
+func _ring(hold: Dictionary, what: Node3D) -> void:
+	var aura: Aura = hold.get("aura")
+	if aura and (what == null or not is_instance_valid(aura.target) or aura.target != what):
+		aura.drop()
+		hold.erase("aura")
+		aura = null
+	if what and aura == null:
+		aura = Aura.around(what, COLORS[hold.color])
+		hold.aura = aura
+	if aura:
+		aura.paint(COLORS[hold.color])
+
+
+## Ce qu'on voit de la prise.
+func _node_of(hold: Dictionary) -> Node3D:
+	match hold.kind:
+		NOTHING:
+			return null
+		THING:
+			return level.loot.things[hold.key].node
+		VEHICLE:
+			return level.vehicles.all.get(hold.key)
+		PLAYER:
+			var body := level.body_of(hold.key)
+			return body.call("shape") if body else null
+		CORPSE:
+			var corpse: Corpse = level.corpses.get(hold.key)
+			return corpse.figure if corpse else null
+	return level.held(hold.kind, hold.key)
 
 
 ## Le rayon s'arrête sur la prise, pas en son centre où on ne le verrait plus.
@@ -211,7 +250,7 @@ func seek(from: Vector3, ahead: Vector3, reach: float, margin: float, spread: fl
 	var limit := reach if wall.is_empty() else from.distance_to(wall.position)
 	var best := []
 	var nearest := INF
-	for one: Array in _around() + level.grabbable():
+	for one: Array in _around(free) + level.grabbable(free):
 		var xf: Transform3D = one[2]
 		var box: AABB = one[3]
 		var center := xf * box.get_center()
@@ -234,8 +273,14 @@ func _taken(kind: int, key: Variant) -> bool:
 	return holds.values().any(func(hold: Dictionary) -> bool: return hold.kind == kind and hold.key == key)
 
 
-## Ce qui se prend dans toutes les phases : [sorte, clé, repère, boîte].
-func _around() -> Array:
+## Un corps mou se prend par n'importe quel membre.
+static func limbs(kind: int, key: Variant, figure: Figure) -> Array:
+	return figure.bodies().map(func(part: RigidBody3D) -> Array: return [kind, key, Transform3D(Basis.IDENTITY, part.global_position), AABB(Vector3.ONE * -0.3, Vector3.ONE * 0.6)])
+
+
+## Ce qui se prend dans toutes les phases : [sorte, clé, repère, boîte]. limp :
+## aussi les joueurs renversés, et les corps par leurs membres.
+func _around(limp := false) -> Array:
 	var list := []
 	for i in level.loot.things.size():
 		if level.loot.things[i].holder == Loot.LYING:
@@ -247,10 +292,14 @@ func _around() -> Array:
 		var other := node as Avatar
 		if other.can_fall():
 			list.append([PLAYER, other.peer, other.global_transform, AABB(Vector3(-0.4, 0.0, -0.4), Vector3(0.8, 1.8, 0.8))])
+		elif limp and other.limp():
+			list.append_array(limbs(PLAYER, other.peer, other.limp()))
 	for id in level.corpses:
 		var torso := level.corpses[id].torso()
 		if torso:
 			list.append([CORPSE, id, Transform3D(Basis.IDENTITY, torso.global_position), AABB(Vector3.ONE * -0.55, Vector3.ONE * 1.1)])
+			if limp:
+				list.append_array(limbs(CORPSE, id, level.corpses[id].figure))
 	return list
 
 
@@ -264,8 +313,14 @@ func _tow(hold: Dictionary, dt: float) -> Vector3:
 			return level.vehicles.all[hold.key].tow(goal, dt) if level.vehicles.all.has(hold.key) else Vector3.INF
 		PLAYER:
 			var body := level.body_of(hold.key)
-			if body == null or body.mode not in [Player.Mode.WALK, Player.Mode.SKI]:
+			if body == null or body.mode not in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.DOWN]:
 				return Vector3.INF
+			var figure: Figure = body.call("limp")
+			if figure:
+				figure.haul(goal, FLING)
+				return figure.body().global_position
+			if body is Player and body.mode == Player.Mode.DOWN:
+				return Vector3.INF # Il se relève.
 			if body is Player:
 				(body as Player).tow(goal - Vector3.UP * 0.9)
 			return body.global_position + Vector3.UP * 0.9
@@ -287,7 +342,10 @@ func _toss(kind: int, key: Variant, at: Vector3, push: Vector3, by: int) -> void
 			level.vehicles.all[key].toss(at, push)
 		PLAYER:
 			var body := level.body_of(key)
-			if body is Player:
+			var figure: Figure = body.call("limp")
+			if figure:
+				figure.fling(push)
+			elif body is Player:
 				(body as Player).toss(push)
 			elif push.length() > Player.HURLED and (body as Avatar).can_fall():
 				(body as Avatar).knock(push)

@@ -109,7 +109,9 @@ func status() -> String:
 func _ready() -> void:
 	_env = sky(Color("0a1436"), Color("35498a"), 0.5, Color("2a3a70"), 0.0019)
 	var moon := sun(Color("9dc2ff"), 0.85, Vector3(-32, 165, 0))
-	Scenery.night_sky(self, moon.basis.z)
+	var planet := Vector3(-0.50, 0.40, -0.77)
+	Scenery.night_sky(self, moon.basis.z, planet)
+	Planet.create(self, planet, 22.0, moon.basis.z, Color("35498a"), 0.4)
 	add_child(_summits)
 	Scenery.mountains(_summits, Vector3(0, VALLEY + 20, CLIFF - 600), 580.0, 15, Color("4d5b86"))
 	Scenery.clouds(self, Vector3(0, -20, -400), moon.basis.z, 8, false, Color("8aa2d8"), Color("35498a"))

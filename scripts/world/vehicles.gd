@@ -235,9 +235,9 @@ func restore(list: Array) -> void:
 
 ## Le conducteur joint la position du véhicule à la sienne.
 func _on_state(peer: int, state: Array) -> void:
-	if state.size() != 10 or not state[9] is Array or state[9].size() not in [4, 5]:
+	if state.size() != 9 or not state[8] is Array or state[8].size() not in [4, 5]:
 		return
-	var s: Array = state[9]
+	var s: Array = state[8]
 	if s[0] is int and all.has(s[0]) and all[s[0]].driver() == peer and _fine(s[1]) and _fine(s[2]) and s[3] is float:
 		all[s[0]].follow(s[1], s[2], s[3])
 		if s.size() == 5 and s[4] is Vector2 and s[4].is_finite():

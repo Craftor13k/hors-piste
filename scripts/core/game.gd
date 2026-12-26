@@ -91,7 +91,6 @@ func _ready() -> void:
 	_gamepad("crouch", -1, 0.0, JOY_BUTTON_B)
 	_gamepad("jump", -1, 0.0, JOY_BUTTON_RIGHT_SHOULDER)
 	_gamepad("interact", -1, 0.0, JOY_BUTTON_A)
-	_gamepad("lamp", -1, 0.0, JOY_BUTTON_Y)
 	_gamepad("zoom", -1, 0.0, JOY_BUTTON_LEFT_SHOULDER)
 	_gamepad("pause", -1, 0.0, JOY_BUTTON_START)
 	_gamepad("hit", -1, 0.0, JOY_BUTTON_X)
@@ -128,6 +127,11 @@ func _number(value: Variant, low: float, high: float, other: float) -> float:
 func _page(question: String) -> bool:
 	# En texte : le résultat ne dépend pas de la conversion des booléens.
 	return str(JavaScriptBridge.eval("String(!!(%s))" % question, true)) == "true"
+
+
+## Un téléphone ou une tablette, sur le site : là seulement, un bouton met en plein écran.
+func wants_full_button() -> bool:
+	return on_web and touch and can_fullscreen
 
 
 ## iPhone : Safari refuse le plein écran aux pages, sauf depuis l'écran d'accueil.

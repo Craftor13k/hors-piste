@@ -11,6 +11,7 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/relay_peer.gd` | Transport par internet (WebSocket vers le relais) |
 | `scripts/core/controls.gd` | Touches personnalisables |
 | `scripts/core/account.gd` | Pseudo, compte et session du joueur |
+| `scripts/core/tiers.gd` | Rangs du classement, badge des admins, et leur dessin |
 | `scripts/core/friends.gd` | Liste d'amis et présence |
 | `scripts/core/commands.gd` | Commandes d'admin du chat |
 | `scripts/core/web_text.gd` | Saisie de texte sur téléphone dans un navigateur |
@@ -27,6 +28,8 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/fx.gd`, `snow_tracks.gd` | Particules et traces dans la neige |
 | `scripts/core/interactable.gd` | Objet utilisable, à viser |
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
+| `scripts/player/fall.gd`, `dust.gd` | Dégâts de chute ; poussière des pas, des sauts et des glissades |
+| `scripts/player/name_tag.gd`, `aura.gd` | Nom au-dessus de la tête ; contour épais de ce que tient le gravity gun |
 | `scripts/player/skid.gd`, `shake.gd` | Glissade au sol ; secousses de la caméra |
 | `scripts/player/gravity_gun.gd`, `beam.gd` | Gravity gun : prises et messages ; ses deux rayons |
 | `scripts/player/rifle.gd`, `shots.gd` | Sniper : modèle et métal miroir ; balles |
@@ -39,11 +42,15 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/world/loot.gd` | Objets posés, portés, enfermés ou lâchés |
 | `scripts/world/gleam.gd` | Contour jaune et étincelles d'un objet précieux au sol |
 | `scripts/world/block_cloud.gd` | Ciel de nuages en blocs ; formes calculées d'avance par `tools/clouds.gd` |
+| `scripts/world/planet.gd` | Planète du ciel ; son motif damassé est dessiné d'avance par `tools/planet.gd` |
+| `scripts/world/blood.gd` | Sang liquide, qui reflète la scène |
 | `scripts/world/sun_shafts.gd` | Rayons de soleil entre les nuages |
 | `scripts/ui/hud.gd` | Interface, viseur et commandes tactiles |
 | `scripts/ui/danger.gd`, `health_bar.gd` | Barre de vie ; effets sous 30 % |
 | `scripts/ui/games_panel.gd` | Parties en cours et joueurs, pour les admins ; parties publiques, pour tous |
 | `web/chargement.html`, `assets/chargement.png` | Écran de chargement. L'image se refait avec `--shots=<dossier> --only=chargement` |
+| `scripts/ui/ranking.gd` | Classement ; les admins y déplacent les joueurs |
+| `scripts/ui/hero_view.gd`, `lobby_names.gd` | Personnage du menu pause ; joueurs du salon |
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/glow_button.gd` | Boutons des menus, avec leur lueur sous la souris |
 | `scripts/ui/player_list.gd` | Liste des joueurs de la partie |
@@ -72,7 +79,7 @@ Un joueur héberge, les autres se connectent (4 joueurs), en réseau local (ENet
 - `Net.effect("tp", …)` : effet d'une commande d'admin, décidé par l'hôte ; reçu dans `main._on_effect`.
 - `Net.ready_for("chalet")` : la phase change quand tous les joueurs sont prêts.
 - `Net.parcels.send(…)` : un gros envoi à un seul joueur, que l'hôte doit d'abord lui annoncer. Le relais renvoie un joueur dont un message dépasse 32 Ko : tout ce qui est gros passe par là.
-- Chaque joueur envoie sa position 20 fois par seconde ; `Avatar` l'affiche. Le message contient aussi son mode, sa lampe, son allure, ce qu'il a en mains et des drapeaux : cape, armure, glissade.
+- Chaque joueur envoie sa position 20 fois par seconde ; `Avatar` l'affiche. Le message contient aussi son mode, son allure, ce qu'il a en mains et des drapeaux : cape, armure, glissade.
 
 ### Gravity gun et sniper
 
@@ -116,6 +123,7 @@ Installer le relais : dans Cloudflare (compte gratuit), créer un Worker relié 
 - Un message JSON `{op, …}` par WebSocket sur `/account` : `guest`, `register`, `login`, `check`, `logout`, `ticket`, `redeem`, `op`, `deop`, `ops`, `friends`, `friend`, `unfriend`, `invite`, `rooms`, `public`, `players`, `rename`, `password`, et pour les admins `pseudo`, `freeze`, `reset`.
 - `public` : parties que leur hôte a ouvertes à tous (`open=1` à la création du salon), sauf si la liste blanche est active.
 - `rooms` et `players` : parties en cours et joueurs, refusé à qui n'est pas admin. Le bouton caché du menu n'est qu'un confort : c'est le serveur qui vérifie.
+- `ranking` : le rang de tous les joueurs, de 0 (HT1) à 9 (LT5). Seuls les admins reçoivent le numéro de chacun, qu'il faut pour `tier`, l'opération qui change un rang. Le relais joint rang et droits à `hi`, `join` et `rights` ; en Wi-Fi, l'hôte les demande au serveur puis les annonce (`Net._rank`).
 - Amis : une demande (`friend`) acceptée par la même opération en sens inverse. `friends`, envoyé toutes les 30 s, sert aussi de signe de présence. Le salon d'un joueur n'est donné qu'à ses amis, et seulement tant qu'il est ouvert.
 - Mots de passe dérivés (PBKDF2) et jetons hachés : rien en clair. Les essais sont limités par adresse, elle-même hachée et effacée après une heure.
 - Pour entrer dans un salon, le jeu demande un billet à usage unique (60 s). Le relais l'échange contre le pseudo et les droits : un joueur ne peut pas mentir dessus. En Wi-Fi local, c'est l'hôte qui vérifie le billet.
@@ -195,8 +203,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.12.0
-       git push origin v0.12.0
+       git tag v0.13.0
+       git push origin v0.13.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

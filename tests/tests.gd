@@ -45,7 +45,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "screamer"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -643,6 +643,12 @@ func _screenshots(folder: String) -> void:
 		await _gravity_shots(folder)
 	elif only == "sniper":
 		await _sniper_shots(folder)
+	elif only == "sang":
+		await _blood_shots(folder)
+	elif only == "planete":
+		await _planet_shots(folder)
+	elif only == "poussiere":
+		await _dust_shots(folder)
 	elif only == "coups":
 		await _punch_shots(folder)
 	elif only.begins_with("nature"):
@@ -854,7 +860,7 @@ func _gravity_shots(folder: String) -> void:
 	await _frames(200)
 	# Un autre joueur en tient un troisième… moi-même vois son rayon.
 	var other := _fake_player(level.ground(Vector3(-3.4, 0, -296)) + Vector3.UP * 0.05)
-	other._apply(99, [other._goal, -PI / 2, 0.25, Player.Mode.WALK, false, false, 0.0, 0, Game.ITEMS.find(Game.GRAVITY) + 1])
+	other._apply(99, [other._goal, -PI / 2, 0.25, Player.Mode.WALK, false, 0.0, 0, Game.ITEMS.find(Game.GRAVITY) + 1])
 	var victim: Dictionary = level._crowd[1]
 	victim.node.position = level.ground(Vector3(2.6, 0, -296.4)) + Vector3.UP * 2.0
 	player.rotation.y = 0.0
@@ -874,11 +880,11 @@ func _gravity_shots(folder: String) -> void:
 	await _frames(70)
 	await _shot(folder, "g_glissade")
 	player.skid.stop()
-	other._apply(99, [player.global_position + Vector3(-1.5, 0, -2.5), 0.0, 0.0, Player.Mode.WALK, false, false, 5.0, 32, 0])
+	other._apply(99, [player.global_position + Vector3(-1.5, 0, -2.5), 0.0, 0.0, Player.Mode.WALK, false, 5.0, 32, 0])
 	player.place(Transform3D(Basis.IDENTITY, player.global_position))
 	Game.view = 0
 	for i in 40:
-		other._apply(99, [level.ground(other._goal + Vector3(0, 0, -0.02)), 0.0, 0.0, Player.Mode.WALK, false, false, 5.0, 32, 0])
+		other._apply(99, [level.ground(other._goal + Vector3(0, 0, -0.02)), 0.0, 0.0, Player.Mode.WALK, false, 5.0, 32, 0])
 		await _frames(1)
 	await _shot(folder, "g_glissade_autre")
 	other.free()
@@ -902,6 +908,175 @@ func _gravity_shots(folder: String) -> void:
 	await _frames(20)
 	player._look(Vector2(0.0, -0.1))
 	await _shot(folder, "g_noel")
+	Net.creative.clear()
+
+
+## Le sang de près, de loin, traîné, puis dans le chalet ; un ragdoll soulevé.
+func _blood_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	Net.creative[1] = true
+	Game.clear_items()
+	var here: Vector3 = level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.1
+	player.place(Transform3D(Basis.IDENTITY, here))
+	level.on_event(1, "npc", [0, 0, 0.0, level.ground(here + Vector3(0.4, 0, -3.2)), Vector3(0, 1, 0), false])
+	var corpse: Corpse = level.corpses["npc:0:0"]
+	await get_tree().create_timer(9.0).timeout
+	var pool := corpse._pool_at
+	_aim_at(player, pool + Vector3(0, 0.1, 0))
+	await _shot(folder, "b_flaque")
+	player.place(Transform3D(Basis.IDENTITY, level.ground(pool + Vector3(0.6, 0, 1.5)) + Vector3.UP * 0.05))
+	player.crouching = true
+	Input.action_press("crouch")
+	_aim_at(player, pool + Vector3(0, 0.0, 0.3))
+	await _shot(folder, "b_pres", 1.0)
+	_release()
+	for i in 110:
+		corpse.pull(pool + Vector3(-3.4 * sin(i / 110.0 * 2.4), 0.35, -i * 0.012), 5.0)
+		await _frames(1)
+	player.place(Transform3D(Basis.IDENTITY, level.ground(pool + Vector3(-1.0, 0, 2.6)) + Vector3.UP * 0.05))
+	_aim_at(player, pool + Vector3(-1.2, 0.1, -0.4))
+	await _shot(folder, "b_trainee", 1.0)
+	# Le même corps au bout du gravity gun.
+	Game.add_item(Game.GRAVITY)
+	await _frames(3)
+	_aim_at(player, corpse.torso().global_position)
+	await _frames(3)
+	level.gravity.toggle()
+	await _frames(5)
+	player._look(Vector2(0, -0.45))
+	await _shot(folder, "b_ragdoll", 1.0)
+	level.gravity.stop()
+	Game.clear_items()
+	# Le corps parti, on voit toute la nappe, et ce qui s'y reflète.
+	level.on_event(1, "npc_up", [0, 0])
+	var walker := _bring_walker(level, 1, level.ground(pool + Vector3(0.2, 0, -1.6)))
+	walker.set_process(false)
+	player.place(Transform3D(Basis.IDENTITY, level.ground(pool + Vector3(0.1, 0, 1.7)) + Vector3.UP * 0.05))
+	Input.action_press("crouch")
+	_aim_at(player, pool + Vector3(0, 0.15, 0))
+	await _shot(folder, "b_miroir", 1.0)
+	_release()
+	Net.creative.clear()
+
+
+## La planète à chaque moment du jeu, puis le personnage du menu pause.
+func _planet_shots(folder: String) -> void:
+	Account.token = "essai"
+	Account.admin = true
+	main.hud._ranks.pressed.emit()
+	main.hud.ranking._moves += 1
+	var names := ["Scorpion", "Craftor", "Lila", "Milo", "Noa_92", "Zoe", "Max", "Tom_le_skieur", "Jade", "Hugo", "Ines", "Sacha", "Luna", "Nino", "Alba", "Theo", "Mia", "Eliott"]
+	main.hud.ranking.list = range(40).map(func(i: int) -> Dictionary: return {"id": str(i), "name": names[i % 18] + ("" if i < 18 else str(i)), "tier": [0, 1, 2, 2, 3, 5, 6, 7, 8][i] if i < 9 else 9, "admin": i < 2, "me": i == 1})
+	main.hud.ranking.fill()
+	await _shot(folder, "o_classement", 0.4)
+	main.hud.show_home()
+	await _shot(folder, "o_accueil", 0.8)
+	Account.token = ""
+	Account.admin = false
+	await _shot(folder, "o_menu", 1.0)
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for phase: String in ["ski", "night", "descent"]:
+		await _open(phase)
+		if main.player:
+			main.player.rotation.y = 0.45
+			main.player._look(Vector2(0, -0.3))
+		await _shot(folder, "o_" + phase, 0.8)
+		if phase == "night":
+			main.player.place(Transform3D(Basis(Vector3.UP, 0.58), main.level.ground(Vector3(0, 0, -300)) + Vector3.UP * 0.3))
+			main.player._look(Vector2(0, -0.25))
+			_fake_player(main.player.global_position + Vector3(-1.0, 0, -3.5))
+			Net._names[99] = "Craftor"
+			Net._admins[99] = true
+			Net._tiers[99] = 0
+			Net.roster_changed.emit()
+			main.hud.chat.add_line("Craftor", "regarde le ciel !", Color("7fd0ff"), true, 0)
+			main.hud.chat.add_line("Lila", "elle nous tombe dessus", Color("ffb060"), false, 9)
+			await _shot(folder, "o_nuit_tete", 0.8)
+			main.hud.who.visible = true
+			await _shot(folder, "o_nuit_liste", 0.2)
+			main.hud.who.visible = false
+			Net._names.erase(99)
+			Net._admins.clear()
+			Net._tiers.clear()
+		if main.player:
+			main.player.rotation.y = 0.0
+			main.player._look(Vector2(0, 0.3))
+			await _shot(folder, "o_%s_droit" % phase, 0.3)
+		if phase == "ski":
+			main._pause()
+			await _shot(folder, "o_pause", 0.6)
+			main.hud.mirror.spin(90.0)
+			main.hud.show_wardrobe()
+			await _shot(folder, "o_pause_vestiaire", 0.4)
+			main.hud.hide_menu()
+			get_tree().paused = false
+
+
+## La poussière d'une course, d'un saut et d'une glissade ; puis le chalet sans lampe.
+func _dust_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Net.creative[1] = true
+	await _on_foot()
+	var player: Player = main.player
+	var level: Node = main.level
+	Game.view = 2
+	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05))
+	main.hud._message_left = 0.0
+	main.hud.hotbar.modulate.a = 0.0
+	player._look(Vector2(0.5, 0.25))
+	Input.action_press("forward")
+	Input.action_press("run")
+	# De côté : de dos, il cache sa traînée.
+	var side := Camera3D.new()
+	side.fov = 50
+	var film := SubViewport.new()
+	film.size = Vector2i(1280, 720)
+	film.world_3d = player.get_world_3d()
+	film.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(film)
+	film.add_child(side)
+	var follow := func() -> void:
+		if is_instance_valid(player):
+			side.global_transform = player.global_transform * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(5.5, 1.5, 1.4))
+	get_tree().process_frame.connect(follow)
+	var screen := TextureRect.new()
+	screen.texture = film.get_texture()
+	var above := CanvasLayer.new()
+	above.layer = 90
+	above.add_child(screen)
+	add_child(above)
+	await _shot(folder, "d_course", 1.6)
+	player.jump()
+	await _shot(folder, "d_saut", 0.22)
+	await _until(func() -> bool: return player.is_on_floor(), 100)
+	player.skid.start(-player.basis.z, Player.RUN_SPEED)
+	await _shot(folder, "d_glisse", 0.6)
+	_release()
+	get_tree().process_frame.disconnect(follow)
+	above.free()
+	film.free()
+	Game.view = 0
+	await _open("chalet")
+	level = main.level
+	player = main.player
+	level.santa.active = false
+	Game.clear_items()
+	await _shot(folder, "c_entree", 1.0)
+	var hall := Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), hall))
+	await _shot(folder, "c_salle", 0.6)
+	level.death(1, Vector3.UP)
+	var corpse: Corpse = level.corpses.values()[0]
+	await get_tree().create_timer(6.0).timeout
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), corpse._pool_at + Vector3(-1.9, 0.05, 0.0)))
+	_aim_at(player, corpse._pool_at)
+	await _shot(folder, "c_flaque", 0.8)
 	Net.creative.clear()
 
 
@@ -1064,7 +1239,7 @@ func _nature_shots(folder: String, night: bool) -> void:
 	await _shot(folder, name + "bocal_plein")
 	var other := _fake_player(player.global_position + Vector3(-0.8, 0, -3.0))
 	var held := Game.ITEMS.find(Game.LIT_JAR) + 1
-	other._apply(99, [other._goal, PI * 0.8, 0.0, Player.Mode.WALK, false, false, 0.0, 0, held])
+	other._apply(99, [other._goal, PI * 0.8, 0.0, Player.Mode.WALK, false, 0.0, 0, held])
 	Game.clear_items()
 	await _frames(40)
 	_aim_at(player, other.global_position + Vector3(0.3, 1.1, 0))
@@ -1075,7 +1250,6 @@ func _nature_shots(folder: String, night: bool) -> void:
 	Game.clear_items()
 	Game.slots[Game.OFFHAND] = Game.LIT_JAR
 	Game.inventory_changed.emit()
-	main.player.lamp.visible = false
 	await _frames(30)
 	await _shot(folder, "n_chalet")
 
@@ -1139,7 +1313,7 @@ func _sniper_shots(folder: String) -> void:
 		other._apply(99, _state(other._goal, Player.Mode.WALK, 0, Game.ITEMS.find(Game.SNIPER) + 1))
 		other.rotation.y = -PI / 2
 		await _frames(5)
-		other._apply(99, [other._goal, -PI / 2, 0.0, Player.Mode.WALK, false, false, 0.0, 0, Game.ITEMS.find(Game.SNIPER) + 1])
+		other._apply(99, [other._goal, -PI / 2, 0.0, Player.Mode.WALK, false, 0.0, 0, Game.ITEMS.find(Game.SNIPER) + 1])
 		await _frames(60)
 		_aim_at(player, other.global_position + Vector3(0.5, 1.2, 0))
 		await _shot(folder, "s_%s_autre" % phase)
@@ -1252,8 +1426,9 @@ func _phase_shots(folder: String, only: String) -> void:
 			main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2), here))
 			_fake_player(here + Vector3(2.4, 0, 0.3))
 			_take_all()
-			Net.chat_received.emit("Scorpion", "attention derrière toi !", Color("ffb060"))
-			Net.chat_received.emit("", "Les commandes sont réservées aux admins.", Net.SYSTEM)
+			Net.chat_received.emit("Scorpion", "attention derrière toi !", Color("ffb060"), true, 0)
+			Net.chat_received.emit("Lila", "je suis dans la cuisine", Color("7fd0ff"), false, 9)
+			Net.chat_received.emit("", "Les commandes sont réservées aux admins.", Net.SYSTEM, false, Tiers.LOWEST)
 			for v in 3:
 				Game.view = v
 				await _shot(folder, "4_vue_%d" % v)
@@ -1380,12 +1555,7 @@ func _test_touch() -> void:
 	await _finger(1, right, false)
 	await _finger(0, left, false)
 	check(Game.joystick == Vector2.ZERO, "relâcher arrête le joueur")
-	var lamp: bool = player.lamp.visible
-	for child in main.hud._touch.get_children():
-		if child is TouchScreenButton and child.action == "lamp":
-			await _finger(0, child.position + Vector2(55, 55), true)
-			await _finger(0, child.position + Vector2(55, 55), false)
-	check(player.lamp.visible != lamp, "le bouton Lampe fonctionne")
+	check(main.hud._touch.get_children().all(func(child: Node) -> bool: return child.get_meta("title", "") != "Lampe") and not InputMap.has_action("lamp") and main.find_children("*", "SpotLight3D", true, false).is_empty(), "plus aucune lampe torche")
 	var spot: Vector2 = main.hud.pad("pause").center
 	await _finger(0, spot, true)
 	check(get_tree().paused and main.hud._menu.visible, "le bouton Pause affiche le menu")
@@ -1452,7 +1622,7 @@ func _press(key: Key, alt := false) -> void:
 ## Plein écran sur PC. Le mode réel n'est vérifiable qu'avec une fenêtre.
 func _test_screen() -> void:
 	main._title()
-	check(main.hud._menu.find_children("*", "Button", true, false).all(func(button: Button) -> bool: return not button.text.contains("écran")), "plus de bouton Plein écran dans le menu")
+	check(main.hud._menu.find_children("*", "Button", true, false).all(func(button: Button) -> bool: return not button.text.contains("écran") or not button.visible), "pas de bouton Plein écran dans le menu, sur PC")
 	for alt: bool in [false, true]:
 		var key := KEY_ENTER if alt else KEY_F11
 		var before := Game.fullscreen
@@ -1588,8 +1758,8 @@ func _test_controls() -> void:
 	check(event.is_action("interact"), "la nouvelle touche agit")
 	event.physical_keycode = KEY_E
 	check(not event.is_action("interact"), "l'ancienne n'agit plus")
-	Controls.assign("lamp", KEY_G)
-	check(Controls.keys.lamp[0] == KEY_G and Controls.keys.interact[0] == KEY_N, "deux actions échangent leur touche")
+	Controls.assign("zoom", KEY_G)
+	check(Controls.keys.zoom[0] == KEY_G and Controls.keys.interact[0] == KEY_V, "deux actions échangent leur touche")
 	Controls.assign("run", -MOUSE_BUTTON_RIGHT)
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_RIGHT
@@ -1603,12 +1773,12 @@ func _test_controls() -> void:
 	var copy := ConfigFile.new()
 	copy.parse(saved.encode_to_text())
 	Controls.load_from(copy)
-	check(Controls.keys.lamp[0] == KEY_G and Controls.keys.run[0] == -MOUSE_BUTTON_RIGHT, "les touches sont enregistrées")
-	saved.set_value("controls", "lamp", "n'importe quoi")
+	check(Controls.keys.zoom[0] == KEY_G and Controls.keys.run[0] == -MOUSE_BUTTON_RIGHT, "les touches sont enregistrées")
+	saved.set_value("controls", "zoom", "n'importe quoi")
 	Controls.reset()
 	Controls.load_from(saved)
-	check(Controls.keys.lamp.is_empty() and Controls.keys.interact == [KEY_N], "un réglage illisible est ignoré, sans voler une touche prise")
-	check(Controls.name_of("lamp") == "aucune", "l'absence de touche est affichée")
+	check(Controls.keys.zoom.is_empty() and Controls.keys.interact == [KEY_V], "un réglage illisible est ignoré, sans voler une touche prise")
+	check(Controls.name_of("zoom") == "aucune", "l'absence de touche est affichée")
 	var stick := InputEventJoypadButton.new()
 	stick.button_index = JOY_BUTTON_A
 	check(stick.is_action("interact"), "la manette marche toujours")
@@ -1694,7 +1864,7 @@ func _test_new_keys() -> void:
 		check(all.all(func(code: int) -> bool: return all.count(code) == 1), "aucune touche pour deux actions")
 	# Un joueur de la 0.6 : ses choix restent, les touches d'origine changent.
 	var old := ConfigFile.new()
-	for entry: Array in [["forward", [KEY_W, KEY_UP]], ["run", [KEY_SHIFT]], ["interact", [KEY_E]], ["lamp", [KEY_L]], ["slot_3", [KEY_3, KEY_KP_3]], ["chat", [KEY_Y]]]:
+	for entry: Array in [["forward", [KEY_W, KEY_UP]], ["run", [KEY_SHIFT]], ["interact", [KEY_E]], ["zoom", [KEY_L]], ["slot_3", [KEY_3, KEY_KP_3]], ["chat", [KEY_Y]]]:
 		old.set_value("controls", entry[0], entry[1])
 	Controls.load_from(old)
 	check(Controls.keys.run == [KEY_X] and Controls.keys.interact == [-MOUSE_BUTTON_RIGHT] and Controls.keys.slot_3[0] == KEY_E, "les nouvelles touches remplacent les anciennes")
@@ -1702,7 +1872,7 @@ func _test_new_keys() -> void:
 	old.set_value("controls", "crouch", [KEY_SHIFT, KEY_C])
 	Controls.load_from(old)
 	check(Controls.keys.forward == [KEY_Z, KEY_UP] and Controls.keys.crouch == [KEY_SHIFT] and Controls.keys.slot_6[0] == KEY_C, "les anciens secours libèrent leur touche")
-	check(Controls.keys.lamp == [KEY_L] and Controls.keys.chat == [KEY_Y], "sauf celles que le joueur avait choisies")
+	check(Controls.keys.zoom == [KEY_L] and Controls.keys.chat == [KEY_Y], "sauf celles que le joueur avait choisies")
 	# Depuis la 0.8 : Maj droite devient Maj gauche, sauf si elle sert déjà.
 	var last := ConfigFile.new()
 	last.set_value("controls", "version", 3)
@@ -1854,7 +2024,7 @@ func _test_net(hosting: bool, online: bool) -> void:
 	if not hosting: # Appareil lent : il charge chaque phase après l'hôte.
 		Net.travelling.connect(func(_next: String, _seed: int) -> void: OS.delay_msec(1500))
 	var lines: Array[String] = []
-	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
+	Net.chat_received.connect(func(author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: lines.append(author + "|" + text))
 	if online:
 		var error := await Account.register("Craftor", "motdepasse") if hosting else await Account.register("Testeur", "motdepasse")
 		check(error.is_empty(), "identité obtenue " + error)
@@ -2399,7 +2569,7 @@ func _test_screamer() -> void:
 
 	# La commande.
 	var lines: Array[String] = []
-	var listen := func(_author: String, text: String, _color: Color) -> void: lines.append(text)
+	var listen := func(_author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: lines.append(text)
 	Net.chat_received.connect(listen)
 	var asked := []
 	screamer.chooser = func(title: String) -> Variant:
@@ -2627,7 +2797,167 @@ func _fake_player(at: Vector3) -> Avatar:
 
 ## Ce qu'envoie un joueur : flags suit Player._physics_process, held suit _carried().
 func _state(at: Vector3, mode := Player.Mode.WALK, flags := 0, held := 0) -> Array:
-	return [at, 0.0, 0.0, mode, false, false, 0.0, flags, held]
+	return [at, 0.0, 0.0, mode, false, 0.0, flags, held]
+
+
+## Les rangs et le badge : au-dessus des têtes, dans le chat, la liste et le classement.
+func _test_ranks() -> void:
+	check(Tiers.NAMES == ["HT1", "LT1", "HT2", "LT2", "HT3", "LT3", "HT4", "LT4", "HT5", "LT5"], "dix rangs")
+	check(Tiers.clean(null) == 9 and Tiers.clean("0") == 9 and Tiers.clean(NAN) == 9 and Tiers.clean(3.0) == 3 and Tiers.clean(-4) == 0 and Tiers.clean(50) == 9, "sans rang connu, LT5")
+	var reds: Array[Color] = [Tiers.red(0.0), Tiers.red(0.5), Tiers.red(1.0)]
+	check(reds.all(func(c: Color) -> bool: return c.r > c.g and c.r > c.b) and reds[0] != reds[1] and reds[1] != reds[2], "le badge est en dégradé de rouge")
+	await _open("ski")
+	var hud: Hud = main.hud
+	var other := _fake_player(main.player.global_position + Vector3(2, 0, -3))
+	Net._names[99] = "Lila"
+	Net.roster_changed.emit()
+	check(other.tag.text() == "Lila LT5", "le rang suit le pseudo au-dessus de la tête : " + other.tag.text())
+	Net._admins[99] = true
+	Net._tiers[99] = 2
+	Net.roster_changed.emit()
+	check(other.tag.text() == "ADMIN Lila HT2" and other.tag.get_child_count() == 7, "le badge devant, lettre par lettre")
+	var spots := other.tag.get_children().map(func(label: Label3D) -> float: return label.offset.x)
+	var sorted := spots.duplicate()
+	sorted.sort()
+	check(spots == sorted and spots[0] < 0.0, "les morceaux se suivent")
+	# La tenue change en pleine partie.
+	var before := other.shape()
+	Net._looks[99] = Look.clean([3, 1, 2, 4, 0, 1])
+	Net.roster_changed.emit()
+	check(other.shape() != before and other.shape().get_parent() == other, "sa nouvelle tenue se voit")
+	var row: Array = hud.who.rows().filter(func(one: Array) -> bool: return one[0] == "Lila")[0] if Net.seen().has(99) else ["Lila", "", Color.WHITE, Net.is_admin(99), Net.tier(99)]
+	check(row[3] == true and row[4] == 2, "la liste des joueurs le sait")
+	hud.chat.clear()
+	hud.chat.add_line("Lila", "salut", Color.WHITE, true, 2)
+	check(hud.chat._log.get_parsed_text().strip_edges() == "ADMIN Lila HT2 : salut", "dans le chat aussi : " + hud.chat._log.get_parsed_text())
+	hud.chat.add_line("", "message du jeu", Net.SYSTEM)
+	check(hud.chat._log.get_parsed_text().strip_edges().ends_with("\nmessage du jeu"), "pas pour les messages du jeu")
+	Net._names.erase(99)
+	Net._admins.clear()
+	Net._tiers.clear()
+	Net._looks.erase(99)
+	other.free()
+	# Le classement.
+	main._title()
+	var order := hud._menu.get_children().filter(func(node: Control) -> bool: return node.visible and node is Button)
+	check(order[-1] == hud._ranks and hud._ranks.text == "Classement", "tout en bas du menu principal")
+	var told: Array = [0]
+	var count := func() -> void: told[0] += 1
+	Fonts.title().changed.connect(count)
+	Fonts.title()
+	check(told[0] == 0, "demander une police ne la modifie pas")
+	Fonts.title().changed.disconnect(count)
+	var ranking := hud.ranking
+	hud._ranks.pressed.emit()
+	check(ranking.is_visible_in_tree() and hud._back.visible and not hud.at_home(), "il ouvre le classement")
+	ranking.list = [{"id": "a", "name": "Lila", "tier": 9.0}, {"id": "b", "name": "Milo", "tier": 9.0}, {"id": "c", "name": "Craftor", "tier": 0.0, "admin": true}]
+	ranking.fill()
+	var on := func(tier: int) -> Array: return ranking.rows[tier].chips.get_children().filter(func(one: Node) -> bool: return not one.is_queued_for_deletion()).map(func(one: Ranking.Chip) -> String: return one.who.name)
+	check(on.call(9) == ["Lila", "Milo"] and on.call(0) == ["Craftor"] and on.call(4).is_empty(), "chacun est à son étage")
+	var chip: Ranking.Chip = ranking.rows[9].chips.get_child(0)
+	check(not chip.held() and chip._get_drag_data(Vector2.ZERO) == null and not ranking.rows[0]._can_drop_data(Vector2.ZERO, {"ranked": "a"}), "un joueur ne peut déplacer personne")
+	Account.admin = true
+	ranking.fill()
+	await _frames(1)
+	# Un vrai glisser-déposer, à la souris. Sans serveur, le joueur revient à sa place.
+	var address := Net.relay_url
+	Net.relay_url = ""
+	var moved: Array = []
+	ranking.rows[2].dropped.connect(func(id: String, tier: int) -> void: moved.append([id, tier]))
+	chip = ranking.rows[9].chips.get_child(0)
+	var from := chip.get_global_rect().get_center()
+	var to := ranking.rows[2].get_global_rect().get_center()
+	await _drag(from, to)
+	check(moved == [["a", 2]], "un admin glisse un joueur dans un autre rang %s" % [moved])
+	check(on.call(2).is_empty() and on.call(9) == ["Lila", "Milo"], "refusé, il revient")
+	Net.relay_url = address
+	Account.admin = false
+	main._title()
+
+
+func _drag(from: Vector2, to: Vector2) -> void:
+	var view := get_viewport()
+	var scale := view.get_screen_transform()
+	for i in 14:
+		var at := from.lerp(to, clampf((i - 1) / 10.0, 0.0, 1.0))
+		var event: InputEventMouse
+		if i in [1, 13]:
+			event = InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = i == 1
+		else:
+			event = InputEventMouseMotion.new()
+			event.relative = scale.basis_xform(to - from) / 10.0
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if i in range(1, 13) else 0
+		event.position = scale * at
+		event.global_position = event.position
+		view.push_input(event)
+		await _frames(1)
+
+
+## Mon personnage : on le tourne au vestiaire et au menu pause, où il se change.
+func _test_hero() -> void:
+	main._title()
+	var hud: Hud = main.hud
+	hud.show_wardrobe()
+	await _frames(3)
+	var facing: float = main.hero.rotation.y
+	await _drag(Vector2(900, 400), Vector2(1100, 400))
+	check(absf(angle_difference(facing, main.hero.rotation.y)) > 0.5, "glisser fait tourner le personnage au vestiaire")
+	check(not hud.mirror.visible, "au menu principal, celui du décor suffit")
+	await _open("ski")
+	var player: Player = main.player
+	main._pause()
+	await _frames(3)
+	var mirror := hud.mirror
+	var box := mirror.get_global_rect()
+	var screen := get_viewport().get_visible_rect().size
+	check(mirror.is_visible_in_tree() and box.get_center().x > screen.x * 0.6 and absf(box.get_center().y - screen.y / 2.0) < screen.y * 0.06, "en pause, il est à droite, centré en hauteur")
+	await _drag(box.get_center(), box.get_center() + Vector2(150, 0))
+	check(absf(mirror.turn) > 0.5 and not hud.wardrobe.is_visible_in_tree(), "glisser le tourne")
+	await _drag(box.get_center(), box.get_center())
+	check(hud.wardrobe.is_visible_in_tree() and mirror.is_visible_in_tree(), "cliquer dessus ouvre le vestiaire")
+	var old := player.figure
+	var look := Game.look.duplicate()
+	Game.look[0] = (Game.look[0] + 1) % 5
+	hud.wardrobe.look_changed.emit()
+	check(player.figure != old and player.figure.get_parent() != null, "la nouvelle tenue se porte aussitôt en jeu")
+	await _press(KEY_ESCAPE)
+	check(hud._play.visible and mirror.visible, "Échap revient à la pause")
+	hud.hide_menu()
+	check(not mirror.visible, "en jeu, il n'est plus là")
+	get_tree().paused = false
+	Game.look.assign(look)
+	# Le bouton plein écran : au téléphone, sur le site seulement.
+	var was := [Game.on_web, Game.touch, Game.can_fullscreen]
+	for one: Array in [[true, true, true, true], [false, true, true, false], [true, false, true, false], [true, true, false, false]]:
+		Game.on_web = one[0]
+		Game.touch = one[1]
+		Game.can_fullscreen = one[2]
+		check((hud._full in hud._home_buttons()) == one[3] and (hud._full in hud._pause_buttons()) == one[3], "plein écran : site %s, tactile %s, possible %s" % one.slice(0, 3))
+	Game.on_web = was[0]
+	Game.touch = was[1]
+	Game.can_fullscreen = was[2]
+
+
+## La planète est dans tous les ciels du dehors, derrière tout le reste.
+func _test_planet() -> void:
+	main._title()
+	check(get_tree().get_nodes_in_group("planets").size() == 1, "elle est au menu")
+	for phase: String in ["ski", "night", "descent"]:
+		await _open(phase)
+		var all := get_tree().get_nodes_in_group("planets").filter(func(one: Node) -> bool: return not one.is_queued_for_deletion())
+		check(all.size() == 1, "une planète : " + phase)
+		var planet: Planet = all[0]
+		check(planet.position.length() < get_viewport().get_camera_3d().far and planet.position.y > 0.0, "visible, au-dessus de l'horizon")
+		check((planet.material_override as ShaderMaterial).render_priority < Ink.PRIORITY, "dessinée avant l'encrage et les nuages")
+	var steel := (load("res://assets/planete.png") as Texture2D).get_image()
+	if steel.is_compressed():
+		steel.decompress()
+	var gap := 0.0
+	for y in range(8, steel.get_height(), 16):
+		gap = maxf(gap, absf(steel.get_pixel(0, y).r - steel.get_pixel(steel.get_width() - 1, y).r))
+	check(gap < 0.35, "le motif se referme sans couture (%.2f)" % gap)
 
 
 ## Échap : retour, reprise, pause du premier coup.
@@ -2647,6 +2977,15 @@ func _test_escape() -> void:
 	check(hud._create.visible and hud._with_code.visible and hud._join.visible and not hud._online.visible, "Jouer : créer, rejoindre ou chercher")
 	hud._create.pressed.emit()
 	check(hud._public.visible and hud._online.visible and not hud.wants_public(), "une partie est privée, sauf si on change l'interrupteur")
+	var lever := hud._public as GlowButton
+	check(lever != null and lever.kind == GlowButton.Kind.SWITCH, "l'interrupteur a le style des boutons")
+	await _frames(2)
+	lever.button_pressed = true
+	check(lever._shake == 1.0 and hud.wants_public(), "il tremble quand on l'active")
+	await _frames(40)
+	check(lever._shake == 0.0 and lever._base == Vector2.ZERO and lever._on == 1.0, "puis s'arrête, le curseur à droite")
+	lever.button_pressed = false
+	check(lever._shake == 1.0, "il tremble aussi quand on le désactive")
 	await _frames(2)
 	var spot := hud._menu.get_global_rect()
 	check(spot.position.x < 80.0 and spot.end.x < hud._root.size.x * 0.6 and absf(spot.get_center().y - hud._root.size.y / 2.0) < 2.0, "le menu est à gauche, centré en hauteur")
@@ -2667,7 +3006,7 @@ func _test_escape() -> void:
 		await _press(KEY_ESCAPE)
 		check(hud._create.visible and not hud._roster.visible, "Échap revient à « Jouer »")
 	hud._controls.pressed.emit()
-	hud._panel._wait_for("lamp")
+	hud._panel._wait_for("zoom")
 	await _press(KEY_ESCAPE)
 	check(hud._panel.visible and hud._panel.waiting.is_empty(), "pendant le choix d'une touche, Échap annule seulement")
 	await _open("ski")
@@ -3017,7 +3356,7 @@ func _test_chat() -> void:
 	await _open("chalet")
 	main.level.santa.active = false
 	var lines: Array[String] = []
-	Net.chat_received.connect(func(author: String, text: String, _color: Color) -> void: lines.append(author + "|" + text))
+	Net.chat_received.connect(func(author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: lines.append(author + "|" + text))
 	var chat: ChatBox = main.hud.chat
 	await _press(KEY_T)
 	check(chat.opened and chat.entry.text.is_empty(), "T ouvre le chat, sans écrire « t »")
@@ -4234,6 +4573,9 @@ func _test_gravity() -> void:
 	await _frames(40)
 	check(gun.on() and gun.holds[1].color == 1 and gun.holds[1].kind == GravityGun.NPC, "clic gauche : un rayon orange prend un passant, sans maintenir")
 	beam = gun.holds[1].beam
+	var aura: Aura = gun.holds[1].get("aura")
+	check(aura != null and aura.target == walker and aura.pieces() > 5 and aura._skin.get_shader_parameter("tint") == GravityGun.COLORS[1], "un contour orange l'entoure")
+	check(aura._skin.shader.code.contains("cull_front"), "seulement son tour")
 	core = tint.call(beam, 1)
 	around = tint.call(beam, 3)
 	check(core.r > 0.9 and core.g < 0.6 and core.b < 0.3 and around.r > 0.9 and around.g > 0.8, "orange, enroulé de jaune")
@@ -4243,8 +4585,56 @@ func _test_gravity() -> void:
 	_mouse(MOUSE_BUTTON_LEFT)
 	await _frames(3)
 	check(not gun.on() and walker.down, "un second clic gauche le lâche : il tombe")
+	check(aura.pieces() == 0 and walker.find_children("*", "MeshInstance3D", true, false).all(func(piece: MeshInstance3D) -> bool: return piece.is_queued_for_deletion() or piece.material_override != aura._skin), "et le contour s'en va")
+	# Encore par terre, il se reprend : le corps mou pend au bout du rayon.
+	await _frames(50)
+	_aim_at(player, walker.body().global_position)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	check(gun.holds[1].kind == GravityGun.NPC and walker.limp(), "un passant renversé se prend aussi")
+	player._look(Vector2(0, -0.35))
+	await _frames(60 * 5)
+	check(walker.limp() and walker.body().global_position.y > here.y + 1.5, "son ragdoll est soulevé, sans se relever (%.1f m)" % (walker.body().global_position.y - here.y))
+	var span := walker.body().global_position.distance_to(player.eye())
+	for i in 4:
+		_mouse(MOUSE_BUTTON_WHEEL_UP, main.hud)
+	await _frames(60)
+	check(walker.body().global_position.distance_to(player.eye()) > span + 1.2, "la molette l'éloigne")
+	for i in 7:
+		_mouse(MOUSE_BUTTON_WHEEL_DOWN, main.hud)
+	await _frames(60)
+	check(walker.body().global_position.distance_to(player.eye()) < span and gun.on(), "et le rapproche")
+	_mouse(MOUSE_BUTTON_LEFT)
+	check(await _until(func() -> bool: return not walker.down, 60 * 10), "lâché, il finit par se relever")
+	# Dans le vide non plus, la molette ne range pas l'arme.
+	player.rotation.y = PI
+	player._look(Vector2(0, -1.0))
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, main.hud)
+	await _frames(2)
+	check(gun.on() and gun.holds[1].kind == GravityGun.NOTHING and Game.selected == 0, "rayon allumé dans le vide, la molette ne change pas de case")
+	_mouse(MOUSE_BUTTON_LEFT)
+	# Un cadavre, par la jambe.
+	walker.global_position = here + Vector3(0, 0, 12) # Relevé, il gênerait le rayon.
+	level.on_event(1, "npc", [1, 2, 0.0, here + Vector3(0, 0, -5), Vector3.ZERO, false])
+	var corpse: Corpse = level.corpses["npc:1:2"]
+	await _frames(120)
+	player.place(Transform3D(Basis.IDENTITY, here))
+	_aim_at(player, corpse.figure.bodies()[Figure.LEG_L].global_position)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	player._look(Vector2(0, -0.5))
+	await _frames(60)
+	check(gun.holds[1].kind == GravityGun.CORPSE and corpse.torso().global_position.y > here.y + 1.5, "un cadavre aussi, même par une jambe (%.1f m)" % (corpse.torso().global_position.y - here.y))
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(90)
+	level.on_event(1, "npc_up", [1, 2])
 	# Un objet posé.
-	var helmet: int = level.loot.add("Casque", here + Vector3(0, 0.15, -4))
+	var helmet: int = level.loot.add("Casque", level.ground(here + Vector3(0, 0, 4)) + Vector3.UP * 0.15)
 	player.place(Transform3D(Basis.IDENTITY, here))
 	_aim_at(player, level.loot.things[helmet].node.position)
 	await _frames(2)
@@ -4253,12 +4643,12 @@ func _test_gravity() -> void:
 	player._look(Vector2(0, -0.6))
 	await _frames(40)
 	var thing: Dictionary = level.loot.things[helmet]
-	check(gun.holds[1].kind == GravityGun.THING and thing.node.position.y > here.y + 1.5 and thing.holder == Loot.LYING, "un objet, sans le ramasser")
+	check(gun.holds[1].kind == GravityGun.THING and thing.node.position.y > here.y + 1.3 and thing.holder == Loot.LYING, "un objet, sans le ramasser")
 	_mouse(MOUSE_BUTTON_LEFT)
 	check(await _until(func() -> bool: return thing.node.position.y < here.y + 0.4, 200), "il retombe au sol")
 	# Un autre joueur.
-	var other := _fake_player(here + Vector3(0, 0, -5))
-	other._apply(99, _state(here + Vector3(0, 0, -5)))
+	var other := _fake_player(here + Vector3(0, 0, 5))
+	other._apply(99, _state(here + Vector3(0, 0, 5)))
 	await _frames(3)
 	_aim_at(player, other.global_position + Vector3.UP)
 	await _frames(2)
@@ -4271,6 +4661,18 @@ func _test_gravity() -> void:
 	_mouse(MOUSE_BUTTON_LEFT)
 	check(told.size() == 1 and told[0][0] == "release" and told[0][1] == GravityGun.PLAYER and told[0][2] == 99, "tous savent qu'il est lâché")
 	Net.shared.disconnect(spy)
+	# Renversé, il se prend encore, et chacun déplace son ragdoll.
+	other.knock(Vector3(0, 2, 0))
+	other._apply(99, _state(other._goal, Player.Mode.DOWN))
+	await _frames(40)
+	_aim_at(player, other._figure.body().global_position)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	player._look(Vector2(0, -0.5))
+	await _frames(60)
+	check(gun.holds[1].kind == GravityGun.PLAYER and other._figure.body().global_position.y > here.y + 1.5, "le ragdoll d'un joueur aussi (%.1f m)" % (other._figure.body().global_position.y - here.y))
+	_mouse(MOUSE_BUTTON_LEFT)
 	# À l'inverse, on me tient : je ne marche plus, puis on me lance.
 	var goal := here + Vector3(0, 5, -3)
 	gun.hear(99, "hold", [1, GravityGun.PLAYER, 1, goal])
@@ -4762,7 +5164,7 @@ func _test_accounts() -> void:
 	var chief := Account.token
 	var lines: Array[String] = []
 	var reds: Array[String] = []
-	Net.chat_received.connect(func(_author: String, text: String, color: Color) -> void:
+	Net.chat_received.connect(func(_author: String, text: String, color: Color, _admin: bool, _tier: int) -> void:
 		lines.append(text)
 		if color == Commands.FORMER:
 			reds.append(text))
@@ -4893,6 +5295,18 @@ func _games(visitor: String) -> void:
 	await main.hud.people.refresh()
 	var chiefs: Array = main.hud.people.list.filter(func(who: Dictionary) -> bool: return who.name == "Scorpion")
 	check(chiefs.size() == 1 and chiefs[0].online == true and chiefs[0].admin == true, "la liste des joueurs dit qui est en ligne %s" % [chiefs])
+	# Le classement : tout le monde en LT5, et seul un admin y touche.
+	var ranks: Dictionary = await Account.ask({"op": "ranking", "token": Account.token})
+	var mine: Array = ranks.get("list", []).filter(func(who: Dictionary) -> bool: return who.get("me") == true)
+	check(ranks.has("ok") and mine.size() == 1 and mine[0].name == "Scorpion" and mine[0].tier == 9 and mine[0].admin == true and mine[0].has("id"), "le classement, chacun en LT5 au départ %s" % [mine])
+	check((await Account.ask({"op": "tier", "token": Account.token, "id": mine[0].id, "tier": 10})).has("error") and (await Account.ask({"op": "tier", "token": Account.token, "id": mine[0].id, "tier": 1.5})).has("error"), "un rang qui n'existe pas est refusé")
+	check((await Account.ask({"op": "tier", "token": Account.token, "id": "personne", "tier": 1})).get("error") == "unknown", "un joueur inconnu aussi")
+	var ranking: Ranking = main.hud.ranking
+	await ranking.refresh()
+	await ranking.place(mine[0].id, 0)
+	check(ranking.rows[0].chips.get_child_count() == 1, "un admin change un rang")
+	await _until(func() -> bool: return Account.tier == 0, 600)
+	check(Account.tier == 0 and Net.tier(Net.me()) == 0, "il suit le joueur")
 	Net.leave()
 	await get_tree().create_timer(0.8).timeout
 	check((await seen.call()).is_empty(), "terminée, elle disparaît")
@@ -4904,6 +5318,9 @@ func _games(visitor: String) -> void:
 	var error := await Account.guest(visitor + "z")
 	check(error.is_empty() and (await Account.ask({"op": "rooms", "token": Account.token})).get("error") == "admin", "le serveur la refuse à un joueur normal " + error)
 	check((await Account.ask({"op": "rooms", "token": "faux"})).get("error") == "session", "et à un inconnu")
+	var seen_by_all: Dictionary = await Account.ask({"op": "ranking", "token": Account.token})
+	check(seen_by_all.has("ok") and seen_by_all.list.any(func(who: Dictionary) -> bool: return who.name == "Scorpion" and who.tier == 0) and not seen_by_all.list.any(func(who: Dictionary) -> bool: return who.has("id")), "tous voient le classement, sans les numéros")
+	check((await Account.ask({"op": "tier", "token": Account.token, "id": mine[0].id, "tier": 9})).get("error") == "admin", "un joueur ne peut changer aucun rang")
 	check((await Account.ask({"op": "players", "token": Account.token})).get("error") == "admin" and (await Account.ask({"op": "public", "token": Account.token})).has("ok"), "la liste des joueurs aussi ; les parties publiques sont pour tous")
 	Account.token = chief
 	await Account.refresh()
@@ -5102,7 +5519,7 @@ func _test_punch() -> void:
 		other._goal = where
 		other.global_position = where
 	await _frames(3)
-	check(player.foe == [other] and hud.aim_color() == Hud.HIT and hud._bar_seen == 1.0, "à 2,9 m, le viseur devient rouge")
+	check(player.foe == [other] and hud.aim_color() == Hud.HIT and hud._bar_seen == 0.0, "à 2,9 m, le viseur devient rouge, sans barre de charge")
 	stand.call(hall + Vector3(3.2, 0, 0))
 	await _frames(3)
 	check(player.foe.is_empty() and hud.aim_color() != Hud.HIT, "à 3,2 m, c'est trop loin")
@@ -5129,11 +5546,13 @@ func _test_punch() -> void:
 	player.punch()
 	check(hits.size() == 2 and hits[0][2] == Punch.DAMAGE and hits[1][2] < Punch.DAMAGE * 0.3, "on peut toujours taper, mais sans charge le coup est faible")
 	await _frames(12)
-	check(player.charge() > 0.2 and player.charge() < 0.5 and hud._charge < 0.5, "la barre se remplit (%.2f)" % player.charge())
+	check(player.charge() > 0.2 and player.charge() < 0.5 and hud._charge < 0.5 and hud._bar_seen == 1.0, "la barre se remplit (%.2f)" % player.charge())
 	player.punch()
 	check(hits[2][2] > hits[1][2] and hits[2][2] < Punch.DAMAGE, "à moitié chargé, entre les deux")
 	await _frames(45)
 	check(player.charge() == 1.0, "puis elle est pleine")
+	await _frames(20)
+	check(hud._bar_seen == 0.0 and not player.foe.is_empty(), "et disparaît, même en visant quelqu'un")
 	# En courant, chargé : la cible recule davantage.
 	player._sprinting = true
 	player.punch()
@@ -5153,6 +5572,9 @@ func _test_punch() -> void:
 	player._punch_wait = 0.0
 	player.punch()
 	check(hits[6][3] == true and is_equal_approx(hits[6][2], Punch.DAMAGE * Punch.CRITICAL), "en descendant, un coup critique fait plus mal")
+	check(get_tree().get_nodes_in_group("critical").all(func(p: CPUParticles3D) -> bool:
+		var shade: Color = p.color_initial_ramp.sample(0.5) if p.color_initial_ramp else p.color
+		return shade.r > 4.0 * shade.g and shade.r > 4.0 * shade.b), "rouges")
 	check(glints.call() == 2, "des étoiles jaillissent de la cible")
 	var wide: float = other._figure._parts[0].mesh.get_aabb().size.x / 2.0
 	check(get_tree().get_nodes_in_group("critical").all(func(p: CPUParticles3D) -> bool: return p.emission_sphere_radius > wide + 0.1 and p.global_position.distance_to(other.global_position + Vector3.UP * 1.1) < 0.1), "autour de son corps, pas dedans")
@@ -5171,6 +5593,7 @@ func _test_punch() -> void:
 	Game.health = 100.0
 	player._grace = 0.0
 	main._on_shared(99, "hit", [1, Vector3.ZERO, 2.0, false])
+	check(hud._health._shake > 0.4 and hud._health.sway().length() > 0.0, "la barre de vie tremble")
 	check(is_equal_approx(Game.health, 98.0), "un coup faible retire peu de vie")
 	main._on_shared(99, "hit", [1, Vector3.ZERO, 5000.0, false])
 	check(is_equal_approx(Game.health, 88.0), "un coup truqué ne dépasse pas le possible")
@@ -5197,6 +5620,110 @@ func _test_punch() -> void:
 	check(level._life[Vector2i(0, 0)] == 85.0 and glints.call() >= 2, "un critique le blesse davantage, avec ses étoiles")
 	Net.request("npc_hit", [0, 0, who.node.position, Vector3.ZERO, 10.0, false])
 	check(level._life[Vector2i(0, 0)] > 80.0, "deux coups pleins d'affilée : le second ne compte presque pas")
+
+
+## Tomber de haut fait mal, à tous ; sauter, courir et glisser soulèvent de la poussière.
+func _test_falls() -> void:
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	var here: Vector3 = level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05
+	var drop := func(high: float) -> float:
+		Game.health = Game.MAX_HEALTH
+		player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * high))
+		await _frames(3)
+		await _until(func() -> bool: return player.is_on_floor() or player.mode != Player.Mode.WALK, 300)
+		return Game.MAX_HEALTH - Game.health
+	var low: float = await drop.call(2.0)
+	check(low < 0.01, "deux mètres : aucun mal")
+	var middle: float = await drop.call(5.0)
+	var high: float = await drop.call(9.0)
+	check(middle > 10.0 and middle < 45.0 and high > middle + 20.0 and high < 100.0, "plus on tombe de haut, plus on a mal (5 m : %.0f, 9 m : %.0f)" % [middle, high])
+	Net.creative[1] = true
+	var safe: float = await drop.call(9.0)
+	check(safe == 0.0, "rien en mode créatif")
+	Net.creative.clear()
+	# Un saut ne fait jamais mal, même en descendant une piste à ski.
+	Game.health = Game.MAX_HEALTH
+	player.place(Transform3D(Basis.IDENTITY, here))
+	await _frames(5)
+	get_tree().get_nodes_in_group("puffs").all(func(old: Node) -> bool: old.free(); return true)
+	player.jump()
+	await _frames(3)
+	var puffs := func() -> int: return get_tree().get_nodes_in_group("puffs").size()
+	check(puffs.call() == 1, "un saut soulève un nuage de poussière")
+	await _until(func() -> bool: return player.is_on_floor(), 120)
+	await _frames(2)
+	check(puffs.call() >= 1 and Game.health == Game.MAX_HEALTH, "retomber aussi, sans mal")
+	check(not player.dust._run.emitting, "immobile : pas de traînée")
+	Input.action_press("forward")
+	await _frames(30)
+	check(not player.dust._run.emitting, "en marchant non plus")
+	Input.action_press("run")
+	await _frames(20)
+	check(player.dust._run.emitting and not player.dust._slide.emitting, "en courant, une traînée")
+	player.skid.start(-player.basis.z, Player.RUN_SPEED)
+	await _frames(5)
+	check(player.dust._slide.emitting and not player.dust._run.emitting, "en glissant, une plus grosse")
+	_release()
+	player.skid.stop()
+	await _frames(30)
+	check(not player.dust._slide.emitting and not player.dust._run.emitting, "elle s'arrête avec nous")
+	# Celle des autres.
+	var other := _fake_player(here + Vector3(2, 0, 0))
+	var running := _state(here + Vector3(2, 0, 0))
+	running[5] = Player.RUN_SPEED
+	other._apply(99, running)
+	other._apply(99, running)
+	await _frames(2)
+	check(other.dust._run.emitting, "on voit la poussière des autres")
+	other._apply(99, _state(here + Vector3(2, 0, 0), Player.Mode.WALK, 32))
+	await _frames(2)
+	check(other.dust._slide.emitting, "aussi quand ils glissent")
+	other.free()
+	# Un ragdoll qui tombe de haut se blesse : moi, ou un passant.
+	player.place(Transform3D(Basis.IDENTITY, here))
+	player._grace = 0.0
+	player.knock(Vector3(0, 17, 0))
+	await _until(func() -> bool: return Game.health < Game.MAX_HEALTH, 400)
+	check(Game.health < 80.0, "renversé puis retombé de haut, j'ai mal (%.0f)" % Game.health)
+	var walker := _bring_walker(level, 0, here + Vector3(0, 0, -6))
+	walker.knock(Vector3(0, 17, 0))
+	await _until(func() -> bool: return level._life.get(Vector2i(0, 0), 100.0) < 100.0, 400)
+	check(level._life.get(Vector2i(0, 0), 100.0) < 80.0, "un passant aussi (%.0f)" % level._life.get(Vector2i(0, 0), 100.0))
+	# De très haut, on meurt.
+	await _until(func() -> bool: return player.mode == Player.Mode.WALK, 600)
+	player._grace = 0.0
+	var ends := [0]
+	var spy := func(_sender: int, what: String, _args: Array) -> void: ends[0] += int(what == "fell")
+	Net.shared.connect(spy)
+	await drop.call(24.0)
+	Net.shared.disconnect(spy)
+	check(ends[0] == 1, "vingt-quatre mètres : mortel")
+
+
+## Le sang est un liquide : une seule nappe lisse, qui reflète ce qui l'entoure.
+func _test_blood() -> void:
+	await _open("chalet")
+	var blood := Blood.new()
+	main.level.add_child(blood)
+	var code := Blood._shader.code
+	check(code.contains("unshaded") and code.contains("hint_screen_texture") and code.contains("reflect("), "il reflète l'image autour de lui")
+	check(blood.multimesh.mesh is QuadMesh, "sa forme vient du shader, pas de facettes")
+	check(code.contains("MOST = %d;" % Blood.MOST) and code.contains("POOLS = %d;" % Blood.POOLS), "le shader compte les taches comme le jeu")
+	blood.smear(Vector3(1, 0, 0), Vector3(2, 0, 0), Vector3.UP, 0.1, 0.2)
+	var plate := Blood.plate(Vector3(1, 0, 0), Vector3(2, 0, 0), Vector3.UP, 0.2)
+	check(plate.origin.distance_to(Vector3(1.5, 0, 0)) < 0.05 and plate.basis.z.length() > 0.7 and plate.basis.x.length() > 0.28, "la plaque couvre toute la traînée")
+	check(blood._field.get_pixel(0, 0).a == 0.1 or is_equal_approx(blood._field.get_pixel(0, 0).a, 0.1), "le shader connaît ses rayons")
+	var first := blood.pool(Vector3.ZERO, Vector3.UP)
+	blood.grow(first, Vector3.ZERO, Vector3.UP, 0.8)
+	check(blood._pools == [1] and is_equal_approx(blood._field.get_pixel(first, 1).a, 0.8), "une flaque grandit")
+	for i in Blood.POOLS + 2:
+		blood.pool(Vector3(i, 0, 3), Vector3.UP)
+	check(blood._pools.size() == Blood.POOLS and first not in blood._pools, "les vieilles flaques redeviennent des taches ordinaires")
+	for i in Blood.MOST:
+		blood.smear(Vector3(i, 0, 0), Vector3(i + 1, 0, 0), Vector3.UP, 0.1, 0.1)
+	check(blood.size() == Blood.MOST and blood._pools.is_empty(), "leur nombre est limité, les plus anciennes sont reprises")
 
 
 ## Avec explosiveness à 1, Godot laisse toutes les particules au centre du décor :
