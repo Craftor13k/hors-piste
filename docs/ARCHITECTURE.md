@@ -161,9 +161,19 @@ Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `device
 
 ## Matières et navigateurs
 
-À la première visite, un navigateur sous Windows se fige environ trois secondes pour chaque shader que le moteur éclaire : il doit le traduire et le compiler. Tout le décor partage donc le même, `LowPoly.LIT`, réglé par ses paramètres : éclats de neige, arbres et herbes que le vent penche. Les petites choses qui ont leur propre shader (ailes, verre du bocal) sont `unshaded` et calculent leur lumière avec `Daylight`, ce qui ne coûte presque rien ; le sniper et la silhouette de la cape font de même, mais seulement dans un navigateur (`Daylight.frugal`). La suite de tests `matter` échoue si une deuxième matière éclairée apparaît.
+À la première visite, un navigateur sous Windows se fige environ trois secondes pour chaque shader que le moteur éclaire : il doit le traduire et le compiler. Tout le décor partage donc le même, `LowPoly.LIT`, réglé par ses paramètres : arbres et herbes que le vent penche. Les petites choses qui ont leur propre shader (ailes, flocons et éclats, verre du bocal) sont `unshaded` et calculent leur lumière avec `Daylight`, ce qui ne coûte presque rien ; le sniper et la silhouette de la cape font de même, mais seulement dans un navigateur (`Daylight.frugal`). La suite de tests `matter` échoue si une deuxième matière éclairée apparaît.
 
 Pour voir ces matières allégées sur un PC : `godot --path . --rendering-method gl_compatibility res://tests/tests.tscn -- --web --shots=<dossier>`.
+
+## Style de bande dessinée
+
+- **Lumière et crayon** : la fonction `light()` de `LowPoly.LIT` fait tomber la lumière par paliers et remplit les ombres de traits.
+- **Encre** : `Ink`, posé par `Level.sky()`, compare la distance de chaque pixel à celle de ses voisins et trace le contour. Ce qui est transparent ou n'écrit pas sa distance (`depth_draw_never`) n'est pas cerné : c'est voulu pour les flocons.
+- **Textes** : dessinés à la main, ils passent par `Fonts.write` ; une étiquette par `Fonts.glow` ; un texte du décor par `Fonts.raise`, puis `Fonts.rewrite` pour le changer.
+
+## Coups
+
+`Punch` contient toutes les règles (portée, charge, critique, recul). Celui qui tape annonce ses dégâts ; celui qui les reçoit les ramène au maximum possible, et l'hôte limite en plus les coups trop rapprochés sur les passants et les véhicules.
 
 ## iPhone
 
@@ -185,8 +195,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.11.0
-       git push origin v0.11.0
+       git tag v0.12.0
+       git push origin v0.12.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

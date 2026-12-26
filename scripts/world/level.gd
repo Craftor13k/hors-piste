@@ -297,6 +297,7 @@ func sky(top: Color, horizon: Color, ambient: float, fog: Color, fog_density: fl
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
+	add_child(Ink.new())
 	return env
 
 
@@ -304,7 +305,7 @@ func sun(color: Color, energy: float, angles: Vector3) -> DirectionalLight3D:
 	var light := DirectionalLight3D.new()
 	light.light_color = color
 	# Le moteur des navigateurs additionne les lumières plus fort.
-	light.light_energy = energy * (0.45 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0)
+	light.light_energy = energy * (0.38 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0)
 	light.rotation_degrees = angles
 	Daylight.set_sun(color, light.light_energy, light.basis.z)
 	light.shadow_enabled = true

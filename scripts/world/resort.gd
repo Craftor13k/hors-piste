@@ -144,6 +144,7 @@ func _label(text: String, at: Vector3, size: float) -> void:
 	label.pixel_size = size
 	label.position = at
 	add_child(label)
+	Fonts.raise(label)
 
 
 func _nature() -> void:
@@ -417,12 +418,14 @@ func _judge(sender: int, what: String, args: Array) -> void:
 	var now := Time.get_ticks_msec()
 	match what:
 		"npc_hit":
-			if args.size() != 4 or not _is_npc(args[0], args[1]) or not Vehicles._fine(args[2]) or not Vehicles._fine(args[3]):
+			if args.size() < 4 or not _is_npc(args[0], args[1]) or not Vehicles._fine(args[2]) or not Vehicles._fine(args[3]):
 				return
-			if body.global_position.distance_to(args[2]) > 6.0 or now - _punched.get(sender, -9999) < 300:
+			if body.global_position.distance_to(args[2]) > 6.0:
 				return
+			var blow := Punch.read(args, 4)
+			var amount := minf(blow[0], Punch.most(now - _punched.get(sender, -9999), blow[1]))
 			_punched[sender] = now
-			_wound(Vector2i(args[0], args[1]), Player.DAMAGE, args[2], (args[3] as Vector3).limit_length(8.0))
+			_wound(Vector2i(args[0], args[1]), amount, args[2], (args[3] as Vector3).limit_length(Punch.MAX_PUSH), blow[1])
 		"npc_blast":
 			var burst: Array = vehicles.bursts.get(sender, [])
 			if args.size() != 1 or not args[0] is Array or burst.is_empty() or now - burst[1] > 5000:
@@ -442,13 +445,13 @@ func _judge(sender: int, what: String, args: Array) -> void:
 
 
 ## Hôte : ce passant perd de la vie. Au calme, elle revient, comme pour un joueur.
-func _wound(key: Vector2i, amount: float, at: Vector3, push: Vector3) -> void:
+func _wound(key: Vector2i, amount: float, at: Vector3, push: Vector3, critical := false) -> void:
 	if _life.get(key, 100.0) <= 0.0:
 		return
 	var now := Time.get_ticks_msec()
 	var rested := maxf(0.0, (now - _hit_at.get(key, now) - Game.REST) / 1000.0)
 	_hit_at[key] = now
-	Net.event("npc", [key.x, key.y, maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - amount), at, push])
+	Net.event("npc", [key.x, key.y, maxf(0.0, minf(100.0, _life.get(key, 100.0) + 3.0 * rested) - amount), at, push, critical])
 
 
 func shot(kind: int, key: Variant, spot: Vector3, push: Vector3) -> void:
@@ -568,6 +571,8 @@ func restore(sender: int, what: String, args: Array) -> void:
 func on_event(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
 	if what == "npc":
+		if args.size() > 5 and args[5]:
+			Fx.critical(self, args[3] + Vector3.UP * 1.1)
 		_strike(args[0], args[1], args[2], args[3], args[4])
 	elif what == "npc_up":
 		_get_up(args[0], args[1])

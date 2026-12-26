@@ -158,7 +158,7 @@ func _eject() -> void:
 		_case.mesh = brass
 		_case.position = Vector3(0.0, 0.045, -0.02)
 		_case.one_shot = true
-		_case.explosiveness = 1.0
+		_case.explosiveness = Fx.BURST
 		_case.direction = Vector3(0.25, 0.9, -1.0)
 		_case.spread = 8.0
 		_case.initial_velocity_min = 1.8

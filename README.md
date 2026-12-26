@@ -88,7 +88,9 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 
 ### Vie
 
-Un coup retire 10 % de vie. Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+On tape jusqu'à trois mètres devant soi : le viseur devient rouge quand le coup touchera. On peut taper sans attendre, mais la barre sous le viseur repart de zéro à chaque coup : pleine, il retire 10 % de vie ; vide, 2 %. Barre pleine et en courant, il repousse plus loin. Donné en redescendant d'un saut, il est critique : une fois et demie les dégâts, et des étoiles.
+
+Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Dans le chalet, on revient seul à l'entrée au bout d'une minute, contre une chance. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Admins
 
@@ -102,8 +104,8 @@ L'inventaire créatif contient des objets introuvables sur la carte :
 - **Gravity gun** : déplace un objet, un véhicule, un passant, un joueur, un corps ou le Père Noël là où l'on vise. Clic droit maintenu : rayon bleu. Clic gauche : rayon orange, qui tient jusqu'au clic suivant. La molette éloigne ou rapproche, et un geste vif lance la prise.
 - **Armure** : casque, plastron, pantalon et bottes. Clic droit pour les enfiler ; chaque pièce arrête 10 % des coups.
 - **Pistolet à portails** : clic gauche pose le portail orange, clic droit le bleu. Entrer dans l'un fait sortir par l'autre.
-- **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
-- **Passants** : promeneurs, skieurs et vidéaste ont une vie, comme les joueurs. Un coup retire 10 % ; à zéro, ils tombent et saignent, et on peut les traîner ou les réanimer.
+- **Véhicules** : moto, vélo, voiture, car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % au plus : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
+- **Passants** : promeneurs, skieurs et vidéaste ont une vie, comme les joueurs. Un coup chargé retire 10 % ; à zéro, ils tombent et saignent, et on peut les traîner ou les réanimer.
 
 ### Commandes d'admin
 

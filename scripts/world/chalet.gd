@@ -465,6 +465,7 @@ func _text(text: String, at: Transform3D, size: int, color: Color) -> Label3D:
 	label.outline_size = 10
 	label.transform = at
 	add_child(label)
+	Fonts.raise(label)
 	return label
 
 
@@ -790,7 +791,7 @@ func on_event(sender: int, what: String, args: Array) -> void:
 func _show_dials(values: Array) -> void:
 	dials.assign(values)
 	for i in 3:
-		_digits[i].text = str(dials[i])
+		Fonts.rewrite(_digits[i], str(dials[i]))
 
 
 func _show_levers(down: Array) -> void:

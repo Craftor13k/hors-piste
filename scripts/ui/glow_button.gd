@@ -93,7 +93,7 @@ func _draw_box(warm: float, slide: float) -> void:
 	var grow := 1.0 + 0.06 * warm
 	draw_set_transform(Vector2((size.x - wide * grow) / 2.0, _baseline(font, letters, grow)), 0.0, Vector2.ONE * grow)
 	Fonts.halo(self, font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Fonts.LIGHT.lerp(RED, warm), (0.5 + 1.1 * warm) * slide)
-	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(PALE.lerp(Color.WHITE, warm), slide))
+	Fonts.write(self, font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(PALE.lerp(Color.WHITE, warm), slide))
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -113,7 +113,7 @@ func _draw_item(warm: float, slide: float) -> void:
 	draw_set_transform(Vector2(left, _baseline(font, letters, grow)), 0.0, Vector2.ONE * grow)
 	var shine := RED if kind == Kind.MAIN else Fonts.LIGHT.lerp(RED, warm)
 	Fonts.halo(self, font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, shine, (1.0 + 2.0 * warm) * slide)
-	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(tint, slide))
+	Fonts.write(self, font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(tint, slide))
 	draw_set_transform(Vector2.ZERO)
 	draw_rect(Rect2(left, size.y - 3, wide * grow * warm, 3), RED)
 

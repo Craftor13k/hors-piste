@@ -7,18 +7,28 @@ extends RefCounted
 const BAND := 45.0 ## Longueur d'une bande de terrain.
 
 ## La matière éclairée de tout le décor, une seule pour ne pas figer les
-## navigateurs (voir Daylight). Ses réglages en font aussi celle des éclats de
-## neige, et des plantes qui plient au vent.
+## navigateurs (voir Daylight). Ses réglages en font aussi celle des plantes qui
+## plient au vent.
+##
+## Le style vient de light() : la lumière tombe par paliers francs, et l'ombre est
+## remplie de traits de crayon. Ils suivent l'objet, sans glisser quand on bouge, et
+## gardent leur écart à l'écran : en reculant, un trait sur deux s'efface.
 const LIT := """shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
-uniform bool raw = false; // Couleurs à prendre telles quelles, pour les particules.
-uniform vec3 glow : source_color = vec3(0.0); // Lumière propre.
+
 uniform float give = 0.0; // De combien la plante se penche, à cette hauteur (Breeze).
 uniform float high = 8.0;
 uniform float now = 0.0;
+varying vec3 place;
+varying vec3 facet;
+varying float stroke; // 1 sur un trait de crayon.
+
+const float GAP = 9.0; // Pixels entre deux traits.
 
 void vertex() {
-	if (!OUTPUT_IS_SRGB && !raw) {
+	place = VERTEX * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	facet = NORMAL;
+	if (!OUTPUT_IS_SRGB) {
 		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
 	}
 	if (give > 0.0) {
@@ -36,10 +46,39 @@ void vertex() {
 	}
 }
 
+float pencil(vec2 at, float grain) {
+	float across = dot(at, vec2(0.80, 0.60));
+	float along = dot(at, vec2(-0.60, 0.80));
+	float level = log2(max(grain, 0.00001) * GAP);
+	float fine = exp2(-floor(level));
+	float shake = along * fine;
+	// La main tremble un peu, et appuie plus ou moins.
+	float line = across * fine + 0.10 * sin(shake * 0.9 + 1.7 * sin(shake * 0.31));
+	float number = floor(line + 0.5);
+	float width = 0.19 + 0.08 * sin(shake * 1.3 + number * 2.4);
+	width *= mix(1.0, 1.0 - fract(level), mod(number, 2.0));
+	float blur = grain * fine * 0.8;
+	return (1.0 - smoothstep(width - blur, width + blur, abs(line - number))) * smoothstep(0.0, 0.06, width);
+}
+
 void fragment() {
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 0.92;
-	EMISSION = glow;
+
+	vec3 side = abs(facet);
+	vec2 at = side.y > max(side.x, side.z) ? place.xz : (side.x > side.z ? place.zy : place.xy);
+	stroke = mix(pencil(at, length(fwidth(place)) * 0.7), 0.4, smoothstep(45.0, 120.0, -VERTEX.z));
+}
+
+void light() {
+	float facing = dot(NORMAL, LIGHT);
+	// Du soleil, l'atténuation est une ombre portée ; d'une lampe, c'est la distance.
+	float shown = LIGHT_IS_DIRECTIONAL ? ATTENUATION : 1.0;
+	float reach = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
+	float bright = smoothstep(0.02, 0.07, facing) * smoothstep(0.35, 0.65, shown);
+	float tone = 0.6 * facing + 0.4 * mix(0.35, 0.62, smoothstep(0.28, 0.33, facing));
+	float shade = (LIGHT_IS_DIRECTIONAL ? 0.34 : 0.14) * (1.0 - stroke);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * reach * mix(shade, tone, bright);
 }"""
 
 static var _lit: Shader

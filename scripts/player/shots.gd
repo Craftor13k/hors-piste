@@ -114,7 +114,7 @@ func _flash(at: Vector3) -> void:
 	star.scale_amount_min = 4.0
 	star.scale_amount_max = 7.0
 	star.one_shot = true
-	star.explosiveness = 1.0
+	star.explosiveness = Fx.BURST
 	star.finished.connect(star.queue_free)
 	var smoke := Fx._particles(self, 8, 0.9, 0.35, Color("dfe4ec"), true)
 	smoke.global_position = at
@@ -174,7 +174,7 @@ func _impact(at: Vector3, normal: Vector3, still: bool) -> void:
 	var bits := Fx._particles(self, 16, 0.5, 0.045, Color("f4faff") if level.snowy and normal.y > 0.5 else Color("ffcf8a"))
 	bits.global_position = at + normal * 0.03
 	bits.one_shot = true
-	bits.explosiveness = 1.0
+	bits.explosiveness = Fx.BURST
 	bits.direction = normal
 	bits.spread = 45.0
 	bits.initial_velocity_min = 1.5

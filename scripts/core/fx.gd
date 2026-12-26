@@ -2,6 +2,9 @@ class_name Fx
 extends RefCounted
 ## Particules : gerbes de neige, buée, fumée, flocons.
 
+## Tout part d'un coup, ou presque : à 1, Godot laisse les particules au centre du décor.
+const BURST := 0.95
+
 
 static func _particles(parent: Node3D, amount: int, lifetime: float, size: float, color: Color, soft := false) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
@@ -51,11 +54,22 @@ static func _puff_material() -> StandardMaterial3D:
 	return _puff
 
 
+## Flocons et éclats. Ils ne marquent pas leur distance : l'encrage (Ink) ferait de
+## chaque flocon un point noir.
+const CHUNK := """shader_type spatial;
+render_mode unshaded, depth_draw_never;
+//DAYLIGHT
+void fragment() {
+	ALBEDO = COLOR.rgb * (0.45 + 0.65 * daylight(NORMAL, VIEW_MATRIX));
+	ALPHA = COLOR.a;
+}"""
+
+
 static func _chunk_material() -> ShaderMaterial:
 	if _chunk == null:
-		_chunk = LowPoly.lit()
-		_chunk.set_shader_parameter("raw", true)
-		_chunk.set_shader_parameter("glow", Color(0.12, 0.14, 0.2))
+		_chunk = ShaderMaterial.new()
+		_chunk.shader = Daylight.shader(CHUNK)
+	Daylight.fit(_chunk)
 	return _chunk
 
 
@@ -102,6 +116,35 @@ static func sparkle(parent: Node3D, amount: int, half: Vector3, lifetime := 0.9)
 	colors.add_point(0.6, Color(1.9, 1.05, 0.06))
 	p.color_initial_ramp = colors
 	return p
+
+
+const AROUND := 0.6
+
+
+## Coup critique : des étoiles et des éclats dorés jaillissent de la cible.
+static func critical(parent: Node3D, at: Vector3) -> void:
+	var stars := sparkle(parent, 30, Vector3.ZERO, 0.8)
+	stars.scale_amount_min = 1.4
+	stars.scale_amount_max = 3.2
+	stars.initial_velocity_min = 1.2
+	stars.initial_velocity_max = 3.4
+	var bits := _particles(parent, 26, 0.75, 0.08, Color("ffb300"))
+	bits.scale_amount_curve = _shrink()
+	bits.initial_velocity_min = 2.5
+	bits.initial_velocity_max = 5.5
+	bits.gravity = Vector3(0, -9, 0)
+	for p: CPUParticles3D in [stars, bits]:
+		p.add_to_group("critical")
+		# Autour du corps : dedans, il les cacherait.
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE_SURFACE
+		p.emission_sphere_radius = AROUND
+		p.global_position = at
+		p.direction = Vector3.UP
+		p.spread = 100
+		p.one_shot = true
+		p.explosiveness = BURST
+		p.emitting = true
+		p.finished.connect(p.queue_free)
 
 
 static func _shrink() -> Curve:
@@ -157,7 +200,7 @@ static func explosion(parent: Node3D, pos: Vector3) -> void:
 		var bits := _particles(parent, spec[0], spec[1], spec[2], spec[3])
 		bits.position = pos + Vector3.UP * 0.6
 		bits.one_shot = true
-		bits.explosiveness = 1.0
+		bits.explosiveness = BURST
 		bits.direction = Vector3.UP
 		bits.spread = 85
 		bits.initial_velocity_min = 3.0

@@ -19,6 +19,7 @@ var _prompt := Label.new()
 var _status := Label.new()
 var _black := ColorRect.new()
 var _loading := Label.new()
+var _version := Label.new() ## En bas à gauche, partout.
 var _menu := VBoxContainer.new()
 var _head := VBoxContainer.new() ## Titre et sous-titre, en haut à gauche.
 var _dim := ColorRect.new() ## En pause, assombrit le jeu derrière le menu.
@@ -79,6 +80,9 @@ var editor := TouchEditor.new()
 var _code := ""
 var _paused := false
 var _crosshair := Control.new()
+var _charge := 1.0 ## Celle du prochain coup, telle qu'elle est dessinée.
+var _bar_seen := 0.0
+var _aim_look := []
 var _scope := Scope.new()
 var petals: Petals
 var _touch := Node2D.new()
@@ -316,6 +320,9 @@ func _build_menu() -> void:
 	_vanish.visible = false
 	_vanish.toggled.connect(Net.vanish)
 	_root.add_child(_vanish)
+	_label(_version, Control.PRESET_BOTTOM_LEFT, Vector2(10, -24), 13, HORIZONTAL_ALIGNMENT_LEFT, 90)
+	_version.text = "V%s" % ProjectSettings.get_setting("application/config/version")
+	_version.modulate.a = 0.75
 
 
 ## Deux boutons côte à côte : le menu tient en hauteur sur un téléphone.
@@ -415,6 +422,7 @@ func show_call(from: String, code: String) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.add_theme_font_size_override("font_size", 19)
+	Fonts.glow(label, true)
 	row.add_child(label)
 	for spec: Array in [["Rejoindre", 130], ["Non", 70]]:
 		var button := _button(spec[0], 18)
@@ -521,8 +529,13 @@ func wants_public() -> bool:
 
 func _make_switch(button: CheckButton, letters: int) -> void:
 	button.add_theme_font_size_override("font_size", letters)
-	button.add_theme_color_override("font_outline_color", Color(Fonts.LIGHT, 0.16))
-	button.add_theme_constant_override("outline_size", 14)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
+		button.add_theme_color_override(state, Color.TRANSPARENT)
+	button.draw.connect(func() -> void: # Un bouton n'a pas de texte en relief.
+		var font := button.get_theme_font("font")
+		var at := Vector2(4, (button.size.y + font.get_ascent(letters) - font.get_descent(letters)) / 2.0)
+		Fonts.halo(button, font, at, button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Fonts.LIGHT, 0.8)
+		Fonts.write(button, font, at, button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color.WHITE if button.is_hovered() else GlowButton.PALE))
 	for on: bool in [true, false]:
 		for state: String in (["checked", "checked_mirrored"] if on else ["unchecked", "unchecked_mirrored"]):
 			button.add_theme_icon_override(state, _switch(on))
@@ -666,16 +679,49 @@ func ignore_escape() -> void:
 	_deaf_until = Time.get_ticks_msec() + 350
 
 
-## Petit viseur : un point, qui devient un cercle doré sur un objet utilisable.
+const USE := Color("ffc25c")
+const HIT := Color("ff3b30")
+const BAR := Vector2(46, 5) ## Charge du coup, sous le viseur.
+
+
+## Couleur du viseur : rouge sur quelqu'un qu'on peut taper, dorée sur un objet
+## utilisable, blanche sinon.
+func aim_color() -> Color:
+	var player := hotbar.player if is_instance_valid(hotbar.player) else null
+	if player and not player.foe.is_empty():
+		return HIT
+	return Color.WHITE if _prompt.text.is_empty() else USE
+
+
+## Petit viseur : un point, qui devient un cercle quand il y a quelque chose à faire.
 func _draw_crosshair() -> void:
 	var c := _crosshair.size / 2.0
-	if _prompt.text.is_empty():
+	var color := aim_color()
+	if color == Color.WHITE:
 		_crosshair.draw_circle(c, 3.4, Color(0, 0, 0, 0.55))
 		_crosshair.draw_circle(c, 2.2, Color(1, 1, 1, 0.9))
 	else:
 		_crosshair.draw_arc(c, 11, 0, TAU, 28, Color(0, 0, 0, 0.55), 5.0, true)
-		_crosshair.draw_arc(c, 11, 0, TAU, 28, Color("ffc25c"), 2.6, true)
-		_crosshair.draw_circle(c, 2.6, Color("ffc25c"))
+		_crosshair.draw_arc(c, 11, 0, TAU, 28, color, 2.6, true)
+		_crosshair.draw_circle(c, 2.6, color)
+	if _bar_seen > 0.0:
+		var bar := Rect2(c + Vector2(-BAR.x / 2.0, 20), BAR)
+		var full := _charge >= 1.0
+		_crosshair.draw_rect(bar.grow(2), Color(0.02, 0.03, 0.06, 0.8 * _bar_seen))
+		_crosshair.draw_rect(Rect2(bar.position, Vector2(BAR.x * _charge, BAR.y)), Color(HIT if full else Color.WHITE, _bar_seen))
+
+
+## La barre se remplit après chaque coup, puis s'efface ; elle reste sur une cible.
+func _show_charge(player: Player, dt: float) -> void:
+	_charge = player.charge() if player else 1.0
+	if player and (_charge < 1.0 or not player.foe.is_empty()):
+		_bar_seen = 1.0
+	else:
+		_bar_seen = move_toward(_bar_seen, 0.0, 2.5 * dt)
+	var look := [aim_color(), _charge, _bar_seen]
+	if look != _aim_look:
+		_aim_look = look
+		_crosshair.queue_redraw()
 
 
 func set_status(text: String) -> void:
@@ -710,11 +756,13 @@ func _process(dt: float) -> void:
 	_vanish.visible = Account.admin and ((_menu.visible and not editor.opened) or hotbar.opened)
 	_vanish.set_pressed_no_signal(Net.vanishing)
 	_health.visible = hotbar.visible and not menu_open() and not Net.is_creative(Net.me())
+	_version.visible = not hotbar.opened # L'armure prend sa place.
 	_message_left -= dt
 	_message.modulate.a = clampf(_message_left, 0.0, 1.0)
 	var player := hotbar.player if is_instance_valid(hotbar.player) else null
 	_scope.follow(player if not menu_open() else null, dt)
 	_crosshair.self_modulate.a = 0.0 if _scope.visible else 1.0
+	_show_charge(player, dt)
 	var alive := player != null and player.mode != Player.Mode.DEAD
 	_down.visible = player != null and not alive and not menu_open()
 	if _down.visible:
@@ -814,6 +862,7 @@ func _build_touch() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.add_theme_color_override("font_color", Color.WHITE)
+		label.add_theme_color_override("font_shadow_color", Fonts.side(Color.WHITE))
 		button.add_child(label)
 		_touch.add_child(button)
 	get_viewport().size_changed.connect(_layout_touch)

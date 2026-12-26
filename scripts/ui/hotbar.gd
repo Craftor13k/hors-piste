@@ -161,28 +161,28 @@ func _draw() -> void:
 		draw_rect(panel(), Color(0.05, 0.08, 0.18, 0.75))
 		draw_rect(panel(), Color("8fb4f0", 0.5), false, 1.5)
 		var top := cell(9).position
-		draw_string(font, top + Vector2(0, -44), "Créatif" if catalog_open() else "Inventaire", HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
+		Fonts.write(self, font, top + Vector2(0, -44), "Créatif" if catalog_open() else "Inventaire", HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
 		var help := "Touche un objet pour le recevoir." if catalog_open() else "Glisse tes objets. Hors du cadre, ils sont jetés."
 		var small := 17
 		while small > 10 and font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x > 9 * CELL + 8 * GAP:
 			small -= 1
-		draw_string(font, top + Vector2(0, -16), help, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color("c9d8f4"))
+		Fonts.write(self, font, top + Vector2(0, -16), help, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color("c9d8f4"))
 		if Net.is_creative(Net.me()):
 			var button := creative_button()
 			draw_rect(button, Color("2f6fd0"))
 			draw_rect(button, Color.WHITE, false, 1.5)
-			draw_string(font, button.position + Vector2(0, 28), "Mon sac" if catalog_open() else "Créatif", HORIZONTAL_ALIGNMENT_CENTER, button.size.x, 20)
+			Fonts.write(self, font, button.position + Vector2(0, 28), "Mon sac" if catalog_open() else "Créatif", HORIZONTAL_ALIGNMENT_CENTER, button.size.x, 20)
 		if catalog_open():
 			_draw_catalog(font)
 		elif Game.items.is_empty():
-			draw_string(font, top + Vector2(0, 2 * (CELL + GAP) + 24), "Ton sac est vide pour l'instant.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("ffc25c"))
+			Fonts.write(self, font, top + Vector2(0, 2 * (CELL + GAP) + 24), "Ton sac est vide pour l'instant.", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("ffc25c"))
 		var side := cell(Game.GEAR)
 		Fonts.halo(self, font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Fonts.DARK, 1.6)
-		draw_string(font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c9d8f4"))
+		Fonts.write(self, font, side.position + Vector2(0, -10), "Armure", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c9d8f4"))
 		var second := cell(Game.OFFHAND)
 		var name := "2e main" if Game.touch else "2e main (%s)" % Controls.name_of("swap")
 		Fonts.halo(self, font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, Fonts.DARK, 1.6)
-		draw_string(font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, Color("c9d8f4"))
+		Fonts.write(self, font, second.position + Vector2(-60, -10), name, HORIZONTAL_ALIGNMENT_CENTER, CELL + 70, 13, Color("c9d8f4"))
 	for i in Game.slots.size():
 		# Fermé, l'armure et la seconde main ne se montrent qu'occupées.
 		if i >= 9 and (not opened or (i < Game.GEAR and catalog_open())) and not (i >= Game.GEAR and not Game.slots[i].is_empty()):
@@ -208,12 +208,12 @@ func _draw() -> void:
 			var spot := bar.position + Vector2(0, -36)
 			var state := "Vanish : personne ne te voit" if Net.is_vanished(Net.me()) else "Invisible"
 			Fonts.halo(self, font, spot, state, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Fonts.DARK, 1.6)
-			draw_string(font, spot, state, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Color("b9aeff"))
+			Fonts.write(self, font, spot, state, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 18, Color("b9aeff"))
 	var item: String = Game.slots[Game.selected]
 	if _name_left > 0.0 and not item.is_empty() and not opened:
 		var at := bar.position + Vector2(0, -12)
 		Fonts.halo(self, font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, Fonts.DARK, 1.6 * clampf(_name_left, 0, 1))
-		draw_string(font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, Color(1, 1, 1, clampf(_name_left, 0, 1)))
+		Fonts.write(self, font, at, item, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 20, Color(1, 1, 1, clampf(_name_left, 0, 1)))
 
 
 func _draw_catalog(font: Font) -> void:
@@ -233,7 +233,7 @@ func _draw_catalog(font: Font) -> void:
 		while letters > 8 and lines.any(func(line: String) -> bool: return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > room):
 			letters -= 1
 		for k in lines.size():
-			draw_string(font, box.position + Vector2(CELL + 2, 35 + (k - (lines.size() - 1) / 2.0) * (letters + 3)), lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, letters)
+			Fonts.write(self, font, box.position + Vector2(CELL + 2, 35 + (k - (lines.size() - 1) / 2.0) * (letters + 3)), lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, letters)
 
 
 func _icon(item: String, box: Rect2) -> void:
@@ -308,7 +308,7 @@ func _icon(item: String, box: Rect2) -> void:
 		_ when Game.VEHICLES.has(item):
 			_vehicle_icon(item, c)
 		_:
-			draw_string(get_theme_default_font(), box.position + Vector2(0, 38), item.left(3), HORIZONTAL_ALIGNMENT_CENTER, CELL, 18)
+			Fonts.write(self, get_theme_default_font(), box.position + Vector2(0, 38), item.left(3), HORIZONTAL_ALIGNMENT_CENTER, CELL, 18)
 
 
 func _vehicle_icon(item: String, c: Vector2) -> void:
