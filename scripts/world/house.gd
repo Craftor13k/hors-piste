@@ -12,7 +12,7 @@ const LIT_TIME := 130.0 ## Entre deux coupures.
 const RAIL := 0.7 ## Hauteur des garde-corps : on peut sauter par-dessus.
 
 var maze: Maze
-var santa := Santa.new() ## Celui qui rôde ; en prison, c'est un gardien.
+var santa := _prowler() ## Celui qui rôde ; en prison, c'est un gardien.
 var opened: Dictionary[String, bool] = {}
 var gates: Dictionary[String, Interactable] = {}
 ## Les couleurs du bâtiment.
@@ -24,6 +24,11 @@ var posts := Color("3f2a1e")
 var lamp_color := Color("ffa95a")
 var waxed := true ## Le sol reflète la pièce.
 var cuts := true ## Le courant se coupe de temps en temps.
+var stone := false ## Escaliers et garde-corps en béton et en acier plutôt qu'en bois.
+var needs := {} ## Ce qui s'ouvre avec un objet…
+var amount := {} ## … et combien il en faut, si c'est plus d'un.
+var prompts := {}
+var locks := {} ## Objet -> [verrou, texte une fois retiré, sortie]
 var _storeys: Array[Node3D] = []
 var _leaves: Dictionary[String, Node3D] = {} ## Ce qui pivote à l'ouverture.
 var _traps: Array[Dictionary] = []
@@ -35,6 +40,11 @@ var _glows: Array[Node3D] = [] ## Tout ce qui luit au plafond et aux murs.
 var _air: Environment
 var _quiet := false ## Ouvertures déjà faites avant notre arrivée.
 var _tick := 0
+
+
+## À surcharger : une autre silhouette, une autre allure.
+func _prowler() -> Santa:
+	return Santa.new()
 
 
 func status() -> String:
@@ -174,6 +184,11 @@ func _build_walls(f: int) -> void:
 		Parquet.create(_storeys[f], tiles, Vector2.ONE * Maze.CELL, Maze.CELL / 4)
 
 
+func _grain(wood: String) -> Color:
+	var color := Color(wood)
+	return Color.from_hsv(0.6, 0.12, minf(1.0, color.v * 1.05)) if stone else color
+
+
 ## Garde-corps entre une case où l'on marche et un vide, sauf en haut des marches.
 func _rails(lp: LowPoly, cell: Vector2i, at: Vector3) -> void:
 	if Maze.symbol(cell) in "#_v":
@@ -184,12 +199,12 @@ func _rails(lp: LowPoly, cell: Vector2i, at: Vector3) -> void:
 		var along := Vector3(absi(dir.y), 0, absi(dir.x))
 		var across := Vector3(absi(dir.x), 0, absi(dir.y))
 		var edge := at + Vector3(dir.x, 0, dir.y) * (Maze.CELL / 2 - 0.06)
-		lp.box(along * Maze.CELL + across * 0.12 + Vector3.UP * 0.1, edge + Vector3.UP * RAIL, Color("a5794a"))
-		lp.box(along * Maze.CELL + across * 0.08 + Vector3.UP * 0.06, edge + Vector3.UP * 0.12, Color("7a5236"))
+		lp.box(along * Maze.CELL + across * 0.12 + Vector3.UP * 0.1, edge + Vector3.UP * RAIL, _grain("a5794a"))
+		lp.box(along * Maze.CELL + across * 0.08 + Vector3.UP * 0.06, edge + Vector3.UP * 0.12, _grain("7a5236"))
 		for i in 6:
-			lp.box(Vector3(0.07, RAIL, 0.07), edge + along * ((i - 2.5) * Maze.CELL / 6) + Vector3.UP * RAIL / 2, Color("8a6244") if i % 2 == 0 else Color("7a553a"))
+			lp.box(Vector3(0.07, RAIL, 0.07), edge + along * ((i - 2.5) * Maze.CELL / 6) + Vector3.UP * RAIL / 2, _grain("8a6244") if i % 2 == 0 else _grain("7a553a"))
 		# Tranche du plancher.
-		lp.box(along * Maze.CELL + across * 0.1 + Vector3.UP * 0.3, edge + Vector3.DOWN * 0.12, Color("2c1d15"))
+		lp.box(along * Maze.CELL + across * 0.1 + Vector3.UP * 0.3, edge + Vector3.DOWN * 0.12, _grain("2c1d15"))
 		LowPoly.solid_box(self, along * Maze.CELL + across * 0.14 + Vector3.UP * RAIL, edge + Vector3.UP * RAIL / 2)
 
 
@@ -218,21 +233,21 @@ func _staircase(stair: Array) -> void:
 	for i in STEPS:
 		var top := Maze.STOREY * (i + 1) / STEPS
 		var at := foot + dir * length * (i + 0.5) / STEPS
-		var tone := Color("7a5236") if i % 2 == 0 else Color("6b4730")
+		var tone := _grain("7a5236") if i % 2 == 0 else _grain("6b4730")
 		lp.box((dir.abs() * length / STEPS + side.abs() * (Maze.CELL - 0.12)) + Vector3.UP * 0.12, at + Vector3.UP * (top - 0.06), tone)
-		lp.box((dir.abs() * 0.05 + side.abs() * (Maze.CELL - 0.14)) + Vector3.UP * top, at - dir * length * 0.4 / STEPS + Vector3.UP * top / 2, Color("3f2a1e"))
+		lp.box((dir.abs() * 0.05 + side.abs() * (Maze.CELL - 0.14)) + Vector3.UP * top, at - dir * length * 0.4 / STEPS + Vector3.UP * top / 2, _grain("3f2a1e"))
 		for s: float in [-1.0, 1.0]:
-			lp.box(dir.abs() * length / STEPS + side.abs() * 0.06 + Vector3.UP * top, at + side * s * (Maze.CELL / 2 - 0.05) + Vector3.UP * top / 2, Color("6b4730").darkened(0.1 * (i % 2)))
+			lp.box(dir.abs() * length / STEPS + side.abs() * 0.06 + Vector3.UP * top, at + side * s * (Maze.CELL / 2 - 0.05) + Vector3.UP * top / 2, _grain("6b4730").darkened(0.1 * (i % 2)))
 	for s: float in [-1.0, 1.0]:
 		# Le dessous est fermé : on ne passe pas sous les marches.
 		for k in 4:
 			var tall := Maze.STOREY * (k + 0.5) / 4.0
 			LowPoly.solid_box(self, dir.abs() * length / 4.0 + side.abs() * 0.1 + Vector3.UP * tall, foot + dir * length * (k + 0.5) / 4.0 + side * s * (Maze.CELL / 2 - 0.05) + Vector3.UP * tall / 2)
 		var edge := side * s * (Maze.CELL / 2 - 0.1)
-		lp.rod(foot + edge + Vector3.UP * 0.95, foot + edge + dir * length + Vector3.UP * (Maze.STOREY + 0.95), 0.08, Color("a5794a"))
+		lp.rod(foot + edge + Vector3.UP * 0.95, foot + edge + dir * length + Vector3.UP * (Maze.STOREY + 0.95), 0.08, _grain("a5794a"))
 		# Tranche du plancher, autour de la trémie.
-		lp.box(dir.abs() * length + side.abs() * 0.2 + Vector3.UP * 0.4, foot + edge + dir * length / 2 + Vector3.UP * (HEIGHT + 0.1), Color("2c1d15"))
-	lp.box(side.abs() * Maze.CELL + dir.abs() * 0.12 + Vector3.UP * 0.4, foot + Vector3.UP * (HEIGHT + 0.12), Color("2c1d15"))
+		lp.box(dir.abs() * length + side.abs() * 0.2 + Vector3.UP * 0.4, foot + edge + dir * length / 2 + Vector3.UP * (HEIGHT + 0.1), _grain("2c1d15"))
+	lp.box(side.abs() * Maze.CELL + dir.abs() * 0.12 + Vector3.UP * 0.4, foot + Vector3.UP * (HEIGHT + 0.12), _grain("2c1d15"))
 	lp.node(self)
 	# On monte sur une rampe lisse, sous les marches.
 	var along := (dir * length + Vector3.UP * Maze.STOREY)
@@ -379,11 +394,14 @@ func _text(text: String, at: Transform3D, size: int, color: Color) -> Label3D:
 	label.font_size = size
 	label.pixel_size = 0.004
 	label.modulate = color
+	# De l'encre sur du papier n'a ni lueur ni relief : ils empâtent les lettres.
+	var ink := color.get_luminance() < 0.3
 	label.outline_modulate = Color("1b120c")
-	label.outline_size = 10
+	label.outline_size = 0 if ink else 10
 	label.transform = at
 	add_child(label)
-	Fonts.raise(label)
+	if not ink:
+		Fonts.raise(label)
 	return label
 
 
@@ -530,3 +548,107 @@ func _show_storeys() -> void:
 	# Un corps à terre se devine à travers les murs.
 	for peer in downed:
 		downed[peer].figure.outline(peer != Net.me(), true)
+
+
+# --- Verrous et cachettes -------------------------------------------------------
+
+static func _shuffled(list: Array, rng: RandomNumberGenerator) -> Array:
+	var out := list.duplicate()
+	for i in range(out.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: Variant = out[i]
+		out[i] = out[j]
+		out[j] = swap
+	return out
+
+
+func _try_open(what: String) -> void:
+	var many: int = amount.get(what, 1)
+	if Game.items.count(needs[what]) >= many or Net.is_creative(Net.me()):
+		Net.request("open", [what])
+		return
+	Game.say("Il faut : %s%s." % [needs[what], " ×%d" % many if many > 1 else ""])
+
+
+func _gate(what: String, at: Vector3, size: Vector3, yaw: float) -> void:
+	gates[what] = Interactable.create(self, at, prompts[what], _try_open.bind(what), 2.8, size, yaw)
+
+
+func _leaf(what: String, at: Transform3D, lp: LowPoly, kind := "lit") -> Node3D:
+	var leaf := lp.node(self, Vector3.ZERO, kind)
+	leaf.transform = at
+	_leaves[what] = leaf
+	return leaf
+
+
+## Une grille d'aération vissée au ras du sol.
+func _vent(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var hole := LowPoly.new()
+	hole.box(Vector3(1.1, 0.9, 0.1), Vector3(0, 0.6, 0.02), Color("6c7680"))
+	hole.box(Vector3(0.9, 0.7, 0.06), Vector3(0, 0.6, 0.06), Color("0c0e12"))
+	hole.node(self).transform = xf
+	var grate := LowPoly.new()
+	for i in 6:
+		grate.box(Vector3(0.96, 0.06, 0.04), Vector3(0, -0.32 + i * 0.13, 0), Color("a9b2bc"), Vector3(0.4, 0, 0))
+	for x: float in [-0.5, 0.5]:
+		grate.box(Vector3(0.06, 0.8, 0.05), Vector3(x, 0, 0), Color("8b949e"))
+		for y: float in [-0.36, 0.36]:
+			grate.cyl(0.03, 0.03, 0.03, Vector3(x, y, 0.04), Color("4d555e"), 6, Vector3(PI / 2, 0, 0))
+	_leaf("vent", xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.6, 0.13)), grate)
+	_gate("vent", xf * Vector3(0, 0.65, 0.2), Vector3(1.2, 1.1, 0.35), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.45, 0.45)
+
+
+func _crate(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	for side: float in [-1.0, 1.0]:
+		lp.box(Vector3(0.08, 0.8, 0.9), Vector3(side * 0.6, 0.4, 0.55), Color("a5794a"))
+		lp.box(Vector3(1.2, 0.8, 0.08), Vector3(0, 0.4, 0.55 + side * 0.45), Color("b58856"))
+	lp.box(Vector3(1.2, 0.08, 0.9), Vector3(0, 0.04, 0.55), Color("7a553a"))
+	lp.box(Vector3(1.36, 0.1, 0.06), Vector3(0, 0.42, 1.03), Color("7a553a"), Vector3(0, 0, 0.5))
+	lp.node(self).transform = xf
+	var lid := LowPoly.new()
+	for i in 4:
+		lid.box(Vector3(1.34, 0.06, 0.22), Vector3(0, 0, (i - 1.5) * 0.25), Color("b58856") if i % 2 == 0 else Color("a5794a"))
+	for x: float in [-0.55, 0.55]:
+		lid.box(Vector3(0.1, 0.05, 0.96), Vector3(x, 0.05, 0), Color("8a6244"))
+	_leaf("crate", xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.83, 0.55)), lid)
+	_gate("crate", xf * Vector3(0, 0.5, 0.55), Vector3(1.4, 1.0, 1.1), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.98, 0.7)
+
+
+func _try_out(way: String, left: Array[String]) -> void:
+	if left.is_empty() or left.any(func(item: String) -> bool: return Game.items.has(item)) or Net.is_creative(Net.me()):
+		Net.request("unlock", [way])
+		return
+	Game.noise(player.global_position, 6.0)
+	Game.say("Il manque : " + ", ".join(left.map(func(item: String) -> String: return "%s (%s)" % [item, locks[item][0]])))
+
+
+## Hôte : retire un verrou de cette sortie avec ce que porte ce joueur. Vrai si la
+## voie est libre ; en créatif, elle l'est même avec ses verrous.
+func _force(sender: int, left: Array[String], tools: Array[String]) -> bool:
+	if left.is_empty() or Net.is_creative(sender):
+		return true
+	for index in loot.carried(sender):
+		var item: String = loot.things[index].item
+		if left.has(item):
+			if item not in tools:
+				loot.spend(index)
+			Net.event("unlocked", [item, sender])
+			return false
+	return false
+
+
+## Hôte : ce qu'il faut pour ouvrir, le joueur le porte-t-il ? Ce qui n'est pas un outil est dépensé.
+func _pay(sender: int, what: String, tools: Array[String]) -> bool:
+	var many: int = amount.get(what, 1)
+	var keys := loot.carried(sender).filter(func(index: int) -> bool: return loot.things[index].item == needs[what])
+	if keys.size() < many and not Net.is_creative(sender):
+		return false
+	if needs[what] not in tools:
+		for index: int in keys.slice(0, many):
+			loot.spend(index)
+	return true

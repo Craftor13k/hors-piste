@@ -11,6 +11,7 @@ const PHASES := {
 	"night": preload("res://scripts/world/resort.gd"),
 	"chalet": preload("res://scripts/world/chalet.gd"),
 	"descent": preload("res://scripts/world/descent.gd"),
+	"prison": preload("res://scripts/world/prison.gd"),
 }
 
 const MENU_VIEW := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9968, 0.0799), Vector3(0, -0.0799, 0.9968)), Vector3(0.7, 1.5, 11.5))

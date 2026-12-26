@@ -21,7 +21,8 @@ var maze: Maze
 var active := true
 var puppet := false
 var _path := PackedVector3Array()
-var _figure := Figure.santa()
+var haste := 1.0 ## Pendant une alerte, il presse le pas.
+var _figure: Figure
 var _breath: CPUParticles3D
 var _breath_in := 1.0
 var _prey: Node3D
@@ -39,6 +40,11 @@ var _fall := Vector3.ZERO
 var _strode := 0.0
 var _dazed := 0.0
 var _bow := 0.0 ## 1 : à genoux.
+
+
+## Une autre silhouette : le gardien de la prison.
+func _init(figure: Figure = null) -> void:
+	_figure = figure if figure else Figure.santa()
 
 
 func _ready() -> void:
@@ -301,7 +307,7 @@ func _straight_way(to: Vector3) -> bool:
 
 
 func _follow(dt: float) -> void:
-	var step: float = SPEED[state] * dt
+	var step: float = SPEED[state] * haste * dt
 	var next: Vector3
 	var direct := state == State.CHASE and _unseen == 0.0 and _straight_way(_last_seen)
 	if direct:

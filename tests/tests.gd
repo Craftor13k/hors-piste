@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -195,6 +195,167 @@ func _test_puzzles() -> void:
 	Net.request("dial", [9])
 	Net.request("lever", ["x"])
 	check(level.opened.is_empty(), "les demandes absurdes sont ignorées")
+
+
+## Ce qu'un joueur peut ramasser ou ouvrir, prison comprise, sans jamais tricher sur les portes.
+func _sweep_prison(level: Prison) -> void:
+	var loot := level.loot
+	var reach := func(at: Vector3) -> bool:
+		var way := Prison._behind(Maze.cell_of(at))
+		return way.is_empty() or level.opened.has(way)
+	for i in loot.things.size():
+		if loot.things[i].holder == Loot.LYING and reach.call(loot.things[i].node.global_position) and (level.opened.has("toilet") or level.in_cell(loot.things[i].node.global_position)):
+			Net.request("take", [i])
+	if not level.opened.has("brick"):
+		for i in 3:
+			Net.request("work", ["brick"])
+		return
+	if not level.opened.has("toilet"):
+		for i in 4:
+			Net.request("work", ["toilet"])
+		return
+	for what: String in Prison.NEEDS:
+		if not level.opened.has(what) and (not Prison.HIDEAWAYS.has(what) or reach.call(Maze.world(Maze.find(Prison.HIDEAWAYS[what][0])[0]))):
+			level._try_open(what)
+	for i in 3:
+		Net.request("work", ["bin"])
+	if level.opened.has("office"):
+		Net.request("work", ["drawer"])
+	Net.request("wash", [])
+	level._spin = minf(level._spin, 0.02)
+	Net.request("locker", [level.mine])
+	for i in Prison.SWITCHES:
+		if (level.bits ^ level.wanted) >> i & 1:
+			Net.request("switch", [i])
+	for i in 3:
+		for turn in 10:
+			if level.dials[i] != level.code[i]:
+				Net.request("dial", [i])
+
+
+func _test_prison() -> void:
+	var places := {}
+	for seed_value in 6:
+		Net.level_seed = seed_value * 7919 + 5
+		await _open("prison")
+		var level: Prison = main.level
+		level.santa.active = false
+		level.loot.set_physics_process(false)
+		var before := -1
+		var trips := 0
+		while before != Game.items.size() + level.opened.size() and trips < 20:
+			before = Game.items.size() + level.opened.size()
+			_sweep_prison(level)
+			await _frames(4)
+			trips += 1
+		var lost: Array = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]).map(func(thing: Dictionary) -> String: return thing.item)
+		check(lost.is_empty() and trips > 4, "graine %d : tout s'obtient, en %d tours %s" % [seed_value, trips, lost])
+		places[level.loot.things[5].home] = true
+		level._stuff()
+		check(level.dummy() and not Game.items.has("Drap"), "graine %d : le mannequin est complet" % seed_value)
+		var way: String = ["gate", "roof"][seed_value % 2]
+		for i in 5:
+			level._try_out(way, level.gated if way == "gate" else level.roofed)
+		check(await _in_phase("menu"), "graine %d : on s'évade par %s" % [seed_value, way])
+	check(places.size() > 2, "les objets changent de place")
+
+
+func _test_cell() -> void:
+	Net.level_seed = 4
+	await _open("prison")
+	var level: Prison = main.level
+	level.santa.active = false
+	level.loot.set_physics_process(false)
+	check(level.in_cell(main.player.feet()) and level.missing().is_empty(), "on se réveille en cellule")
+	check(not level.maze.linked(level.spawn().origin, Maze.world(Maze.find("S")[0])), "la cellule est fermée au gardien")
+	level._unscrew()
+	Net.request("work", ["toilet"])
+	check(not level.opened.has("toilet") and level.done.is_empty(), "sans cuillère, les toilettes ne bougent pas")
+	for asked: Array in [["work", ["x"]], ["work", []], ["open", ["x"]], ["open", ["cell"]], ["switch", [9]], ["locker", ["x"]], ["dial", [7]], ["unlock", ["x"]], ["unlock", ["gate"]], ["stuff", []], ["wash", []]]:
+		Net.request(asked[0], asked[1])
+	check(level.opened.is_empty() and level.bits == 0 and level.stuffed.is_empty(), "les demandes absurdes sont ignorées")
+	for i in 3:
+		Net.request("work", ["brick"])
+	Net.request("take", [0])
+	check(Game.items.has("Cuillère"), "la brique cachait la cuillère")
+	for i in 4:
+		level._unscrew()
+	check(level.opened.has("toilet"), "quatre boulons, et les toilettes glissent")
+	level._unscrew()
+	await _frames(20)
+	check(Maze.storey_at(main.player.global_position.y) == 0 and main.player.crouching, "on rampe dans le conduit")
+	Input.action_press("jump")
+	await _frames(12)
+	Input.action_release("jump")
+	check(main.player.global_position.y < 0.3, "sans pouvoir s'y redresser")
+	# Jusqu'à la laverie, pour de vrai.
+	var goal := Maze.world(Vector2i(3, 8))
+	for tick in 1600:
+		var way := level.maze.path(main.player.global_position, goal)
+		var at: Vector3 = main.player.global_position
+		if Vector2(at.x - goal.x, at.z - goal.z).length() < 0.6:
+			break
+		var next: Vector3 = way[0] if not way.is_empty() else goal
+		main.player.rotation.y = atan2(at.x - next.x, at.z - next.z)
+		Game.joystick = Vector2(0, -1)
+		await _frames(2)
+	Game.joystick = Vector2.ZERO
+	check(main.player.global_position.distance_to(goal) < 1.0, "le conduit mène sous la laverie %s" % main.player.global_position)
+	check(level.missing() == [Net.me()], "à l'appel, on nous cherchera")
+	level._crawl(Vector2i(Maze.SHIFT + 3, 8))
+	await _frames(20)
+	check(Maze.storey_at(main.player.global_position.y) == 1 and not main.player.crouching, "on sort par la grille, debout")
+	# L'appel.
+	level.santa.active = true
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 21, 4)))
+	level.roll = 0.02
+	await _frames(4)
+	check(level.alarm > 25.0 and level.santa.state != Santa.State.PATROL, "absent à l'appel : alerte")
+	check(level._beacons.all(func(light: Light3D) -> bool: return light.visible) and level.santa.haste > 1.0, "les lumières rouges clignotent, le gardien presse le pas")
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 21, 4)))
+	level.alarm = 0.0
+	level._crawl(Vector2i(Maze.SHIFT + 2, 2))
+	level.roll = 0.02
+	await _frames(4)
+	check(level.alarm == 0.0 and level.roll > 100.0, "présent à l'appel : rien")
+	check(not level._beacons[0].visible, "les lumières rouges s'éteignent")
+	level._crawl(Vector2i(Maze.SHIFT + 3, 8))
+	for item in Prison.DUMMY:
+		Net.event("packed", [item, 1])
+	level._stuff()
+	level.roll = 0.02
+	await _frames(4)
+	check(level.dummy() and level.alarm == 0.0 and level.roll > 100.0, "le mannequin répond à notre place")
+	# Les caméras.
+	level.santa.active = true
+	level.santa.reset_to(Maze.world(Vector2i(2 * Maze.SHIFT + 20, 9)))
+	level.santa.process_mode = Node.PROCESS_MODE_DISABLED
+	main.player.place(Transform3D(Basis.IDENTITY, Maze.world(Vector2i(Maze.SHIFT + 8, 5)) + Vector3.UP * 0.05))
+	check(await _until(func() -> bool: return level.alarm > 0.0, 700), "une caméra nous filme : alerte")
+	level.alarm = 0.0
+	for i in Prison.SWITCHES:
+		if level.wanted >> i & 1:
+			Net.request("switch", [i])
+	check(level.opened.has("panel"), "les bons interrupteurs coupent les caméras")
+	await _frames(500)
+	check(level.alarm == 0.0, "elles ne filment plus")
+	Net.request("locker", [(level.mine + 1) % 6])
+	check(not level.opened.has("lockers"), "le casier d'un autre reste vide")
+	# Celui qui arrive en cours de route.
+	Net.request("dial", [1])
+	var now := level.snapshot()
+	await _open("prison")
+	level = main.level
+	level.santa.active = false
+	level.restore(1, "state", [now])
+	check(level.opened.has("toilet") and level.opened.has("panel") and level.dummy() and level.dials[1] == 1, "un nouveau venu retrouve la prison telle quelle")
+	# Le gardien.
+	level._crawl(Vector2i(Maze.SHIFT + 12, 5))
+	level.santa.active = true
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 14, 5)))
+	check(await _until(func() -> bool: return level.downed.has(Net.me()) or level.in_cell(main.player.feet()), 300), "le gardien nous attrape")
+	check(await _until(func() -> bool: return level.in_cell(main.player.feet()), 900), "et nous ramène en cellule")
+	check(level.tune().is_empty(), "sans musique : personne n'en a demandé")
 
 
 func _test_story() -> void:
@@ -888,6 +1049,8 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "u_pause", 0.8)
 		main.hud.hide_menu()
 		get_tree().paused = false
+	elif only == "prison":
+		await _prison_shots(folder)
 	elif only == "enigmes":
 		await _open("chalet")
 		main.level.santa.visible = false
@@ -1711,6 +1874,64 @@ func _sniper_shots(folder: String) -> void:
 	await _frames(50)
 	_aim_at(main.player, main.level.santa.global_position + Vector3.UP * 1.1)
 	await _shot(folder, "s_noel")
+
+
+func _prison_shots(folder: String) -> void:
+	Net.level_seed = 4
+	await _open("prison")
+	var level: Prison = main.level
+	level.santa.active = false
+	level.loot.set_physics_process(false)
+	await _frames(20)
+	await _shot(folder, "1_cellule")
+	var look := func(name: String, at: Vector3, to: Vector3) -> void:
+		main.player.place(Transform3D(Basis.IDENTITY, at + Vector3.UP * 0.05))
+		level._show_storeys()
+		await _frames(25)
+		_aim_at(main.player, to)
+		await _shot(folder, name)
+	var face := func(name: String, symbol: String, high := 1.3) -> void:
+		var cell: Vector2i = Maze.find(symbol)[0]
+		var side := Maze.wall_side(cell)
+		var wall := Vector3(side.x, 0, side.y)
+		await look.call(name, Maze.world(cell) - wall * 1.4, Maze.world(cell) + wall * 1.2 + Vector3.UP * high)
+	await look.call("1_toilettes", Maze.world(Vector2i(101, 2)), Maze.world(Vector2i(101, 1)))
+	await face.call("1_brique", "r")
+	for i in 3:
+		Net.request("work", ["brick"])
+	Net.request("take", [0])
+	for i in 4:
+		level._unscrew()
+	for item in Prison.DUMMY:
+		Net.event("packed", [item, 1])
+	level._stuff()
+	await look.call("1_trou", Maze.world(Vector2i(101, 2)) + Vector3(0.4, 0, 0.4), Maze.world(Vector2i(101, 1)))
+	await look.call("1_mannequin", Maze.world(Vector2i(102, 2)), Maze.world(Vector2i(103, 1)) + Vector3.UP * 0.7)
+	await look.call("2_conduit", Maze.world(Vector2i(5, 5)), Maze.world(Vector2i(9, 5)) + Vector3.UP * 0.8)
+	await look.call("2_vapeur", Maze.world(Vector2i(14, 5)) + Vector3.LEFT, Maze.world(Vector2i(16, 5)) + Vector3.UP * 0.8)
+	await look.call("2_grille", Maze.world(Vector2i(3, 9)), Maze.world(Vector2i(3, 8)) + Vector3.UP * 1.3)
+	await look.call("3_couloir", Maze.world(Vector2i(103, 4)), Maze.world(Vector2i(112, 5)) + Vector3.UP * 1.3)
+	level.santa.global_position = Maze.world(Vector2i(109, 4))
+	level.santa.rotation.y = PI / 2
+	level.alarm = 1000.0
+	await look.call("3_alerte", Maze.world(Vector2i(105, 5)), Maze.world(Vector2i(112, 4)) + Vector3.UP * 1.3)
+	level.alarm = 0.0
+	await face.call("4_laverie", "w", 0.8)
+	await face.call("4_casiers", "y")
+	await face.call("4_registre", "q", 1.6)
+	await face.call("4_telephone", "p")
+	await face.call("4_tableau", "e")
+	await face.call("4_poubelle", "f", 0.6)
+	await look.call("4_refectoire", Maze.world(Vector2i(110, 9)), Maze.world(Vector2i(106, 7)) + Vector3.UP * 0.6)
+	await face.call("4_outils", "m", 0.4)
+	await face.call("5_affiche", "o", 1.5)
+	await face.call("5_grille", "X")
+	await look.call("5_toit", Maze.world(Vector2i(220, 3)) + Vector3(0.4, 0, 0.6), Maze.world(Vector2i(220, 2)) + Vector3.UP * 1.9)
+	await look.call("5_etage", Maze.world(Vector2i(202, 6)), Maze.world(Vector2i(212, 5)) + Vector3.UP * 1.2)
+	await look.call("5_bureau_porte", Maze.world(Vector2i(208, 6)), Maze.world(Vector2i(208, 4)) + Vector3.UP * 1.4)
+	level._open("office")
+	await face.call("5_bureau", "d", 0.8)
+	await look.call("5_escalier", Maze.world(Vector2i(109, 9)), Maze.world(Vector2i(106, 10)) + Vector3.UP * 1.5)
 
 
 func _phase_shots(folder: String, only: String) -> void:

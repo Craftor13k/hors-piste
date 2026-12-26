@@ -491,4 +491,4 @@ static func model(item: String) -> LowPoly:
 
 ## Chaque clé a sa couleur, la même que sa serrure.
 static func key_color(item: String) -> Color:
-	return {"Clé du grenier": Color("c46a3a"), "Clé du coffre": Color("6fb7d8"), "Clé principale": Color("d8453a"), "Clé de voiture": Color("aab3bd")}.get(item, Color("e3bf4d"))
+	return {"Clé du grenier": Color("c46a3a"), "Clé du coffre": Color("6fb7d8"), "Clé principale": Color("d8453a"), "Clé de voiture": Color("aab3bd"), "Clé de la grille": Color("5f7fd8"), "Clé du toit": Color("58a65c"), "Clé des cellules": Color("e08a3c"), "Clé du directeur": Color("b06ad0")}.get(item, Color("e3bf4d"))

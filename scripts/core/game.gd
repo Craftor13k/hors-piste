@@ -23,7 +23,7 @@ const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Cl�
 	"Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
-	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde"]
+	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
 ## À poser par terre, eux aussi réservés à l'inventaire créatif.
 const VEHICLES: Array[String] = ["Moto", "Vélo", "Voiture", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.

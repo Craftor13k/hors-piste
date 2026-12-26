@@ -73,6 +73,10 @@ var _leaving := false
 func _init() -> void:
 	super()
 	maze = Maze.of(Maze.CHALET, Maze.CHALET_STAIRS)
+	needs = NEEDS
+	amount = AMOUNT
+	prompts = PROMPTS
+	locks = LOCKS
 
 
 func tune() -> String:
@@ -124,16 +128,6 @@ func _ready() -> void:
 			Game.say("Chaque objet porté fait du bruit quand tu marches…"))
 	_exit()
 	_let_in(Maze.world(Maze.find("S")[0]))
-
-
-static func _shuffled(list: Array, rng: RandomNumberGenerator) -> Array:
-	var out := list.duplicate()
-	for i in range(out.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var swap: Variant = out[i]
-		out[i] = out[j]
-		out[j] = swap
-	return out
 
 
 ## Répartit les objets entre les tables et les cachettes. Renvoie la case de ceux
@@ -427,14 +421,6 @@ func _clue(cell: Vector2i, i: int) -> void:
 	_text(str(code[i]), xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.52, 0.13)), 130, Color("4a3022"))
 
 
-func _try_open(what: String) -> void:
-	var many: int = AMOUNT.get(what, 1)
-	if Game.items.count(NEEDS[what]) >= many or Net.is_creative(Net.me()):
-		Net.request("open", [what])
-		return
-	Game.say("Il faut : %s%s." % [NEEDS[what], " ×%d" % many if many > 1 else ""])
-
-
 ## Ouvre une porte ou une cachette, chez tous les joueurs.
 func _open(what: String) -> void:
 	super(what)
@@ -466,55 +452,6 @@ func _open(what: String) -> void:
 
 
 # --- Les nouvelles cachettes -----------------------------------------------------
-
-func _gate(what: String, at: Vector3, size: Vector3, yaw: float) -> void:
-	gates[what] = Interactable.create(self, at, PROMPTS[what], _try_open.bind(what), 2.8, size, yaw)
-
-
-func _leaf(what: String, at: Transform3D, lp: LowPoly, kind := "lit") -> Node3D:
-	var leaf := lp.node(self, Vector3.ZERO, kind)
-	leaf.transform = at
-	_leaves[what] = leaf
-	return leaf
-
-
-## Une grille d'aération vissée au ras du sol.
-func _vent(cell: Vector2i) -> Vector3:
-	var xf := _against(cell)
-	var hole := LowPoly.new()
-	hole.box(Vector3(1.1, 0.9, 0.1), Vector3(0, 0.6, 0.02), Color("6c7680"))
-	hole.box(Vector3(0.9, 0.7, 0.06), Vector3(0, 0.6, 0.06), Color("0c0e12"))
-	hole.node(self).transform = xf
-	var grate := LowPoly.new()
-	for i in 6:
-		grate.box(Vector3(0.96, 0.06, 0.04), Vector3(0, -0.32 + i * 0.13, 0), Color("a9b2bc"), Vector3(0.4, 0, 0))
-	for x: float in [-0.5, 0.5]:
-		grate.box(Vector3(0.06, 0.8, 0.05), Vector3(x, 0, 0), Color("8b949e"))
-		for y: float in [-0.36, 0.36]:
-			grate.cyl(0.03, 0.03, 0.03, Vector3(x, y, 0.04), Color("4d555e"), 6, Vector3(PI / 2, 0, 0))
-	_leaf("vent", xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.6, 0.13)), grate)
-	_gate("vent", xf * Vector3(0, 0.65, 0.2), Vector3(1.2, 1.1, 0.35), xf.basis.get_euler().y)
-	return xf * Vector3(0, 0.45, 0.45)
-
-
-func _crate(cell: Vector2i) -> Vector3:
-	var xf := _against(cell)
-	var lp := LowPoly.new()
-	for side: float in [-1.0, 1.0]:
-		lp.box(Vector3(0.08, 0.8, 0.9), Vector3(side * 0.6, 0.4, 0.55), Color("a5794a"))
-		lp.box(Vector3(1.2, 0.8, 0.08), Vector3(0, 0.4, 0.55 + side * 0.45), Color("b58856"))
-	lp.box(Vector3(1.2, 0.08, 0.9), Vector3(0, 0.04, 0.55), Color("7a553a"))
-	lp.box(Vector3(1.36, 0.1, 0.06), Vector3(0, 0.42, 1.03), Color("7a553a"), Vector3(0, 0, 0.5))
-	lp.node(self).transform = xf
-	var lid := LowPoly.new()
-	for i in 4:
-		lid.box(Vector3(1.34, 0.06, 0.22), Vector3(0, 0, (i - 1.5) * 0.25), Color("b58856") if i % 2 == 0 else Color("a5794a"))
-	for x: float in [-0.55, 0.55]:
-		lid.box(Vector3(0.1, 0.05, 0.96), Vector3(x, 0.05, 0), Color("8a6244"))
-	_leaf("crate", xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.83, 0.55)), lid)
-	_gate("crate", xf * Vector3(0, 0.5, 0.55), Vector3(1.4, 1.0, 1.1), xf.basis.get_euler().y)
-	return xf * Vector3(0, 0.98, 0.7)
-
 
 ## Un puits couvert, sous le chalet : la manivelle a disparu.
 func _well(cell: Vector2i) -> Vector3:
@@ -761,14 +698,6 @@ func _try_front() -> void:
 	_try_out("front", barred)
 
 
-func _try_out(way: String, left: Array[String]) -> void:
-	if left.is_empty() or left.any(func(item: String) -> bool: return Game.items.has(item)) or Net.is_creative(Net.me()):
-		Net.request("unlock", [way])
-		return
-	Game.noise(player.global_position, 6.0)
-	Game.say("Il manque : " + ", ".join(left.map(func(item: String) -> String: return "%s (%s)" % [item, LOCKS[item][0]])))
-
-
 ## Hôte : valide les demandes des joueurs.
 func ask(sender: int, what: String, args: Array) -> void:
 	var free := Net.is_creative(sender) # En créatif, tout s'ouvre sans rien.
@@ -776,11 +705,7 @@ func ask(sender: int, what: String, args: Array) -> void:
 		"open":
 			if args.size() != 1 or not NEEDS.has(args[0]) or opened.has(args[0]):
 				return
-			var keys := loot.carried(sender).filter(func(index: int) -> bool: return loot.things[index].item == NEEDS[args[0]])
-			if keys.size() >= AMOUNT.get(args[0], 1) or free:
-				if NEEDS[args[0]] not in TOOLS:
-					for index: int in keys.slice(0, AMOUNT.get(args[0], 1)):
-						loot.spend(index)
+			if _pay(sender, args[0], TOOLS):
 				Net.event("opened", [args[0]])
 		"dial":
 			if args[0] is int and args[0] in [0, 1, 2] and not opened.has("safe"):
@@ -816,9 +741,7 @@ func ask(sender: int, what: String, args: Array) -> void:
 		"unlock":
 			if args.size() != 1 or args[0] not in ["front", "garage"] or _leaving:
 				return
-			var left := barred if args[0] == "front" else remaining
-			# En créatif, la porte s'ouvre même avec ses planches et son cadenas.
-			if left.is_empty() or free:
+			if _force(sender, barred if args[0] == "front" else remaining, TOOLS):
 				santa.active = false
 				_leaving = true
 				Net.event("away", [args[0]])
@@ -826,14 +749,6 @@ func ask(sender: int, what: String, args: Array) -> void:
 					await get_tree().create_timer(1.6, false).timeout
 				if is_inside_tree():
 					Net.travel("descent")
-				return
-			for index in loot.carried(sender):
-				var item: String = loot.things[index].item
-				if left.has(item):
-					if item not in TOOLS:
-						loot.spend(index)
-					Net.event("unlocked", [item, sender])
-					return
 
 
 func on_event(sender: int, what: String, args: Array) -> void:
