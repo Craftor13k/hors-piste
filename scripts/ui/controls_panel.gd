@@ -7,6 +7,7 @@ var _buttons: Dictionary[String, Button] = {}
 var _help := Label.new()
 var _sliders: Dictionary[String, HSlider] = {}
 var _grid: GridContainer
+var _mic: Button
 
 
 ## make_button : fabrique de boutons du menu (texte, taille).
@@ -22,6 +23,15 @@ func setup(make_button: Callable) -> void:
 	var percent := func(value: float) -> String: return "%d %%" % roundi(value * 100)
 	_slider("Volume de la musique", "music", 0.0, 1.0, 0.05, percent)
 	_slider("Volume des bruitages", "sfx", 0.0, 1.0, 0.05, percent)
+	_slider("Volume des voix", "voices", 0.0, 1.0, 0.05, percent)
+	_mic = make_button.call("", 17)
+	_mic.custom_minimum_size = Vector2(420, 40)
+	_mic.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	_mic.pressed.connect(func() -> void:
+		Game.mic = ((Game.mic + 1) % 3) as Voice.Mode
+		Game.save_settings()
+		_show_mic())
+	add_child(_mic)
 	var grid := GridContainer.new()
 	_grid = grid
 	grid.columns = 3
@@ -42,6 +52,8 @@ func setup(make_button: Callable) -> void:
 		Game.fov = 75.0
 		Game.music = 1.0
 		Game.sfx = 1.0
+		Game.voices = 1.0
+		Game.mic = Voice.Mode.HOLD
 		Game.save_settings()
 		_wait_for(""))
 	grid.add_child(reset)
@@ -75,6 +87,11 @@ func _slider(title: String, property: String, low: float, high: float, step: flo
 	_sliders[property] = slider
 
 
+## Comment le micro s'ouvre ; un clic passe au réglage suivant.
+func _show_mic() -> void:
+	_mic.text = "Micro :  " + ["maintenir « Parler »", "ouvert dès que je parle", "coupé"][Game.mic]
+
+
 func _label(text: String, width: float) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -88,6 +105,7 @@ func _wait_for(action: String) -> void:
 	waiting = action
 	# Sur téléphone, il n'y a pas de touches à choisir.
 	_grid.visible = not Game.touch
+	_show_mic()
 	for property in _sliders:
 		_sliders[property].value = Game.get(property)
 	if Game.touch:

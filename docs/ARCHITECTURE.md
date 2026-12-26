@@ -167,6 +167,8 @@ Exception : `/op`, `/deop` et `/op list` partent directement de celui qui les ta
 
 Le chat de proximité (`Net.near_chat`) n'est envoyé qu'aux joueurs à moins de `Net.NEAR` mètres : les autres ne reçoivent rien. Chaque phase dit où est un joueur avec `Level.spot()`.
 
+La voix (`scripts/core/voice.gd`) suit la même règle, jusqu'à `Voice.REACH` mètres et huit auditeurs. Paquets de 60 ms à 16 kHz, compressés en ADPCM, envoyés directement aux joueurs proches sur un canal sans garantie ; rien n'est enregistré. Le micro ne s'ouvre qu'à la première prise de parole. Dans un navigateur, la page s'occupe du micro, de la compression et de l'écoute (`PAGE`) : les deux versions de la compression doivent rester identiques.
+
 En survie, l'hôte vérifie avec `Level.armed()` qu'un joueur porte bien l'objet dont il se sert.
 
 Le mode créatif est décidé par l'hôte (`Net.creative`) et s'arrête quand on quitte la partie.
@@ -251,8 +253,8 @@ L'APK est construit et vérifié, mais pas lancé sur un téléphone : cela rest
 1. Augmenter `config/version` dans `project.godot`, puis `version/name` et `version/code` des deux préréglages Android dans `export_presets.cfg`. Refaire `assets/chargement.png`, qui montre le numéro : `godot --path . --resolution 1280x720 res://tests/tests.tscn -- --shots=<dossier> --only=chargement`.
 2. Fusionner dans `main`, puis pousser un tag :
 
-       git tag v0.17.0
-       git push origin v0.17.0
+       git tag v0.18.0
+       git push origin v0.18.0
 
 La release est créée seulement si ces étapes réussissent. Le secret `ANDROID_KEYSTORE_BASE64` contient la clé de signature : la changer obligerait les joueurs à désinstaller le jeu.
 

@@ -24,6 +24,7 @@ const LABELS := {
 	"players": "Liste des joueurs",
 	"chat": "Chat",
 	"near_chat": "Chat de proximité",
+	"talk": "Parler (maintenir)",
 	"pause": "Pause",
 	"slot_1": "Case 1", "slot_2": "Case 2", "slot_3": "Case 3",
 	"slot_4": "Case 4", "slot_5": "Case 5", "slot_6": "Case 6",
@@ -53,6 +54,7 @@ const BASE := {
 	"players": [KEY_P],
 	"chat": [KEY_T],
 	"near_chat": [KEY_Y],
+	"talk": [KEY_H],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
 	"slot_1": [-MOUSE_BUTTON_XBUTTON2],
 	"slot_2": [KEY_SECTION],
