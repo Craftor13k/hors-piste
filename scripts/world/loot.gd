@@ -477,6 +477,8 @@ static func model(item: String) -> LowPoly:
 				lp.box(Vector3(0.26, 0.06, 0.08), Vector3(0.12, 0.04, 0), Color("20242c"))
 				lp.box(Vector3(0.05, 0.09, 0.09), Vector3(0.0, 0.05, 0), Color("ff7a1a"))
 			lp.at(Vector3.ZERO)
+		_ when Things.has(item):
+			Things.build(item, lp)
 		_ when Vehicle.KINDS.has(item):
 			lp = Vehicle.toy(item)
 		_:
@@ -489,4 +491,4 @@ static func model(item: String) -> LowPoly:
 
 ## Chaque clé a sa couleur, la même que sa serrure.
 static func key_color(item: String) -> Color:
-	return {"Clé du grenier": Color("c46a3a"), "Clé du coffre": Color("6fb7d8")}.get(item, Color("e3bf4d"))
+	return {"Clé du grenier": Color("c46a3a"), "Clé du coffre": Color("6fb7d8"), "Clé principale": Color("d8453a"), "Clé de voiture": Color("aab3bd")}.get(item, Color("e3bf4d"))

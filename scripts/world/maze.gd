@@ -1,10 +1,13 @@
 class_name Maze
 extends RefCounted
-## Plan du chalet (trois niveaux) et recherche de chemin.
+## Plan d'un bâtiment à étages (chalet, prison) et recherche de chemin.
 ## #=mur .=sol P=entrée X=sortie S=Père Noël i=objet possible h=armoire b=grelots
 ## /=escalier qui monte _=trémie au-dessus d'un escalier g=porte du grenier
 ## c=coffre k=coffre-fort l=leviers o=tableau de l'ordre 123=chiffres du code
 ## t=grande table v=vide : le palier y forme un balcon au-dessus de l'étage du bas
+## z=planche qui grince C=voiture V=grille d'aération n=caisse clouée w=puits
+## m=machine à jouets r=renne u=armoire électrique a=sapin de Noël q=horloge
+## L=lettre qui donne l'heure. La prison a les siens, voir prison.gd.
 ##
 ## Une case est un Vector2i(x, z). Celles du premier étage commencent à x = 100,
 ## celles du grenier à x = 200 : le reste du jeu n'a pas à connaître les étages.
@@ -12,73 +15,81 @@ extends RefCounted
 const CELL := 2.6
 const STOREY := 3.2 ## Hauteur d'un niveau, plancher compris.
 const SHIFT := 100
-const PLAN: Array[String] = [
-	"###############",
-	"#i..h#..c.#..i#",
-	"#....#....#.S.#",
-	"#..b.........o#",
-	"###.###.####.##",
-	"#h............#",
-	"#.....tt.....X#",
-	"#.............#",
-	"#1...b.......i#",
-	"#..P..h..//#.h#",
-	"###############",
-]
-const FIRST: Array[String] = [
-	"###############",
-	"#i..h##//g...l#",
-	"#....#####....#",
-	"#b............#",
-	"#.............#",
-	"#...vvvvvv...k#",
-	"#h..vvvvvv...i#",
-	"#...vvvvvv....#",
-	"#2..........b.#",
-	"#i..h....__..h#",
-	"###############",
-]
-const ATTIC: Array[String] = [
-	"###############",
-	"#i.....__######",
-	"#.............#",
-	"#..##......b.i#",
-	"#h.#.vv.###..h#",
-	"#..........#.3#",
-	"#..b....h....i#",
-	"###############",
-	"###############",
-	"###############",
-	"###############",
-]
-const PLANS: Array[Array] = [PLAN, FIRST, ATTIC]
+const CHALET: Array[Array] = [[
+	"########################",
+	"#i..h#..c.#..i#.n..#i.m#",
+	"#....#....#.S.#....#...#",
+	"#..b.....z...o#....#...#",
+	"###.###.####.####.###.##",
+	"#h...........a#........#",
+	"#.....tt......#.....CCX#",
+	"#.................z....#",
+	"#1...b.......i#h......i#",
+	"#..P..h..//#.h#r..#.w..#",
+	"########################",
+], [
+	"########################",
+	"#i..h##//g...l#q..#i..h#",
+	"#....#####....#...#....#",
+	"#b.............z..#....#",
+	"#.............#...#....#",
+	"#...vvvvvv...k#...#....#",
+	"#h..vvvvvv...i#.z.##.###",
+	"#...vvvvvv.............#",
+	"#2..........b.#u......i#",
+	"#i..h....__..h#..L...h.#",
+	"########################",
+], [
+	"########################",
+	"#i.....__#######.V...h.#",
+	"#.............#........#",
+	"#..##......b.i...z.....#",
+	"#h.#.vv.###..h#....##..#",
+	"#..........#.3#....#i..#",
+	"#..b....h....i#.b.....h#",
+	"########################",
+	"########################",
+	"########################",
+	"########################",
+]]
 ## Escaliers : première marche, sens de la montée. Deux cases de long.
-const STAIRS: Array[Array] = [[Vector2i(9, 9), Vector2i.RIGHT], [Vector2i(108, 1), Vector2i.LEFT]]
+const CHALET_STAIRS: Array[Array] = [[Vector2i(9, 9), Vector2i.RIGHT], [Vector2i(108, 1), Vector2i.LEFT]]
+const SOLID := "#h_vtaC" ## Cases où l'on ne marche pas.
 const HOLES := "_v" ## Cases sans plancher.
+
+## Le bâtiment en cours. Il n'y en a qu'un à la fois : voir of().
+static var plans: Array[Array] = CHALET
+static var stairs: Array[Array] = CHALET_STAIRS
 
 var graph := AStar3D.new()
 var floors: Array[Vector2i] = []
 
 
+static func of(plan: Array[Array], steps: Array[Array]) -> Maze:
+	plans = plan
+	stairs = steps
+	return Maze.new()
+
+
 func _init() -> void:
-	for f in PLANS.size():
-		for z in PLANS[f].size():
-			for x in PLANS[f][z].length():
+	for f in plans.size():
+		for z in plans[f].size():
+			for x in plans[f][z].length():
 				var cell := Vector2i(f * SHIFT + x, z)
-				if symbol(cell) not in "#h_vt":
+				if symbol(cell) not in SOLID:
 					floors.append(cell)
 					graph.add_point(_id(cell), world(cell))
 	for cell in floors:
 		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
 			if graph.has_point(_id(cell + step)) and not _over_rail(cell, step):
 				graph.connect_points(_id(cell), _id(cell + step))
-	for stair in STAIRS:
+	for stair in stairs:
 		graph.connect_points(_id(stair[0] + stair[1]), _id(top_of(stair)))
 
 
 ## Un escalier se prend par ses bouts, jamais par le côté.
 static func _over_rail(cell: Vector2i, step: Vector2i) -> bool:
-	for stair in STAIRS:
+	for stair in stairs:
 		for tread: Vector2i in [stair[0], stair[0] + stair[1]]:
 			if (cell == tread or cell + step == tread) and step.x * stair[1].x + step.y * stair[1].y == 0:
 				return true
@@ -106,9 +117,9 @@ static func storey(cell: Vector2i) -> int:
 static func symbol(cell: Vector2i) -> String:
 	var f := storey(cell)
 	var x := posmod(cell.x, SHIFT)
-	if f < 0 or f >= PLANS.size() or cell.y < 0 or cell.y >= PLANS[f].size() or x >= PLANS[f][cell.y].length():
+	if f < 0 or f >= plans.size() or cell.y < 0 or cell.y >= plans[f].size() or x >= plans[f][cell.y].length():
 		return "#"
-	return PLANS[f][cell.y][x]
+	return plans[f][cell.y][x]
 
 
 static func world(cell: Vector2i) -> Vector3:
@@ -121,12 +132,12 @@ static func world(cell: Vector2i) -> Vector3:
 
 ## Niveau d'un point, d'après la hauteur des pieds.
 static func storey_at(y: float) -> int:
-	return clampi(floori((y + 0.4) / STOREY), 0, PLANS.size() - 1)
+	return clampi(floori((y + 0.4) / STOREY), 0, plans.size() - 1)
 
 
 ## Escalier où se trouve ce point, [] sinon ; avancée de 0 (bas) à 1 (haut).
 static func _stair(point: Vector3) -> Array:
-	for stair in STAIRS:
+	for stair in stairs:
 		var f := storey(stair[0])
 		if point.y < f * STOREY - 0.6 or point.y > (f + 1) * STOREY + 0.9:
 			continue
@@ -157,10 +168,10 @@ static func cell_of(point: Vector3) -> Vector2i:
 ## Toutes les cases portant ce symbole, du rez-de-chaussée au grenier.
 static func find(wanted: String) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	for f in PLANS.size():
-		for z in PLANS[f].size():
-			for x in PLANS[f][z].length():
-				if PLANS[f][z][x] == wanted:
+	for f in plans.size():
+		for z in plans[f].size():
+			for x in plans[f][z].length():
+				if plans[f][z][x] == wanted:
 					cells.append(Vector2i(f * SHIFT + x, z))
 	return cells
 

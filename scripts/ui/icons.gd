@@ -14,7 +14,7 @@ static func paint(on: Control, item: String, box: Rect2) -> void:
 			on.draw_rect(Rect2(c + Vector2(-13, -6), Vector2(26, 12)), Color("dfe8ea"))
 			on.draw_rect(Rect2(c + Vector2(-19, -8), Vector2(8, 16)), Color("e0ad45"))
 			on.draw_rect(Rect2(c + Vector2(11, -8), Vector2(8, 16)), Color("e0ad45"))
-		"Clé du garage", "Clé du grenier", "Clé du coffre":
+		"Clé du garage", "Clé du grenier", "Clé du coffre", "Clé principale", "Clé de voiture":
 			var metal := Loot.key_color(item)
 			on.draw_arc(c + Vector2(-10, 0), 7, 0, TAU, 20, metal, 4.0, true)
 			on.draw_line(c + Vector2(-3, 0), c + Vector2(18, 0), metal, 4.0)
@@ -87,6 +87,8 @@ static func paint(on: Control, item: String, box: Rect2) -> void:
 				on.draw_circle(c + Vector2(0, 3), 11.0, Color(Fireflies.GLOW, 0.3))
 				for spot: Vector2 in [Vector2(-5, 7), Vector2(4, 1), Vector2(-2, -3), Vector2(6, 10)]:
 					on.draw_circle(c + spot, 2.4, Fireflies.GLOW)
+		_ when Things.has(item):
+			Things.icon(on, item, c)
 		_ when Game.VEHICLES.has(item):
 			_vehicle(on, item, c)
 		_:

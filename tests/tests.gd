@@ -10,7 +10,7 @@ extends Node
 ## Avec --shots=<dossier> (sans --headless), enregistre une image par phase.
 
 const MainScene := preload("res://scenes/main.tscn")
-const IN_CHALET := 6 ## Objets posés ou enfermés dans le chalet : trois, deux clés et le sniper.
+const IN_CHALET := 20 ## Objets posés ou enfermés dans le chalet.
 
 var failures := 0
 var main: Node
@@ -54,8 +54,13 @@ func _ready() -> void:
 				await call("_test_" + name)
 		print("ECHECS : %d" % failures)
 	# Un son en cours à la sortie serait compté comme une fuite de mémoire.
-	main.jukebox.queue_free()
-	await _frames(20)
+	for voice: AudioStreamPlayer in [main.jukebox._now, main.jukebox._before, main.jukebox._click, main.jukebox._tap]:
+		voice.stop()
+		voice.stream = null
+	main.jukebox.set_process(false)
+	for i in 10:
+		OS.delay_msec(20)
+		await get_tree().process_frame
 	get_tree().quit(1 if failures > 0 else 0)
 
 
@@ -91,9 +96,9 @@ func _release() -> void:
 
 func _test_maze() -> void:
 	var maze := Maze.new()
-	for plan in Maze.PLANS:
-		check(plan.size() == Maze.PLAN.size() and plan.all(func(row: String) -> bool: return row.length() == Maze.PLAN[0].length()), "étage aux bonnes dimensions")
-	for stair in Maze.STAIRS:
+	for plan in Maze.plans:
+		check(plan.size() == Maze.plans[0].size() and plan.all(func(row: String) -> bool: return row.length() == Maze.plans[0][0].length()), "étage aux bonnes dimensions")
+	for stair in Maze.stairs:
 		var up: Vector2i = stair[0] + Vector2i(Maze.SHIFT, 0)
 		check(Maze.symbol(stair[0]) == "/" and Maze.symbol(stair[0] + stair[1]) == "/" and Maze.symbol(up) == "_" and Maze.symbol(up + stair[1]) == "_" and maze.walkable(Maze.top_of(stair)), "escalier %s sous sa trémie" % stair[0])
 	for cell in maze.floors:
@@ -115,43 +120,61 @@ func _test_maze() -> void:
 	check(not maze.linked(start, Maze.world(Maze.find("3")[0])), "le grenier est fermé au début")
 
 
-## Un joueur idéal, qui n'utilise que ce qu'il peut atteindre, doit pouvoir finir.
+## Un joueur idéal, qui n'utilise que ce qu'il peut atteindre, doit pouvoir finir, et
+## par chacune des deux sorties.
 func _test_puzzles() -> void:
 	var places := {}
-	for seed_value in 12:
+	var hidden := {}
+	for seed_value in 8:
 		Net.level_seed = seed_value * 7919
 		await _open("chalet")
 		var level: Node = main.level
 		level.santa.active = false
 		var loot: Loot = level.loot
+		loot.set_physics_process(false)
 		var maze: Maze = level.maze
 		var start: Vector3 = level.spawn().origin
-		var near := func(at: Vector3) -> bool: return maze.linked(start, at)
+		var near := func(at: Vector3) -> bool: return maze.linked(start, at) or maze.linked(start, Maze.world(maze.beside(Maze.cell_of(at))))
 		var spot := func(symbol: String) -> Vector3: return Maze.world(Maze.find(symbol)[0])
-		var order: Array[String] = []
-		for turn in 12:
+		var trips := 0
+		for turn in 14:
+			var before: int = Game.items.size() + level.opened.size()
 			for i in loot.things.size():
 				if loot.things[i].holder == Loot.LYING and near.call(loot.things[i].node.global_position):
 					Net.request("take", [i])
-					order.append(loot.things[i].item)
-			if Game.items.has("Clé du grenier") and near.call(spot.call("g") + Vector3.RIGHT * Maze.CELL):
-				level._try_open("attic")
-			if Game.items.has("Clé du coffre") and near.call(spot.call("c")):
-				level._try_open("chest")
+			for what: String in level.NEEDS:
+				var home: Vector3 = spot.call("g") + Vector3.RIGHT * Maze.CELL if what == "attic" else spot.call(level.HIDEAWAYS[what][0])
+				if near.call(home) and not level.opened.has(what):
+					level._try_open(what)
 			if near.call(spot.call("o")) and near.call(spot.call("l")) and not level.opened.has("levers"):
 				for i: int in level.order:
 					Net.request("lever", [i])
+			if near.call(spot.call("L")) and near.call(spot.call("q")):
+				while not level.opened.has("clock"):
+					Net.request("wind", [])
 			if near.call(spot.call("k")) and ["1", "2", "3"].all(func(n: String) -> bool: return near.call(spot.call(n))) and not level.opened.has("safe"):
 				for i in 3:
 					while level.dials[i] != level.code[i] and not level.opened.has("safe"):
 						Net.request("dial", [i])
 			await _frames(1)
-		check(order.size() == level.LOCKS.size() + 3 and near.call(spot.call("X")), "graine %d : tout s'obtient %s" % [seed_value, order])
-		for i in 3:
+			if Game.items.size() + level.opened.size() != before:
+				trips += 1
+		var lost: Array = loot.things.filter(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]).map(func(thing: Dictionary) -> String: return thing.item)
+		check(lost.is_empty() and level.opened.size() == 12 and trips >= 3, "graine %d : tout s'obtient, en %d tours %s" % [seed_value, trips, lost])
+		for i in 8:
 			level._try_exit()
-		check(level.remaining.is_empty(), "graine %d : la sortie s'ouvre" % seed_value)
+		check(level.remaining.is_empty(), "graine %d : le garage et la voiture sont prêts" % seed_value)
+		for i in 5:
+			level._try_front()
+		check(level.barred.is_empty(), "graine %d : la porte d'entrée est libre" % seed_value)
+		if seed_value % 2 == 0:
+			level._try_front()
+		else:
+			level._try_exit()
+		check(await _in_phase("descent"), "graine %d : on sort par %s" % [seed_value, "la porte" if seed_value % 2 == 0 else "le garage"])
 		places[loot.things[3].home] = true
-	check(places.size() > 2, "les clés changent de place (%d)" % places.size())
+		hidden[level.inside.safe] = true
+	check(places.size() > 2 and hidden.size() > 2, "les objets changent de place (%d, %d)" % [places.size(), hidden.size()])
 	# Un mauvais ordre de leviers remonte tout et prévient le Père Noël.
 	await _open("chalet")
 	var level: Node = main.level
@@ -160,6 +183,13 @@ func _test_puzzles() -> void:
 	check(level.pulled.is_empty() and level.santa.state == Santa.State.INVESTIGATE, "mauvais levier : remise à zéro et bruit")
 	level._try_open("chest")
 	check(not level.opened.has("chest"), "sans clé, le coffre reste fermé")
+	Net.event("packed", ["Engrenage", 1])
+	level._try_open("machine")
+	check(not level.opened.has("machine"), "un seul engrenage ne suffit pas")
+	level.santa.reset_to(Maze.world(Vector2i(Maze.SHIFT + 6, 4)))
+	Net.event("thrown", [level.loot.held(1, "Engrenage"), level.santa.global_position + Vector3(3, 0, 0), Vector3.ZERO])
+	check(level.santa.state == Santa.State.INVESTIGATE, "un objet jeté l'attire")
+	Net.request("unlock", ["n'importe où"])
 	main._on_shared(1, "x", [])
 	Net.request("open", ["n'importe quoi"])
 	Net.request("dial", [9])
@@ -283,9 +313,9 @@ func _test_chalet() -> void:
 	check(await _until(func() -> bool: return absf(santa.global_position.y) < 0.2, 60 * 25), "il descend un escalier (y=%.1f)" % santa.global_position.y)
 	santa.active = false
 	level._wake_all(3)
-	for item: String in level.LOCKS:
-		level.loot.reveal(Game.ITEMS.find(item))
-		Net.request("take", [Game.ITEMS.find(item)])
+	for i in 3:
+		level.loot.reveal(i)
+		Net.request("take", [i])
 	check(Game.items.size() == 3, "les trois objets sont ramassés")
 	# Ouïe : un bruit proche attire, un bruit lointain non.
 	santa.reset_to(Maze.world(Vector2i(8, 7)))
@@ -315,10 +345,9 @@ func _test_chalet() -> void:
 	await _frames(3)
 	check(player.global_position.distance_to(level.spawn().origin) < 1.5, "retour à l'entrée après capture")
 	santa.active = false
-	for i in 3:
-		Net.request("take", [i])
+	_take_all()
 	check(await _walk_to(Maze.world(Maze.find("X")[0])), "la porte du garage est accessible")
-	for i in 4:
+	for i in 9:
 		level._try_exit()
 	await _frames(3)
 	check(main.phase == "descent", "l'évasion mène à la descente")
@@ -674,6 +703,33 @@ func _screenshots(folder: String) -> void:
 		await _shot(folder, "u_pause", 0.8)
 		main.hud.hide_menu()
 		get_tree().paused = false
+	elif only == "enigmes":
+		await _open("chalet")
+		main.level.santa.visible = false
+		main.level.santa.process_mode = Node.PROCESS_MODE_DISABLED
+		main.level.loot.set_physics_process(false)
+		for done: bool in [false, true]:
+			for spot: Array in [["V", "e_grille"], ["n", "e_caisse"], ["w", "e_puits"], ["m", "e_machine"], ["r", "e_renne"], ["u", "e_armoire"], ["a", "e_sapin"], ["q", "e_horloge"], ["L", "e_lettre"]]:
+				var cell: Vector2i = Maze.find(spot[0])[0]
+				var side := Maze.wall_side(cell)
+				var from := Maze.world(main.level.maze.beside(cell)) if spot[0] == "a" else Maze.world(cell) - Vector3(side.x, 0, side.y) * 1.3
+				if spot[0] == "a":
+					side = Vector2i(cell - main.level.maze.beside(cell))
+					from -= Vector3(side.x, 0, side.y) * 0.8
+				main.player.place(Transform3D(Basis(Vector3.UP, atan2(-side.x, -side.y)), from + Vector3.UP * 0.05))
+				main.player._pitch = -0.12
+				await _shot(folder, spot[1] + ("_ouvert" if done else ""))
+			if not done:
+				for what: String in main.level.HIDEAWAYS:
+					Net.event("opened", [what])
+				await _frames(4)
+		main.player.place(Transform3D(Basis(Vector3.UP, PI), main.level.spawn().origin + Vector3(0, 0.05, -1.6)))
+		await _shot(folder, "e_entree")
+		main.player.place(Transform3D(Basis(Vector3.UP, -PI / 2 - 0.35), Maze.world(Vector2i(16, 5)) + Vector3(0, 0.05, 0.4)))
+		await _shot(folder, "e_garage")
+		main.level._drive_off()
+		await get_tree().create_timer(1.0).timeout
+		await _shot(folder, "e_depart")
 	elif only == "sacs":
 		await _open("ski")
 		for spec: Array in [["Pile", 7], ["Marteau", 1], [Game.JAR, 3], ["Clé du garage", 1], ["Casque", 1]]:
@@ -2376,9 +2432,9 @@ func _test_net(hosting: bool, online: bool) -> void:
 	else:
 		_take_all()
 		await _until(func() -> bool: return Game.items.size() == IN_CHALET, 600)
-		for i in 3:
+		for i in 8:
 			level._try_exit()
-			await get_tree().create_timer(0.3).timeout
+			await get_tree().create_timer(0.2).timeout
 	check(await _until(func() -> bool: return level.remaining.is_empty(), 900), "les serrures s'ouvrent chez les deux")
 	if not hosting:
 		level._try_exit()
@@ -2802,7 +2858,12 @@ func _test_hotbar() -> void:
 	main.level.santa.active = false
 	var bar: Hotbar = main.hud.hotbar
 	check(bar.visible and bar.cell(0).position.x > 0 and absf(bar.cell(0).position.x + bar.cell(8).end.x - bar.size.x) < 1.0, "neuf cases centrées en bas")
-	_take_all()
+	for i in 6:
+		main.level.loot.reveal(i)
+		Net.request("take", [i])
+	for i in range(6, IN_CHALET): # Le reste ne doit pas être ramassé en passant.
+		main.level.loot.things[i].holder = Loot.USED
+		main.level.loot._refresh(i)
 	await _frames(2)
 	check(Game.slots[0] == "Pied-de-biche" and Game.slots[2] == "Clé du garage", "les objets remplissent la barre")
 	Input.action_press("players")
@@ -2858,7 +2919,7 @@ func _test_hotbar() -> void:
 	bar.open()
 	main._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	check(not bar.opened and not main.hud.menu_open(), "le bouton Retour d'Android aussi")
-	check(Game.items.size() == IN_CHALET and Game.use_item("Pied-de-biche") and Game.items.size() == IN_CHALET - 1, "un objet rangé dans le sac reste utilisable")
+	check(Game.items.size() == 6 and Game.use_item("Pied-de-biche") and Game.items.size() == 5, "un objet rangé dans le sac reste utilisable")
 	var player: Player = main.player
 	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05))
 	Input.action_press("forward")
@@ -3904,7 +3965,7 @@ func _test_creative() -> void:
 	for i in 3:
 		level._try_exit()
 		await _frames(2)
-	check(level.remaining.is_empty() and Game.items.has("Clé du grenier") and not Game.items.has("Pied-de-biche") and not Game.items.has("Clé du garage"), "les objets reçus ouvrent la sortie")
+	check(level.remaining.size() == 5 and Game.items.has("Clé du grenier") and Game.items.has("Pied-de-biche") and not Game.items.has("Clé du garage"), "les objets reçus ouvrent la sortie")
 	# Sans clé, en créatif seulement ; réanimation immédiate.
 	Game.clear_items()
 	level._try_open("attic")
@@ -3970,7 +4031,7 @@ func _test_portals() -> void:
 	await _frames(3)
 	click.button_index = MOUSE_BUTTON_LEFT
 	player._unhandled_input(click)
-	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(11, 7)) + Vector3.UP * 0.05))
+	player.place(Transform3D(Basis(Vector3.UP, -PI / 2), Maze.world(Vector2i(11, 6)) + Vector3.UP * 0.05))
 	await _frames(20)
 	player.target = null
 	click.button_index = MOUSE_BUTTON_RIGHT
@@ -4795,7 +4856,7 @@ func _test_gates() -> void:
 	level._try_open("attic")
 	level._try_open("chest")
 	check(["safe", "levers", "attic", "chest"].all(func(what: String) -> bool: return level.opened.has(what)), "en créatif, un geste ouvre le coffre-fort, les leviers, le grenier et le coffre")
-	check(level.remaining.size() == level.LOCKS.size(), "la porte du garage a encore ses planches, son fusible et sa serrure")
+	check(level.remaining.size() + level.barred.size() == level.LOCKS.size(), "la porte du garage a encore ses planches, son fusible et sa serrure")
 	level._try_exit()
 	check(await _in_phase("descent"), "elle s'ouvre quand même")
 	await _open("chalet")

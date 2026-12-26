@@ -1,63 +1,78 @@
-extends Level
-## Le chalet-labyrinthe, sur trois niveaux : trouver trois objets, ouvrir le
-## garage, survivre. L'hôte décide des ramassages, des serrures et des captures.
+extends House
+## Le chalet du Père Noël, sur trois niveaux. Deux sorties, au choix : la porte
+## d'entrée et ses cinq verrous, ou le garage et la voiture à réparer. L'hôte décide
+## des ramassages, des serrures et des captures.
 ##
-## D'où vient chaque objet (les tests vérifient que tout reste faisable) :
-##   Clé du grenier   posée au rez-de-chaussée
-##   Clé du coffre    posée au grenier, derrière la porte de la Clé du grenier
-##   Fusible          dans le coffre (Clé du coffre)
-##   Pied-de-biche    dans le placard aux leviers ; l'ordre est sur un tableau
-##   Clé du garage    dans le coffre-fort ; un chiffre du code à chaque niveau
+## Vingt objets changent de place à chaque partie (_deal) : neuf sont posés sur des
+## tables, onze enfermés dans des cachettes, chacune avec son énigme. Un tirage n'est
+## gardé que si tout peut s'obtenir ; les tests le vérifient en jouant.
 
-const HEIGHT := 3.0
-const SYNC_EVERY := 4 ## Position du Père Noël toutes les 4 images (15 Hz).
-## Objet requis -> [verrou, texte une fois retiré]
+## Objet requis -> [verrou, texte une fois retiré, sortie]
 const LOCKS := {
-	"Pied-de-biche": ["les planches", "Les planches cèdent dans un craquement !"],
-	"Fusible": ["le boîtier électrique", "Le moteur de la porte ronronne."],
-	"Clé du garage": ["le cadenas", "Le cadenas tombe."],
+	"Marteau": ["les planches", "Les clous sautent, les planches tombent.", "front"],
+	"Pince coupante": ["le fil de l'alarme", "Clic. L'alarme ne sonnera plus.", "front"],
+	"Tournevis": ["la plaque vissée", "La plaque de fer se décroche.", "front"],
+	"Pile": ["le verrou électrique", "Le verrou s'allume en vert et se retire.", "front"],
+	"Clé principale": ["la serrure", "La serrure tourne.", "front"],
+	"Pied-de-biche": ["la barre du garage", "La barre cède dans un craquement !", "garage"],
+	"Fusible": ["le boîtier électrique", "Le moteur de la porte ronronne.", "garage"],
+	"Clé du garage": ["le cadenas", "Le cadenas tombe.", "garage"],
+	"Clé à molette": ["la roue desserrée", "La roue est bien serrée.", "garage"],
+	"Batterie": ["la batterie manquante", "La batterie est branchée.", "garage"],
+	"Bougie": ["la bougie du moteur", "La bougie est en place.", "garage"],
+	"Bidon d'essence": ["le réservoir vide", "Le plein est fait.", "garage"],
+	"Clé de voiture": ["le contact", "Le moteur tousse… et démarre !", "garage"],
 }
-## Ce qui s'ouvre avec une clé, et ce que contient chaque cachette.
-const NEEDS := {"attic": "Clé du grenier", "chest": "Clé du coffre"}
-const GIVES := {"chest": "Fusible", "safe": "Clé du garage", "levers": "Pied-de-biche"}
-const OPENED := {
-	"attic": "La porte du grenier est ouverte.",
-	"chest": "Le coffre s'ouvre : il y a un fusible !",
-	"safe": "Clac ! Le coffre-fort s'ouvre : une clé !",
-	"levers": "Un placard s'ouvre : un pied-de-biche !",
+## Ce qui s'ouvre avec un objet, et combien il en faut.
+const NEEDS := {"attic": "Clé du grenier", "chest": "Clé du coffre", "vent": "Tournevis", "crate": "Pied-de-biche", "well": "Manivelle", "machine": "Engrenage", "deer": "Carotte", "cupboard": "Pince coupante", "tree": "Boule de Noël"}
+const AMOUNT := {"machine": 2}
+## Un outil resservira : il ne se perd pas. Le reste part avec ce qu'il ouvre.
+const TOOLS: Array[String] = ["Marteau", "Pince coupante", "Tournevis", "Pied-de-biche", "Clé à molette", "Manivelle"]
+## Chaque cachette, sa case dans le plan, et ce qu'on lit une fois ouverte.
+const HIDEAWAYS := {
+	"chest": ["c", "Le coffre s'ouvre."],
+	"safe": ["k", "Clac ! Le coffre-fort s'ouvre."],
+	"levers": ["l", "Un placard s'ouvre sous les leviers."],
+	"vent": ["V", "La grille d'aération tombe."],
+	"crate": ["n", "La caisse est ouverte."],
+	"well": ["w", "Le seau remonte : il y a quelque chose dedans."],
+	"machine": ["m", "La machine à jouets se remet en marche !"],
+	"deer": ["r", "Le renne croque la carotte et s'écarte."],
+	"cupboard": ["u", "Le fil est coupé, l'armoire s'ouvre."],
+	"tree": ["a", "Le sapin s'illumine ! Quelque chose tombe des branches."],
+	"clock": ["q", "L'horloge sonne, et son ventre s'ouvre."],
 }
+const PROMPTS := {"attic": "Ouvrir la porte du grenier", "chest": "Ouvrir le coffre", "vent": "Dévisser la grille", "crate": "Forcer la caisse", "well": "Remonter le seau", "machine": "Réparer la machine à jouets", "deer": "Nourrir le renne", "cupboard": "Couper le fil de l'armoire", "tree": "Décorer le sapin"}
+## Les objets du chalet. L'ordre compte : c'est leur numéro dans Loot.
+const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", "Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture", "Manivelle", "Engrenage", "Engrenage", "Carotte", "Boule de Noël"]
+const ATTIC_KEY := 3 ## Toujours posée au rez-de-chaussée.
 const LEVER_COLORS: Array[Color] = [Color("d8453a"), Color("3f8fd2"), Color("f0b62e"), Color("58a65c")]
-const FIRST_CUT := 80.0 ## Secondes avant la première coupure de courant.
-const DARK_TIME := 45.0
-const LIT_TIME := 130.0 ## Entre deux coupures.
-const SPECIAL := "/_gcklo123vt"
-const RAIL := 0.7 ## Hauteur des garde-corps : on peut sauter par-dessus.
+const SPECIAL := "/_gcklo123vtVnwmruaqLCz"
 
-var maze := Maze.new()
-var santa := Santa.new()
-var remaining: Array[String] = []
+var remaining: Array[String] = [] ## Ce qui bloque encore le garage et la voiture…
+var barred: Array[String] = [] ## … et la porte d'entrée.
 var exit_door: Interactable
-var opened: Dictionary[String, bool] = {}
+var front_door: Interactable
+var inside: Dictionary[String, int] = {} ## Cachette -> numéro de l'objet.
 var code: Array[int] = [] ## Les trois chiffres du coffre-fort.
 var order: Array[int] = [] ## Les leviers, dans l'ordre où les baisser.
 var dials: Array[int] = [0, 0, 0]
 var pulled: Array[int] = []
-var gates: Dictionary[String, Interactable] = {}
-var _storeys: Array[Node3D] = []
-var _leaves: Dictionary[String, Node3D] = {} ## Ce qui pivote à l'ouverture.
+var hour := 12 ## Ce que montre l'horloge…
+var supper := 0 ## … et l'heure qu'il faut lui donner, écrite dans la lettre.
 var _attic_wall: StaticBody3D
 var _digits: Array[Label3D] = []
 var _handles: Array[Node3D] = []
-var _traps: Array[Dictionary] = []
+var _hand: Node3D ## L'aiguille de l'horloge.
 var _lock_nodes: Dictionary[String, Node3D] = {}
-var _lights: Array[OmniLight3D] = []
-var _attic_holes: Array[Vector3] = []
-var _catching := false
-var _power := FIRST_CUT ## Hôte : secondes avant la prochaine coupure, ou avant le retour du courant.
-var _glows: Array[Node3D] = [] ## Tout ce qui luit au plafond et aux murs.
-var _air: Environment
-var _quiet := false ## Ouvertures déjà faites avant notre arrivée.
-var _tick := 0
+var _shutter: Node3D
+var _car: Node3D
+var _leaving := false
+
+
+func _init() -> void:
+	super()
+	maze = Maze.of(Maze.CHALET, Maze.CHALET_STAIRS)
 
 
 func tune() -> String:
@@ -73,67 +88,104 @@ func spawn_offset(slot: int) -> Vector3:
 	return Vector3([0.0, 0.8, -0.8, 1.6][slot % 4], 0, 0)
 
 
-func status() -> String:
-	return "Chances : %s\n%s" % ["• ".repeat(Game.chances), ["Rez-de-chaussée", "1er étage", "Grenier"][Maze.storey_at(player.global_position.y)]]
-
-
 func _ready() -> void:
-	remaining.assign(LOCKS.keys())
+	for item: String in LOCKS:
+		(barred if LOCKS[item][2] == "front" else remaining).append(item)
 	_air = sky(Color("05060a"), Color("1c2236"), 1.05, Color("0c0e17"), 0.02)
-	for f in Maze.PLANS.size():
-		var storey := Node3D.new()
-		add_child(storey)
-		_storeys.append(storey)
-		_build_walls(f)
-		_build_lights(f)
+	_raise()
+	for f in Maze.plans.size():
 		_decorate(f)
-	for stair in Maze.STAIRS:
-		_staircase(stair)
-	for cell: Vector2i in Maze.find("_") + Maze.find("v"):
-		if Maze.storey(cell) == 2:
-			_attic_holes.append(Maze.world(cell))
 	_front_door()
 	_dining_table()
-	for cell in Maze.find("h"):
-		_wardrobe(cell)
-	for cell in Maze.find("b"):
-		_bell_trap(Maze.world(cell))
 	# Même tirage chez tous les joueurs grâce à la graine de l'hôte.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Net.level_seed
 	code = [rng.randi_range(1, 9), rng.randi_range(0, 9), rng.randi_range(0, 9)]
-	order = [0, 1, 2, 3]
-	for i in range(3, 0, -1):
-		var j := rng.randi_range(0, i)
-		var swap := order[i]
-		order[i] = order[j]
-		order[j] = swap
+	supper = rng.randi_range(2, 11)
+	order.assign(_shuffled([0, 1, 2, 3], rng))
 	_attic_door(Maze.find("g")[0])
-	var homes := {"levers": _lever_wall(Maze.find("l")[0]), "chest": _chest(Maze.find("c")[0]), "safe": _safe(Maze.find("k")[0])}
+	var homes := {
+		"levers": _lever_wall(Maze.find("l")[0]), "chest": _chest(Maze.find("c")[0]), "safe": _safe(Maze.find("k")[0]),
+		"vent": _vent(Maze.find("V")[0]), "crate": _crate(Maze.find("n")[0]), "well": _well(Maze.find("w")[0]),
+		"machine": _machine(Maze.find("m")[0]), "deer": _deer(Maze.find("r")[0]), "cupboard": _cupboard(Maze.find("u")[0]),
+		"tree": _tree(Maze.find("a")[0]), "clock": _clock(Maze.find("q")[0])}
 	_order_painting(Maze.find("o")[0])
+	_letter(Maze.find("L")[0])
 	for i in 3:
 		_clue(Maze.find(str(i + 1))[0], i)
-	# Même ordre que Game.ITEMS : les numéros servent aux commandes.
-	for item: String in LOCKS:
-		loot.add(item, homes[GIVES.find_key(item)], Loot.HIDDEN)
-	var taken: Array[Vector3] = []
-	for spec: Array in [["Clé du grenier", 0], ["Clé du coffre", 2]]:
-		var spots := Maze.find("i").filter(func(cell: Vector2i) -> bool: return Maze.storey(cell) == spec[1])
-		var at := Maze.world(spots[rng.randi_range(0, spots.size() - 1)])
-		_table(at)
-		loot.add(spec[0], at + Vector3.UP * 0.78)
-		taken.append(at)
+	var spots := _deal(rng)
+	for cell in Maze.find("i"):
+		_table(Maze.world(cell))
+	for i in ITEMS.size():
+		var home: Variant = inside.find_key(i)
+		loot.add(ITEMS[i], homes[home] if home else Maze.world(spots[i]) + Vector3.UP * 0.78, Loot.HIDDEN if home else Loot.LYING)
 	loot.taken.connect(func(_index: int, peer: int) -> void:
 		if peer == Net.me() and Game.items.size() == 1:
 			Game.say("Chaque objet porté fait du bruit quand tu marches…"))
 	_exit()
-	santa.maze = maze
-	santa.puppet = not Net.is_host()
-	santa.position = Maze.world(Maze.find("S")[0])
-	santa.caught.connect(_on_caught)
-	santa.spotted.connect(func(victim: Node3D) -> void: Net.event("spotted", [peer_of(victim)]))
-	add_child(santa)
-	Game.noise_made.connect(func(where: Vector3, radius: float) -> void: Net.request("noise", [where, radius]))
+	_let_in(Maze.world(Maze.find("S")[0]))
+
+
+static func _shuffled(list: Array, rng: RandomNumberGenerator) -> Array:
+	var out := list.duplicate()
+	for i in range(out.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: Variant = out[i]
+		out[i] = out[j]
+		out[j] = swap
+	return out
+
+
+## Répartit les objets entre les tables et les cachettes. Renvoie la case de ceux
+## qui sont posés. On recommence tant que le tirage est impossible ou trop simple.
+func _deal(rng: RandomNumberGenerator) -> Dictionary:
+	var tables := Maze.find("i")
+	for attempt in 400:
+		var pool := _shuffled(range(ITEMS.size()).filter(func(i: int) -> bool: return i != ATTIC_KEY), rng)
+		inside.clear()
+		for name: String in HIDEAWAYS:
+			inside[name] = pool.pop_back()
+		var spots := {}
+		var free := _shuffled(tables, rng)
+		for cell: Vector2i in free:
+			if Maze.storey(cell) == 0:
+				spots[ATTIC_KEY] = cell
+				free.erase(cell)
+				break
+		for i: int in pool:
+			spots[i] = free.pop_back()
+		if _rounds(spots) >= 4:
+			return spots
+	push_error("aucun tirage possible")
+	return {}
+
+
+## Combien d'allers et retours il faut pour tout trouver ; 0 si c'est impossible.
+func _rounds(spots: Dictionary) -> int:
+	var mine: Array[String] = []
+	var got := {}
+	var attic := false
+	for turn in 20:
+		var before := got.size()
+		for i: int in spots:
+			if not got.has(i) and (attic or Maze.storey(spots[i]) < 2):
+				got[i] = true
+				mine.append(ITEMS[i])
+		var ready: Array[String] = []
+		for name: String in HIDEAWAYS:
+			var needs: String = NEEDS.get(name, "")
+			var up := Maze.storey(Maze.find(HIDEAWAYS[name][0])[0]) == 2 or name == "safe" # Un chiffre est au grenier.
+			if not got.has(inside[name]) and (attic or not up) and (needs.is_empty() or mine.count(needs) >= AMOUNT.get(name, 1)):
+				ready.append(name)
+		for name in ready:
+			got[inside[name]] = true
+			mine.append(ITEMS[inside[name]])
+		attic = mine.has("Clé du grenier")
+		if got.size() == ITEMS.size():
+			return turn + 1
+		if got.size() == before and turn > 1:
+			return 0
+	return 0
 
 
 func begin() -> void:
@@ -141,192 +193,49 @@ func begin() -> void:
 	player.set_mode(Player.Mode.WALK)
 	player.cold = true
 	Game.chances = Game.MAX_CHANCES + Net.crew().size() - 1
-	Game.objective("S'échapper : trouver pied-de-biche, fusible et clé")
-	Game.say("La porte s'est verrouillée !  Accroupi : silencieux.")
+	Game.objective("S'échapper : par la porte d'entrée ou en voiture")
+	Game.say("La porte s'est verrouillée ! Cinq verrous… ou la voiture du garage.  Accroupi : silencieux.")
 
 
 # --- Construction -----------------------------------------------------------------
 
-func _is_wall(cell: Vector2i) -> bool:
-	return Maze.symbol(cell) == "#"
-
-
-## Une rangée = un maillage, pour rester sous la limite de lumières par objet.
-func _build_walls(f: int) -> void:
-	var plan: Array = Maze.PLANS[f]
-	var width: int = plan[0].length()
-	var size := Vector2(width, plan.size()) * Maze.CELL
-	var center := Vector3(size.x - Maze.CELL, 0, size.y - Maze.CELL) * 0.5
-	if f == 0:
-		LowPoly.solid_box(self, Vector3(size.x, 0.2, size.y), center + Vector3.DOWN * 0.1)
-	var tiles: Array[Vector3] = []
-	for z in plan.size():
-		var lp := LowPoly.new()
-		for x in width:
-			var cell := Vector2i(f * Maze.SHIFT + x, z)
-			var symbol := Maze.symbol(cell)
-			var at := Vector3(x * Maze.CELL, f * Maze.STOREY, z * Maze.CELL)
-			if symbol == "#":
-				_wall_block(lp, cell, at)
-				continue
-			_rails(lp, cell, at)
-			if symbol not in Maze.HOLES:
-				tiles.append(at)
-				for k in 4:
-					var tone := Color("6b4a33") if (x * 4 + k) % 2 == 0 else Color("5e402c")
-					lp.box(Vector3(Maze.CELL / 4 - 0.015, 0.1, Maze.CELL), at + Vector3((k - 1.5) * Maze.CELL / 4, -0.05, 0), tone)
-			if not Maze.open_above(cell):
-				lp.box(Vector3(Maze.CELL, 0.1, Maze.CELL), at + Vector3.UP * (HEIGHT + 0.05), Color("33261f"))
-				lp.box(Vector3(0.2, 0.22, Maze.CELL), at + Vector3(-Maze.CELL / 2, HEIGHT - 0.1, 0), Color("2c1d15"))
-				lp.box(Vector3(Maze.CELL, 0.18, 0.18), at + Vector3(0, HEIGHT - 0.09, -Maze.CELL / 2), Color("2c1d15"))
-		lp.node(_storeys[f])
-		# Murs, puis plafond percé au-dessus des escaliers.
-		_solid_runs(f, z, _is_wall, 0.0, Maze.STOREY)
-		_solid_runs(f, z, func(cell: Vector2i) -> bool: return not Maze.open_above(cell), HEIGHT, Maze.STOREY - HEIGHT)
-	Parquet.create(_storeys[f], tiles, Vector2.ONE * Maze.CELL, Maze.CELL / 4)
-
-
-## Garde-corps entre une case où l'on marche et un vide, sauf en haut des marches.
-func _rails(lp: LowPoly, cell: Vector2i, at: Vector3) -> void:
-	if Maze.symbol(cell) in "#_v":
-		return
-	for dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		if Maze.symbol(cell + dir) not in Maze.HOLES or Maze.STAIRS.any(func(stair: Array) -> bool: return Maze.top_of(stair) == cell and stair[1] == -dir):
-			continue
-		var along := Vector3(absi(dir.y), 0, absi(dir.x))
-		var across := Vector3(absi(dir.x), 0, absi(dir.y))
-		var edge := at + Vector3(dir.x, 0, dir.y) * (Maze.CELL / 2 - 0.06)
-		lp.box(along * Maze.CELL + across * 0.12 + Vector3.UP * 0.1, edge + Vector3.UP * RAIL, Color("a5794a"))
-		lp.box(along * Maze.CELL + across * 0.08 + Vector3.UP * 0.06, edge + Vector3.UP * 0.12, Color("7a5236"))
-		for i in 6:
-			lp.box(Vector3(0.07, RAIL, 0.07), edge + along * ((i - 2.5) * Maze.CELL / 6) + Vector3.UP * RAIL / 2, Color("8a6244") if i % 2 == 0 else Color("7a553a"))
-		# Tranche du plancher.
-		lp.box(along * Maze.CELL + across * 0.1 + Vector3.UP * 0.3, edge + Vector3.DOWN * 0.12, Color("2c1d15"))
-		LowPoly.solid_box(self, along * Maze.CELL + across * 0.14 + Vector3.UP * RAIL, edge + Vector3.UP * RAIL / 2)
-
-
-## Une boîte par suite de cases qui répondent oui à cette question.
-func _solid_runs(f: int, z: int, wanted: Callable, from: float, tall: float) -> void:
-	var width: int = Maze.PLANS[f][z].length()
-	var x := 0
-	while x < width:
-		if not wanted.call(Vector2i(f * Maze.SHIFT + x, z)):
-			x += 1
-			continue
-		var start := x
-		while x < width and wanted.call(Vector2i(f * Maze.SHIFT + x, z)):
-			x += 1
-		LowPoly.solid_box(self, Vector3((x - start) * Maze.CELL, tall, Maze.CELL), Vector3((start + x - 1) * 0.5 * Maze.CELL, f * Maze.STOREY + from + tall / 2, z * Maze.CELL))
-
-
-func _staircase(stair: Array) -> void:
-	var f := Maze.storey(stair[0])
-	var dir := Vector3(stair[1].x, 0, stair[1].y)
-	var side := dir.cross(Vector3.UP)
-	var foot := Vector3(posmod(stair[0].x, Maze.SHIFT) * Maze.CELL, f * Maze.STOREY, stair[0].y * Maze.CELL) - dir * Maze.CELL / 2
-	var length := Maze.CELL * 2
-	var lp := LowPoly.new()
-	const STEPS := 13
-	for i in STEPS:
-		var top := Maze.STOREY * (i + 1) / STEPS
-		var at := foot + dir * length * (i + 0.5) / STEPS
-		var tone := Color("7a5236") if i % 2 == 0 else Color("6b4730")
-		lp.box((dir.abs() * length / STEPS + side.abs() * (Maze.CELL - 0.12)) + Vector3.UP * 0.12, at + Vector3.UP * (top - 0.06), tone)
-		lp.box((dir.abs() * 0.05 + side.abs() * (Maze.CELL - 0.14)) + Vector3.UP * top, at - dir * length * 0.4 / STEPS + Vector3.UP * top / 2, Color("3f2a1e"))
-		for s: float in [-1.0, 1.0]:
-			lp.box(dir.abs() * length / STEPS + side.abs() * 0.06 + Vector3.UP * top, at + side * s * (Maze.CELL / 2 - 0.05) + Vector3.UP * top / 2, Color("6b4730").darkened(0.1 * (i % 2)))
-	for s: float in [-1.0, 1.0]:
-		# Le dessous est fermé : on ne passe pas sous les marches.
-		for k in 4:
-			var tall := Maze.STOREY * (k + 0.5) / 4.0
-			LowPoly.solid_box(self, dir.abs() * length / 4.0 + side.abs() * 0.1 + Vector3.UP * tall, foot + dir * length * (k + 0.5) / 4.0 + side * s * (Maze.CELL / 2 - 0.05) + Vector3.UP * tall / 2)
-		var edge := side * s * (Maze.CELL / 2 - 0.1)
-		lp.rod(foot + edge + Vector3.UP * 0.95, foot + edge + dir * length + Vector3.UP * (Maze.STOREY + 0.95), 0.08, Color("a5794a"))
-		# Tranche du plancher, autour de la trémie.
-		lp.box(dir.abs() * length + side.abs() * 0.2 + Vector3.UP * 0.4, foot + edge + dir * length / 2 + Vector3.UP * (HEIGHT + 0.1), Color("2c1d15"))
-	lp.box(side.abs() * Maze.CELL + dir.abs() * 0.12 + Vector3.UP * 0.4, foot + Vector3.UP * (HEIGHT + 0.12), Color("2c1d15"))
-	lp.node(self)
-	# On monte sur une rampe lisse, sous les marches.
-	var along := (dir * length + Vector3.UP * Maze.STOREY)
-	var ramp := LowPoly.solid_box(self, Vector3(Maze.CELL, 0.3, along.length() + 0.1), Vector3.ZERO)
-	var up := along.cross(side).normalized() * signf(along.cross(side).y)
-	ramp.global_transform = Transform3D(Basis(up.cross(along.normalized()), up, along.normalized()), foot + along / 2 - up * 0.15)
-
-
+## La porte par où l'on est entré, et ses cinq verrous.
 func _front_door() -> void:
-	# Porte d'entrée, verrouillée derrière le joueur.
-	var door := LowPoly.new().at(spawn().origin + Vector3(0, 0, Maze.CELL / 2), PI)
+	var at := Transform3D(Basis(Vector3.UP, PI), spawn().origin + Vector3(0, 0, Maze.CELL / 2))
+	var door := LowPoly.new()
 	door.box(Vector3(1.7, 2.5, 0.08), Vector3(0, 1.25, 0.02), Color("23150e"))
 	for i in 4:
 		door.box(Vector3(0.33, 2.3, 0.08), Vector3(-0.52 + i * 0.35, 1.15, 0.07), Color("4a2f20") if i % 2 == 0 else Color("543625"))
 	for y: float in [0.5, 1.8]:
 		door.box(Vector3(1.4, 0.12, 0.04), Vector3(0, y, 0.13), Color("3b4048"))
-	door.box(Vector3(0.2, 0.28, 0.08), Vector3(0.5, 1.15, 0.14), Color("8d949e"))
-	door.node(self)
-	Interactable.create(self, spawn().origin + Vector3(0, 1.25, Maze.CELL / 2 - 0.12), "Ouvrir la porte",
-		func() -> void:
-			if Net.is_creative(Net.me()):
-				Net.ready_for("night")
-				return
-			Game.noise(player.global_position, 14.0)
-			Game.say("Verrouillée. Il a dû t'entendre…"), 2.4, Vector3(1.7, 2.5, 0.25))
-
-
-## Mur en rondins : seules les faces visibles sont construites.
-func _wall_block(lp: LowPoly, cell: Vector2i, at: Vector3) -> void:
-	for dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		if _is_wall(cell + dir):
-			continue
-		var face := at + Vector3(dir.x, 0, dir.y) * (Maze.CELL / 2 - 0.05)
-		lp.at(face, atan2(dir.x, dir.y))
-		for row in 7:
-			var tone := Color("8a6244") if row % 2 == 0 else Color("7a553a")
-			lp.box(Vector3(Maze.CELL, 0.42, 0.1 if row % 2 == 0 else 0.07), Vector3(0, 0.21 + row * 0.43, 0), tone.darkened(0.12 * LowPoly.rand(cell.x, cell.y, row)))
-		lp.box(Vector3(Maze.CELL, 0.26, 0.16), Vector3(0, 0.13, 0.02), Color("3f2a1e"))
-		lp.box(Vector3(0.18, HEIGHT, 0.16), Vector3(-Maze.CELL / 2 + 0.06, HEIGHT / 2, 0.02), Color("3f2a1e"))
-	lp.at(Vector3.ZERO)
-
-
-func _build_lights(f: int) -> void:
-	var cells: Array[Vector2i] = []
-	for cell in maze.floors:
-		if Maze.storey(cell) == f and Maze.symbol(cell) == "." and not Maze.open_above(cell) and cells.all(func(other: Vector2i) -> bool: return Vector2(other - cell).length() > 4.2):
-			cells.append(cell)
-	_chandelier(f)
-	for cell in cells:
-		var at := Maze.world(cell) + Vector3.UP * 2.45
-		var light := bulb(at, Color("ffa95a"), 2.0, 9.0)
-		light.reparent(_storeys[f])
-		_lights.append(light)
-		var lamp := LowPoly.new()
-		lamp.cyl(0.02, 0.02, 0.45, Vector3(0, 0.35, 0), Color("20242c"), 4)
-		lamp.cyl(0.06, 0.24, 0.16, Vector3(0, 0.14, 0), Color("39424e"), 7)
-		lamp.node(_storeys[f], at)
+	door.node(self).transform = at
+	for item in barred:
 		var lp := LowPoly.new()
-		lp.ball(0.1, Vector3.ZERO, Color("ffd08a"))
-		_glows.append(lp.node(_storeys[f], at, "glow"))
-
-
-## Un lustre au milieu du plus grand vide, vu des deux étages.
-func _chandelier(f: int) -> void:
-	var holes := Maze.find("v").filter(func(cell: Vector2i) -> bool: return Maze.storey(cell) == f)
-	if holes.size() < 6:
-		return
-	var at := (Maze.world(holes[0]) + Maze.world(holes[-1])) / 2.0 + Vector3.UP * 1.5
-	var iron := LowPoly.new()
-	var glow := LowPoly.new()
-	iron.cyl(0.03, 0.03, HEIGHT - 1.5, Vector3.UP * (HEIGHT - 1.5) / 2, Color("20242c"), 5)
-	for i in 8:
-		var a := TAU * i / 8.0
-		var tip := Vector3(cos(a), 0, sin(a)) * 1.1
-		iron.rod(Vector3.UP * 0.1, tip, 0.05, Color("39424e"))
-		iron.rod(tip, Vector3(cos(a + TAU / 8), 0, sin(a + TAU / 8)) * 1.1, 0.05, Color("39424e"))
-		glow.ball(0.09, tip + Vector3.UP * 0.12, Color("ffd08a"))
-	iron.node(_storeys[f], at)
-	_glows.append(glow.node(_storeys[f], at, "glow"))
-	var light := bulb(at + Vector3.DOWN * 0.3, Color("ffb066"), 2.0, 13.0)
-	light.reparent(_storeys[f])
-	_lights.append(light)
+		match item:
+			"Marteau":
+				for spec: Array in [[2.05, 0.12], [1.55, -0.16]]:
+					lp.box(Vector3(1.9, 0.2, 0.06), Vector3(0, spec[0], 0.19), Color("a5794a"), Vector3(0, 0, spec[1]))
+					for x: float in [-0.85, 0.85]:
+						lp.box(Vector3(0.06, 0.06, 0.05), Vector3(x, spec[0] + x * tan(spec[1]), 0.23), Color("c9ced6"))
+			"Pince coupante":
+				lp.rod(Vector3(-0.95, 2.45, 0.2), Vector3(0.5, 2.3, 0.2), 0.03, Color("d8453a"))
+				lp.rod(Vector3(0.5, 2.3, 0.2), Vector3(0.95, 1.2, 0.2), 0.03, Color("d8453a"))
+				lp.box(Vector3(0.28, 0.2, 0.14), Vector3(-1.0, 2.45, 0.12), Color("e8edf0"))
+			"Tournevis":
+				lp.box(Vector3(0.7, 0.42, 0.05), Vector3(-0.3, 0.62, 0.17), Color("8d949e"))
+				for x: float in [-0.58, -0.02]:
+					for y: float in [0.48, 0.76]:
+						lp.cyl(0.035, 0.035, 0.03, Vector3(x, y, 0.21), Color("4d555e"), 6, Vector3(PI / 2, 0, 0))
+			"Pile":
+				lp.box(Vector3(0.34, 0.5, 0.12), Vector3(0.95, 0.95, 0.12), Color("2c333d"))
+				lp.box(Vector3(0.12, 0.06, 0.03), Vector3(0.95, 1.1, 0.19), Color("e05a48"))
+				lp.box(Vector3(0.4, 0.09, 0.07), Vector3(0.7, 0.95, 0.19), Color("c9ced6"))
+			_:
+				lp.box(Vector3(0.22, 0.32, 0.08), Vector3(0.5, 1.15, 0.16), Loot.key_color(item))
+				lp.box(Vector3(0.05, 0.12, 0.02), Vector3(0.5, 1.13, 0.21), Color("20140c"))
+		_lock_nodes[item] = lp.node(self)
+		_lock_nodes[item].transform = at
+	front_door = Interactable.create(self, at * Vector3(0, 1.25, 0.2), "Ouvrir la porte d'entrée", _try_front, 2.6, Vector3(2.1, 2.5, 0.3))
 
 
 ## Longue table de la grande salle : on tourne autour, on voit par-dessus.
@@ -355,10 +264,13 @@ func _dining_table() -> void:
 
 
 func _decorate(f: int) -> void:
-	for z in Maze.PLANS[f].size():
+	for z in Maze.plans[f].size():
 		var lp := LowPoly.new()
 		var glow := LowPoly.new()
-		for column in Maze.PLANS[f][z].length():
+		for column in Maze.plans[f][z].length():
+			if column == Maze.plans[f][z].length() / 2:
+				lp.at(Vector3.ZERO).node(_storeys[f])
+				lp = LowPoly.new()
 			var x: int = f * Maze.SHIFT + column
 			var cell := Vector2i(x, z)
 			var symbol := Maze.symbol(cell)
@@ -374,7 +286,7 @@ func _decorate(f: int) -> void:
 				if not _is_wall(cell + dir) or LowPoly.rand(x + dir.x * 0.37, z + dir.y * 0.61, 9) > 0.62:
 					continue
 				var kind := int(LowPoly.rand(z + dir.x * 0.7, x + dir.y * 0.3, 5) * 12.0)
-				var outer: bool = column + dir.x in [0, Maze.PLAN[0].length() - 1] or cell.y + dir.y in [0, Maze.PLAN.size() - 1]
+				var outer: bool = column + dir.x in [0, Maze.plans[0][0].length() - 1] or cell.y + dir.y in [0, Maze.plans[0].size() - 1]
 				if kind == 11 and not outer:
 					kind = 0
 				# Près d'un objet à ramasser, uniquement du décor accroché en hauteur.
@@ -393,94 +305,7 @@ func _decorate(f: int) -> void:
 		_glows.append(glow.node(_storeys[f], Vector3.ZERO, "glow"))
 
 
-func _wardrobe(cell: Vector2i) -> void:
-	var at := Maze.world(cell)
-	var front := Maze.world(maze.beside(cell)) - at
-	var turn := atan2(front.x, front.z)
-	var lp := LowPoly.new()
-	lp.box(Vector3(1.9, 2.4, 1.7), Vector3(0, 1.3, 0), Color("3f5a4a"))
-	lp.box(Vector3(2.1, 0.16, 1.9), Vector3(0, 2.55, 0), Color("2f4538"))
-	lp.box(Vector3(2.0, 0.18, 1.8), Vector3(0, 0.09, 0), Color("2f4538"))
-	for side: float in [-1.0, 1.0]:
-		lp.box(Vector3(0.88, 2.15, 0.08), Vector3(side * 0.46, 1.3, 0.86), Color("55775f"))
-		for y: float in [0.75, 1.8]:
-			lp.box(Vector3(0.6, 0.8, 0.04), Vector3(side * 0.46, y, 0.91), Color("6d9276"))
-		for k in 4:
-			lp.box(Vector3(0.5, 0.03, 0.03), Vector3(side * 0.46, 1.62 + k * 0.11, 0.94), Color("2f4538"))
-		lp.ball(0.05, Vector3(side * 0.1, 1.25, 0.95), Color("d8b45a"))
-	lp.node(self, at).rotation.y = turn
-	LowPoly.solid_box(self, Vector3(1.9, 2.5, 1.9), at + Vector3.UP * 1.25)
-	var it := Interactable.create(self, at + front.normalized() * 0.97 + Vector3.UP * 1.25, "Se cacher", Callable(), 2.6, Vector3(1.8, 2.4, 0.25), turn)
-	it.action = func() -> void: _toggle_hide(it, at, front, turn)
-
-
-func _toggle_hide(it: Interactable, at: Vector3, front: Vector3, turn: float) -> void:
-	if player.mode == Player.Mode.HIDDEN:
-		player.set_mode(Player.Mode.WALK)
-		player.place(Transform3D(Basis(Vector3.UP, turn + PI), at + front * 0.75 + Vector3.UP * 0.05))
-		it.prompt = "Se cacher"
-		return
-	for node in get_tree().get_nodes_in_group("avatars"):
-		if node.mode == Player.Mode.HIDDEN and node.feet().distance_to(at) < 1.6:
-			Game.say("Il y a déjà quelqu'un là-dedans !")
-			return
-	# La caméra regarde par la fente des portes.
-	player.place(Transform3D(Basis(Vector3.UP, turn + PI), at + front.normalized() * 1.0))
-	player.set_mode(Player.Mode.HIDDEN)
-	player.hide_spot = it
-	it.prompt = "Sortir de l'armoire"
-
-
-func _bell_trap(at: Vector3) -> void:
-	var lp := LowPoly.new()
-	for i in 7:
-		var p := Vector3((i - 3) * 0.26, 0.09, sin(i * 2.0) * 0.15)
-		lp.ball(0.085, p, Color("d8a93a"))
-		lp.box(Vector3(0.1, 0.02, 0.18), p, Color("6b4a14"))
-	lp.box(Vector3(1.7, 0.02, 0.03), Vector3(0, 0.05, 0), Color("8f1f2b"))
-	lp.node(self, at)
-	_traps.append({"at": at, "cooldown": 0.0})
-
-
-func _table(at: Vector3) -> void:
-	var table := LowPoly.new()
-	table.box(Vector3(0.95, 0.07, 0.72), Vector3(0, 0.6, 0), Color("7a5236"))
-	for x: float in [-0.4, 0.4]:
-		for z: float in [-0.28, 0.28]:
-			table.box(Vector3(0.08, 0.58, 0.08), Vector3(x, 0.29, z), Color("4a3022"))
-	table.box(Vector3(0.8, 0.05, 0.6), Vector3(0, 0.2, 0), Color("5f3f2a"))
-	table.box(Vector3(0.6, 0.012, 0.45), Vector3(0, 0.642, 0), Color("8f2a34"))
-	table.node(self, at)
-
-
 # --- Énigmes ----------------------------------------------------------------------
-
-## Repère posé contre le mur de la case : +Z vers la pièce.
-func _against(cell: Vector2i) -> Transform3D:
-	var side := Maze.wall_side(cell)
-	return Transform3D(Basis(Vector3.UP, atan2(-side.x, -side.y)), Maze.world(cell) + Vector3(side.x, 0, side.y) * (Maze.CELL / 2 - 0.1))
-
-
-func _text(text: String, at: Transform3D, size: int, color: Color) -> Label3D:
-	var label := Label3D.new()
-	label.text = text
-	label.font_size = size
-	label.pixel_size = 0.004
-	label.modulate = color
-	label.outline_modulate = Color("1b120c")
-	label.outline_size = 10
-	label.transform = at
-	add_child(label)
-	Fonts.raise(label)
-	return label
-
-
-func _frame(xf: Transform3D, size: Vector2, y: float) -> void:
-	var lp := LowPoly.new()
-	lp.box(Vector3(size.x + 0.16, size.y + 0.16, 0.06), Vector3(0, y, 0.06), Color("b8892f"))
-	lp.box(Vector3(size.x, size.y, 0.06), Vector3(0, y, 0.08), Color("e9dfc6"))
-	lp.node(self).transform = xf
-
 
 func _attic_door(cell: Vector2i) -> void:
 	var at := Maze.world(cell)
@@ -603,20 +428,33 @@ func _clue(cell: Vector2i, i: int) -> void:
 
 
 func _try_open(what: String) -> void:
-	if Game.items.has(NEEDS[what]) or Net.is_creative(Net.me()):
+	var many: int = AMOUNT.get(what, 1)
+	if Game.items.count(NEEDS[what]) >= many or Net.is_creative(Net.me()):
 		Net.request("open", [what])
 		return
-	Game.say("Fermé à clé. Il faut : %s." % NEEDS[what])
+	Game.say("Il faut : %s%s." % [NEEDS[what], " ×%d" % many if many > 1 else ""])
 
 
 ## Ouvre une porte ou une cachette, chez tous les joueurs.
 func _open(what: String) -> void:
-	opened[what] = true
+	super(what)
 	if not _quiet:
-		Game.say(OPENED[what])
-	var turn := {"attic": Vector3(0, 1.5, 0), "chest": Vector3(-1.9, 0, 0), "safe": Vector3(0, -1.9, 0), "levers": Vector3(0, -1.9, 0)}[what] as Vector3
+		Game.say("La porte du grenier est ouverte." if what == "attic" else HIDEAWAYS[what][1])
 	var leaf := _leaves[what]
-	leaf.basis = leaf.basis * Basis.from_euler(turn)
+	match what:
+		"vent":
+			leaf.transform = leaf.transform * Transform3D(Basis(Vector3.RIGHT, 1.45), Vector3(0, -0.35, 0.3))
+		"crate":
+			leaf.transform = leaf.transform * Transform3D(Basis(Vector3.BACK, 0.5), Vector3(0.75, -0.55, 0))
+		"well":
+			leaf.position.y += 1.15
+		"machine", "tree":
+			leaf.visible = true
+		"deer":
+			leaf.position += leaf.basis.x * 0.95
+			leaf.rotate_y(0.9)
+		_:
+			leaf.basis = leaf.basis * Basis.from_euler({"attic": Vector3(0, 1.5, 0), "chest": Vector3(-1.9, 0, 0)}.get(what, Vector3(0, -1.9, 0)))
 	for name in gates:
 		if name == what or (what == "safe" and name.begins_with("dial")) or (what == "levers" and name.begins_with("lever")):
 			gates[name].enabled = false
@@ -624,20 +462,252 @@ func _open(what: String) -> void:
 		_attic_wall.queue_free()
 		maze.block(Maze.find("g")[0], false)
 	elif Net.is_host() and not _quiet:
-		loot.reveal(LOCKS.keys().find(GIVES[what]))
+		loot.reveal(inside[what])
 
 
+# --- Les nouvelles cachettes -----------------------------------------------------
+
+func _gate(what: String, at: Vector3, size: Vector3, yaw: float) -> void:
+	gates[what] = Interactable.create(self, at, PROMPTS[what], _try_open.bind(what), 2.8, size, yaw)
+
+
+func _leaf(what: String, at: Transform3D, lp: LowPoly, kind := "lit") -> Node3D:
+	var leaf := lp.node(self, Vector3.ZERO, kind)
+	leaf.transform = at
+	_leaves[what] = leaf
+	return leaf
+
+
+## Une grille d'aération vissée au ras du sol.
+func _vent(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var hole := LowPoly.new()
+	hole.box(Vector3(1.1, 0.9, 0.1), Vector3(0, 0.6, 0.02), Color("6c7680"))
+	hole.box(Vector3(0.9, 0.7, 0.06), Vector3(0, 0.6, 0.06), Color("0c0e12"))
+	hole.node(self).transform = xf
+	var grate := LowPoly.new()
+	for i in 6:
+		grate.box(Vector3(0.96, 0.06, 0.04), Vector3(0, -0.32 + i * 0.13, 0), Color("a9b2bc"), Vector3(0.4, 0, 0))
+	for x: float in [-0.5, 0.5]:
+		grate.box(Vector3(0.06, 0.8, 0.05), Vector3(x, 0, 0), Color("8b949e"))
+		for y: float in [-0.36, 0.36]:
+			grate.cyl(0.03, 0.03, 0.03, Vector3(x, y, 0.04), Color("4d555e"), 6, Vector3(PI / 2, 0, 0))
+	_leaf("vent", xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.6, 0.13)), grate)
+	_gate("vent", xf * Vector3(0, 0.65, 0.2), Vector3(1.2, 1.1, 0.35), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.45, 0.45)
+
+
+func _crate(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	for side: float in [-1.0, 1.0]:
+		lp.box(Vector3(0.08, 0.8, 0.9), Vector3(side * 0.6, 0.4, 0.55), Color("a5794a"))
+		lp.box(Vector3(1.2, 0.8, 0.08), Vector3(0, 0.4, 0.55 + side * 0.45), Color("b58856"))
+	lp.box(Vector3(1.2, 0.08, 0.9), Vector3(0, 0.04, 0.55), Color("7a553a"))
+	lp.box(Vector3(1.36, 0.1, 0.06), Vector3(0, 0.42, 1.03), Color("7a553a"), Vector3(0, 0, 0.5))
+	lp.node(self).transform = xf
+	var lid := LowPoly.new()
+	for i in 4:
+		lid.box(Vector3(1.34, 0.06, 0.22), Vector3(0, 0, (i - 1.5) * 0.25), Color("b58856") if i % 2 == 0 else Color("a5794a"))
+	for x: float in [-0.55, 0.55]:
+		lid.box(Vector3(0.1, 0.05, 0.96), Vector3(x, 0.05, 0), Color("8a6244"))
+	_leaf("crate", xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.83, 0.55)), lid)
+	_gate("crate", xf * Vector3(0, 0.5, 0.55), Vector3(1.4, 1.0, 1.1), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.98, 0.7)
+
+
+## Un puits couvert, sous le chalet : la manivelle a disparu.
+func _well(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	for i in 10:
+		var a := TAU * i / 10.0
+		lp.box(Vector3(0.42, 0.75, 0.24), Vector3(cos(a) * 0.6, 0.38, 0.85 + sin(a) * 0.6), Color("8b8f98").darkened(0.12 * (i % 3)), Vector3(0, -a + PI / 2, 0))
+	lp.cyl(0.5, 0.5, 0.04, Vector3(0, 0.12, 0.85), Color("0c0e12"), 12)
+	for x: float in [-0.72, 0.72]:
+		lp.box(Vector3(0.12, 1.9, 0.12), Vector3(x, 0.95, 0.85), Color("5e402c"))
+	lp.cyl(0.1, 0.1, 1.5, Vector3(0, 1.75, 0.85), Color("7a553a"), 8, Vector3(0, 0, PI / 2))
+	lp.cyl(0.05, 0.05, 0.12, Vector3(0.85, 1.75, 0.85), Color("c9ced6"), 6, Vector3(0, 0, PI / 2))
+	lp.node(self).transform = xf
+	var bucket := LowPoly.new()
+	bucket.cyl(0.24, 0.18, 0.34, Vector3.ZERO, Color("7a553a"), 9)
+	bucket.cyl(0.26, 0.26, 0.05, Vector3(0, 0.12, 0), Color("8d949e"), 9)
+	bucket.rod(Vector3(0, 0.15, 0), Vector3(0, 0.75, 0), 0.03, Color("d8c59a"))
+	_leaf("well", xf * Transform3D(Basis.IDENTITY, Vector3(0, -0.05, 0.85)), bucket)
+	LowPoly.solid_box(self, Vector3(1.3, 0.8, 1.3), xf * Vector3(0, 0.4, 0.85))
+	_gate("well", xf * Vector3(0, 1.0, 0.85), Vector3(1.6, 2.0, 1.5), xf.basis.get_euler().y)
+	return xf * Vector3(0, 1.4, 1.25)
+
+
+## La machine à jouets, à laquelle il manque deux engrenages.
+func _machine(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	lp.box(Vector3(1.9, 1.5, 0.8), Vector3(0, 0.75, 0.4), Color("7d2430"))
+	lp.box(Vector3(2.0, 0.12, 0.9), Vector3(0, 1.52, 0.4), Color("d8a93a"))
+	lp.box(Vector3(1.2, 0.7, 0.05), Vector3(-0.2, 0.95, 0.81), Color("20140c"))
+	lp.box(Vector3(0.5, 0.4, 0.3), Vector3(0.65, 0.3, 0.9), Color("39424e"))
+	lp.cyl(0.16, 0.2, 0.5, Vector3(0.6, 1.8, 0.4), Color("8d949e"), 8)
+	for x: float in [-0.55, 0.15]:
+		lp.cyl(0.05, 0.05, 0.1, Vector3(x, 0.95, 0.86), Color("c9ced6"), 6, Vector3(PI / 2, 0, 0))
+	lp.node(self).transform = xf
+	var gears := LowPoly.new()
+	for x: float in [-0.55, 0.15]:
+		gear(gears.at(Vector3(x, 0.95, 0.9), 0.0), 0.32)
+	_leaf("machine", xf, gears).visible = false
+	LowPoly.solid_box(self, Vector3(1.9, 1.6, 0.9), xf * Vector3(0, 0.8, 0.45), xf.basis.get_euler().y)
+	_gate("machine", xf * Vector3(0, 0.9, 0.7), Vector3(2.0, 1.7, 0.7), xf.basis.get_euler().y)
+	return xf * Vector3(0.65, 0.65, 1.15)
+
+
+## Un engrenage, face à +Z. Aussi l'objet qu'on ramasse.
+static func gear(lp: LowPoly, radius: float) -> void:
+	lp.cyl(radius * 0.8, radius * 0.8, 0.06, Vector3.ZERO, Color("c98d4a"), 12, Vector3(PI / 2, 0, 0))
+	for i in 8:
+		var a := TAU * i / 8.0
+		lp.box(Vector3(radius * 0.34, radius * 0.3, 0.06), Vector3(cos(a), sin(a), 0) * radius * 0.88, Color("b87a3a"), Vector3(0, 0, a))
+	lp.cyl(radius * 0.22, radius * 0.22, 0.08, Vector3.ZERO, Color("5e402c"), 8, Vector3(PI / 2, 0, 0))
+
+
+## Un renne qui boude devant sa mangeoire.
+func _deer(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var straw := LowPoly.new()
+	straw.box(Vector3(1.6, 0.08, 1.4), Vector3(0, 0.04, 0.7), Color("d8b45a"))
+	straw.box(Vector3(1.3, 0.35, 0.4), Vector3(0, 0.3, 0.2), Color("7a553a"))
+	straw.node(self).transform = xf
+	var lp := LowPoly.new()
+	var glow := LowPoly.new()
+	Scenery.reindeer(lp, glow)
+	var deer := _leaf("deer", xf * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0, 0, 0.95)), lp)
+	glow.node(deer, Vector3.ZERO, "glow")
+	_gate("deer", xf * Vector3(0, 0.9, 0.9), Vector3(1.9, 1.8, 1.1), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.62, 0.45)
+
+
+## Une armoire électrique : un fil la tient fermée.
+func _cupboard(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	lp.box(Vector3(1.1, 1.3, 0.35), Vector3(0, 1.25, 0.12), Color("56606e"))
+	lp.box(Vector3(0.95, 1.15, 0.05), Vector3(0, 1.25, 0.29), Color("14171d"))
+	lp.rod(Vector3(0.3, 1.9, 0.1), Vector3(0.3, 2.9, 0.05), 0.05, Color("20242c"))
+	lp.node(self).transform = xf
+	var door := LowPoly.new()
+	door.box(Vector3(1.05, 1.25, 0.05), Vector3(0.52, 0, 0), Color("7a868f"))
+	door.box(Vector3(0.3, 0.3, 0.02), Vector3(0.52, 0.25, 0.04), Color("f0b62e"), Vector3(0, 0, PI / 4))
+	door.rod(Vector3(0.05, -0.35, 0.06), Vector3(1.0, -0.2, 0.06), 0.035, Color("d8453a"))
+	_leaf("cupboard", xf * Transform3D(Basis.IDENTITY, Vector3(-0.52, 1.25, 0.34)), door)
+	_gate("cupboard", xf * Vector3(0, 1.25, 0.35), Vector3(1.2, 1.4, 0.4), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.95, 0.65)
+
+
+## Le sapin de Noël du salon : il lui manque une boule.
+func _tree(cell: Vector2i) -> Vector3:
+	var at := Maze.world(cell)
+	var lp := LowPoly.new()
+	lp.cyl(0.32, 0.26, 0.35, Vector3(0, 0.18, 0), Color("8f2a34"), 8)
+	lp.cyl(0.09, 0.11, 0.5, Vector3(0, 0.5, 0), Color("5e402c"), 6)
+	for i in 4:
+		lp.cyl(0.05 + 0.1 * (3 - i), 0.95 - i * 0.2, 0.75, Vector3(0, 0.95 + i * 0.48, 0), Color("2f6b45").lightened(0.05 * i), 9, Vector3(0, i * 0.4, 0))
+	for i in 9:
+		var a := i * 2.4
+		var up := 0.8 + 0.19 * i
+		var wide := 0.92 - (up - 0.8) * 0.42
+		lp.ball(0.07, Vector3(cos(a) * wide, up, sin(a) * wide), [Color("d8453a"), Color("e3bf4d"), Color("6fb7d8")][i % 3])
+	for i in 3:
+		Scenery.gift(lp.at(at * 0.0 + Vector3(-0.75 + i * 0.35, 0, 0.75 - 0.1 * i), i), 0.32, [Color("35507a"), Color("7d1420"), Color("8a6a2a")][i], Color("d8c078"))
+	lp.node(self, at)
+	var lights := LowPoly.new()
+	for i in 22:
+		var a := i * 1.9
+		var up := 0.75 + 0.085 * i
+		var wide := 0.99 - (up - 0.75) * 0.44
+		lights.ball(0.035, Vector3(cos(a) * wide, up, sin(a) * wide), [Color("ffd08a"), Color("ff8a6a"), Color("9ad8ff")][i % 3])
+	lights.ball(0.14, Vector3(0, 2.85, 0), Color("ffe58a"))
+	_leaf("tree", Transform3D(Basis.IDENTITY, at), lights, "glow").visible = false
+	LowPoly.solid_box(self, Vector3(1.3, 2.4, 1.3), at + Vector3.UP * 1.2)
+	_gate("tree", at + Vector3.UP * 1.2, Vector3(1.9, 2.4, 1.9), 0.0)
+	return at + Vector3(-1.35, 0.3, 0.9)
+
+
+## La grande horloge : une lettre dit à quelle heure la mettre.
+func _clock(cell: Vector2i) -> Vector3:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	lp.box(Vector3(0.95, 2.5, 0.5), Vector3(0, 1.25, 0.2), Color("4a2f20"))
+	lp.box(Vector3(1.1, 0.16, 0.6), Vector3(0, 2.55, 0.2), Color("5e402c"))
+	lp.box(Vector3(1.1, 0.2, 0.6), Vector3(0, 0.1, 0.2), Color("5e402c"))
+	lp.cyl(0.38, 0.38, 0.05, Vector3(0, 2.0, 0.46), Color("e9dfc6"), 16, Vector3(PI / 2, 0, 0))
+	for i in 12:
+		var a := TAU * i / 12.0
+		lp.box(Vector3(0.03, 0.08 if i % 3 else 0.13, 0.02), Vector3(sin(a) * 0.31, 2.0 + cos(a) * 0.31, 0.49), Color("20140c"), Vector3(0, 0, -a))
+	lp.box(Vector3(0.6, 1.2, 0.04), Vector3(0, 0.95, 0.45), Color("14100c"))
+	lp.node(self).transform = xf
+	_text("XII", xf * Transform3D(Basis.IDENTITY, Vector3(0, 2.44, 0.47)), 26, Color("e9dfc6"))
+	var hand := LowPoly.new()
+	hand.box(Vector3(0.045, 0.26, 0.02), Vector3(0, 0.12, 0), Color("8f2a34"))
+	hand.ball(0.04, Vector3.ZERO, Color("20140c"))
+	var axle := Node3D.new()
+	add_child(axle)
+	axle.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0, 2.0, 0.5))
+	_hand = hand.node(axle)
+	var door := LowPoly.new()
+	door.box(Vector3(0.62, 1.22, 0.04), Vector3(0.31, 0, 0), Color("6b4730"))
+	door.box(Vector3(0.4, 0.9, 0.02), Vector3(0.31, 0, 0.03), Color("a9d9e8"))
+	_leaf("clock", xf * Transform3D(Basis.IDENTITY, Vector3(-0.31, 0.95, 0.49)), door)
+	gates["clock"] = Interactable.create(self, xf * Vector3(0, 1.5, 0.45), "Avancer l'aiguille d'une heure", func() -> void: Net.request("wind", []), 2.7, Vector3(1.0, 2.2, 0.35), xf.basis.get_euler().y)
+	return xf * Vector3(0, 0.6, 0.75)
+
+
+## Une lettre punaisée au mur.
+func _letter(cell: Vector2i) -> void:
+	var xf := _against(cell)
+	_frame(xf, Vector2(1.5, 0.95), 1.6)
+	var lines := ["Cher Père Noël,", "le souper est servi", "à %d heures précises." % supper, "Mets l'horloge à l'heure !"]
+	for i in lines.size():
+		_text(lines[i], xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.93 - i * 0.22, 0.13)), 30, Color("8f2a34") if i == 2 else Color("4a3022"))
+
+
+## La porte du garage, et la voiture qui attend derrière.
 func _exit() -> void:
 	var at := Maze.world(Maze.find("X")[0]) + Vector3(Maze.CELL / 2, 0, 0)
+	var outside := LowPoly.new()
+	outside.box(Vector3(0.04, 2.6, 2.3), Vector3(-0.03, 1.3, 0), Color("10182c"))
+	outside.box(Vector3(0.05, 0.5, 2.3), Vector3(-0.04, 0.25, 0), Color("9fb4d8"))
+	for side: float in [-1.2, 1.2]:
+		outside.box(Vector3(0.2, 2.8, 0.14), Vector3(-0.12, 1.4, side), Color("e8b52e") if side > 0 else Color("d9a51f"))
+	outside.node(self, at)
 	var door := LowPoly.new()
 	for i in 6:
 		door.box(Vector3(0.1, 0.42, 2.3), Vector3(-0.1, 0.22 + i * 0.44, 0), Color("7a868f") if i % 2 == 0 else Color("66717a"))
 		door.box(Vector3(0.04, 0.04, 2.3), Vector3(-0.17, 0.42 + i * 0.44, 0), Color("454d55"))
-	for side: float in [-1.2, 1.2]:
-		door.box(Vector3(0.2, 2.8, 0.14), Vector3(-0.12, 1.4, side), Color("e8b52e") if side > 0 else Color("d9a51f"))
-	door.node(self, at)
+	_shutter = door.node(self, at)
+	var bench := LowPoly.new()
+	var wall := Maze.world(Vector2i(17, 5)) + Vector3(0, 0, -Maze.CELL / 2 + 0.4)
+	bench.box(Vector3(2.2, 0.1, 0.7), wall + Vector3(0, 0.85, 0), Color("6b4730"))
+	for x: float in [-1.0, 1.0]:
+		bench.box(Vector3(0.12, 0.82, 0.6), wall + Vector3(x, 0.41, 0), Color("4a3022"))
+	for i in 5:
+		bench.box(Vector3(0.05, 0.3 + 0.05 * (i % 3), 0.04), wall + Vector3((i - 2) * 0.34, 1.65, -0.24), Color("8d949e"))
+	bench.box(Vector3(2.0, 0.7, 0.04), wall + Vector3(0, 1.7, -0.29), Color("3f2a1e"))
+	Scenery.barrel(bench.at(Maze.world(Vector2i(22, 9 - 4)) + Vector3(0.6, 0, -0.6)))
+	bench.node(_storeys[0])
+	# La voiture, le nez vers la porte.
+	var cells := Maze.find("C")
+	var middle := (Maze.world(cells[0]) + Maze.world(cells[-1])) / 2.0
+	_car = Node3D.new()
+	_car.position = middle
+	_car.rotation.y = -PI / 2
+	add_child(_car)
+	var body := LowPoly.new()
+	var lamps := LowPoly.new()
+	Vehicle.build("Voiture", body, lamps)
+	body.node(_car)
+	_glows.append(lamps.node(_car, Vector3.ZERO, "glow"))
+	LowPoly.solid_box(self, Vector3(4.0, 1.5, 1.9), middle + Vector3.UP * 0.75)
 	var specs := {"Pied-de-biche": Vector3.ZERO, "Fusible": Vector3(-0.24, 1.5, -0.95), "Clé du garage": Vector3(-0.26, 0.5, 0)}
-	for item: String in specs:
+	for item in remaining:
 		var lp := LowPoly.new()
 		match item:
 			"Pied-de-biche":
@@ -646,110 +716,92 @@ func _exit() -> void:
 			"Fusible":
 				lp.box(Vector3(0.12, 0.44, 0.34), Vector3.ZERO, Color("c9c23c"))
 				lp.box(Vector3(0.04, 0.2, 0.06), Vector3(-0.07, 0, 0), Color("20242c"))
-			_:
+			"Clé du garage":
 				lp.box(Vector3(0.12, 0.22, 0.2), Vector3.ZERO, Color("d8a93a"))
 				lp.cyl(0.08, 0.08, 0.04, Vector3(0, 0.15, 0), Color("9aa2ad"), 7, Vector3(0, 0, PI / 2))
-		_lock_nodes[item] = lp.node(self, at + specs[item])
+			"Clé à molette": # Une roue de travers.
+				lp.cyl(0.33, 0.33, 0.16, Vector3(-1.02, 0.34, 1.75), Color("22262f"), 10, Vector3(0, 0, PI / 2 + 0.4))
+			"Bidon d'essence":
+				lp.cyl(0.1, 0.1, 0.06, Vector3(1.0, 0.95, 1.2), Color("20242c"), 8, Vector3(0, 0, PI / 2))
+			"Batterie", "Bougie": # Des fils débranchés sortent du capot.
+				var x := 0.3 if item == "Batterie" else -0.3
+				lp.rod(Vector3(x, 0.9, -1.4), Vector3(x + 0.1, 1.15, -1.55), 0.03, Color("d8453a") if item == "Batterie" else Color("e0ad45"))
+				lp.rod(Vector3(x + 0.1, 1.15, -1.55), Vector3(x + 0.05, 0.95, -1.8), 0.03, Color("20242c"))
+			_:
+				lp.box(Vector3(0.12, 0.12, 0.02), Vector3(0.9, 0.85, -0.3), Color("e3bf4d"))
+		_lock_nodes[item] = lp.node(self, at + specs[item]) if specs.has(item) else lp.node(_car)
 	exit_door = Interactable.create(self, at + Vector3(-0.25, 1.3, 0), "Ouvrir la porte du garage", _try_exit, 3.0, Vector3(0.4, 2.6, 2.4))
 	exit_door.auto = true
+	gates["car"] = Interactable.create(self, middle + Vector3.UP * 0.8, "Réparer la voiture", _try_exit, 3.0, Vector3(4.2, 1.6, 2.2))
 
 
 func snapshot() -> Dictionary:
-	return super().merged({"opened": opened.keys(), "dials": dials, "pulled": pulled, "remaining": remaining, "dark": dark})
+	return super().merged({"dials": dials, "pulled": pulled, "remaining": remaining + barred, "hour": hour})
 
 
 func restore(sender: int, what: String, args: Array) -> void:
 	var now: Dictionary = args[0]
 	if not now.is_empty():
-		_quiet = true
-		for name: String in now.opened:
-			if not opened.has(name):
-				_open(name)
-		_switch(now.get("dark", false))
 		_show_dials(now.dials)
 		_show_levers(now.pulled)
-		for item: String in remaining.duplicate():
+		_show_hour(now.hour)
+		for item: String in LOCKS:
 			if item not in now.remaining:
-				remaining.erase(item)
-				_lock_nodes[item].visible = false
-		_quiet = false
+				_unlock(item)
 	super(sender, what, args)
-
-
-# --- Gravity gun : le Père Noël aussi peut être pris, par l'hôte qui le dirige ------
-
-func grabbable(_limp := false) -> Array:
-	return [[GravityGun.SANTA, 0, santa.global_transform, AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 2.3, 1.2))]]
-
-
-func solids(_near: Vector3) -> Array:
-	return [santa.global_position]
-
-
-func held(kind: int, _key: Variant) -> Node3D:
-	return santa if kind == GravityGun.SANTA else null
-
-
-func tow(kind: int, _key: Variant, goal: Vector3, dt: float) -> Vector3:
-	if kind != GravityGun.SANTA:
-		return Vector3.INF
-	if Net.is_host():
-		santa.tow(goal - Vector3.UP * 1.1, dt)
-	return santa.global_position + Vector3.UP * 1.1
-
-
-func toss(kind: int, _key: Variant, _at: Vector3, push: Vector3) -> void:
-	if kind == GravityGun.SANTA and Net.is_host():
-		santa.toss(push)
-
-
-func shot(kind: int, _key: Variant, _spot: Vector3, _push: Vector3) -> void:
-	if kind == GravityGun.SANTA and santa.daze():
-		Net.event("dazed")
-
-
-## Nouvel hôte : le Père Noël obéit maintenant à cet ordinateur.
-func take_over() -> void:
-	santa.puppet = false
 
 
 # --- Règles -------------------------------------------------------------------------
 
 func _try_exit() -> void:
-	var useful := remaining.filter(func(item: String) -> bool: return Game.items.has(item))
-	if remaining.is_empty() or not useful.is_empty() or Net.is_creative(Net.me()):
-		Net.request("unlock")
+	_try_out("garage", remaining)
+
+
+func _try_front() -> void:
+	_try_out("front", barred)
+
+
+func _try_out(way: String, left: Array[String]) -> void:
+	if left.is_empty() or left.any(func(item: String) -> bool: return Game.items.has(item)) or Net.is_creative(Net.me()):
+		Net.request("unlock", [way])
 		return
-	var missing := remaining.map(func(item: String) -> String: return "%s (%s)" % [item, LOCKS[item][0]])
-	Game.say("Il manque : " + ", ".join(missing))
+	Game.noise(player.global_position, 6.0)
+	Game.say("Il manque : " + ", ".join(left.map(func(item: String) -> String: return "%s (%s)" % [item, LOCKS[item][0]])))
 
 
 ## Hôte : valide les demandes des joueurs.
-func on_request(sender: int, what: String, args: Array) -> void:
-	if loot.request(sender, what, args) or vehicles.request(sender, what, args) or downed.has(sender):
-		return
+func ask(sender: int, what: String, args: Array) -> void:
+	var free := Net.is_creative(sender) # En créatif, tout s'ouvre sans rien.
 	match what:
-		"noise":
-			if not Net.is_creative(sender) and not Net.is_vanished(sender):
-				santa.hear(args[0], minf(args[1], 25.0))
 		"open":
-			var key := loot.held(sender, NEEDS.get(args[0], ""))
-			# En créatif, les portes s'ouvrent sans clé.
-			if NEEDS.has(args[0]) and (key >= 0 or Net.is_creative(sender)) and not opened.has(args[0]):
-				if key >= 0:
-					loot.spend(key)
+			if args.size() != 1 or not NEEDS.has(args[0]) or opened.has(args[0]):
+				return
+			var keys := loot.carried(sender).filter(func(index: int) -> bool: return loot.things[index].item == NEEDS[args[0]])
+			if keys.size() >= AMOUNT.get(args[0], 1) or free:
+				if NEEDS[args[0]] not in TOOLS:
+					for index: int in keys.slice(0, AMOUNT.get(args[0], 1)):
+						loot.spend(index)
 				Net.event("opened", [args[0]])
 		"dial":
 			if args[0] is int and args[0] in [0, 1, 2] and not opened.has("safe"):
 				var turned := dials.duplicate()
 				turned[args[0]] = (turned[args[0]] + 1) % 10
-				if Net.is_creative(sender):
+				if free:
 					turned = code # En créatif, un seul geste suffit, ici comme aux leviers.
 				Net.event("dials", [turned])
 				if turned == code:
 					Net.event("opened", ["safe"])
+		"wind":
+			if opened.has("clock"):
+				return
+			Net.event("hour", [supper if free else hour % 12 + 1])
+			if hour == supper:
+				Net.event("opened", ["clock"])
+				santa.hear(Maze.world(Maze.find("q")[0]), 14.0)
+			else:
+				santa.hear(Maze.world(Maze.find("q")[0]), 6.0)
 		"lever":
-			if args[0] is int and args[0] in order and not opened.has("levers") and Net.is_creative(sender):
+			if args[0] is int and args[0] in order and not opened.has("levers") and free:
 				Net.event("levers", [order, args[0]])
 				Net.event("opened", ["levers"])
 			elif args[0] is int and args[0] in order and not opened.has("levers") and not pulled.has(args[0]):
@@ -762,15 +814,24 @@ func on_request(sender: int, what: String, args: Array) -> void:
 				elif not right:
 					santa.hear(Maze.world(Maze.find("l")[0]), 25.0)
 		"unlock":
+			if args.size() != 1 or args[0] not in ["front", "garage"] or _leaving:
+				return
+			var left := barred if args[0] == "front" else remaining
 			# En créatif, la porte s'ouvre même avec ses planches et son cadenas.
-			if remaining.is_empty() or Net.is_creative(sender):
+			if left.is_empty() or free:
 				santa.active = false
-				Net.travel("descent")
+				_leaving = true
+				Net.event("away", [args[0]])
+				if args[0] == "garage" and not Game.fast:
+					await get_tree().create_timer(1.6, false).timeout
+				if is_inside_tree():
+					Net.travel("descent")
 				return
 			for index in loot.carried(sender):
 				var item: String = loot.things[index].item
-				if remaining.has(item):
-					loot.spend(index)
+				if left.has(item):
+					if item not in TOOLS:
+						loot.spend(index)
 					Net.event("unlocked", [item, sender])
 					return
 
@@ -780,30 +841,49 @@ func on_event(sender: int, what: String, args: Array) -> void:
 	match what:
 		"wipe":
 			Game.say("Tu te réveilles dans l'entrée. Tes objets sont restés là où tu es tombé.")
-		"santa":
-			santa.follow_host(args[0], args[1], args[2])
-			santa.active = args[3]
 		"spotted":
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
 		"power":
 			_switch(not args[0])
 			Game.say("Le courant est revenu." if args[0] else "Le Père Noël a coupé la lumière ! Il te faut un bocal de lucioles.")
-		"dazed":
-			santa.redden()
-			Game.say("Touché ! Il vacille… mais il va se relever.")
-		"opened":
-			_open(args[0])
 		"dials":
 			_show_dials(args[0])
+		"hour":
+			_show_hour(args[0])
 		"levers":
 			var wrong: bool = args[0].is_empty()
 			_show_levers(args[0])
 			if wrong:
 				Game.say("Mauvais ordre ! Les leviers remontent… et ça fait du bruit.")
 		"unlocked":
-			_unlocked(args[0], args[1])
-		"caught":
-			_caught(args[0])
+			_unlock(args[0])
+			if args[1] == Net.me():
+				Game.noise(player.global_position, 10.0)
+			Game.say(LOCKS[args[0]][1])
+		"away":
+			if args[0] == "garage":
+				_drive_off()
+
+
+## La porte se lève, et la voiture file dans la neige.
+func _drive_off() -> void:
+	Game.say("Le garage est ouvert : ACCROCHE-TOI !")
+	var tween := create_tween().set_parallel()
+	tween.tween_property(_shutter, "position:y", 2.7, 0.5)
+	tween.tween_property(_car, "position:x", _car.position.x + 11.0, 1.1).set_delay(0.45).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+
+
+func _show_hour(now: int) -> void:
+	hour = now
+	_hand.rotation.z = -TAU * now / 12.0
+
+
+func _unlock(item: String) -> void:
+	remaining.erase(item)
+	barred.erase(item)
+	_lock_nodes[item].visible = item == "Clé à molette"
+	if item == "Clé à molette": # La roue se redresse.
+		_lock_nodes[item].transform = Transform3D(Basis(Vector3.BACK, -0.4), Vector3(-0.12, -0.37, 0))
 
 
 func _show_dials(values: Array) -> void:
@@ -820,113 +900,3 @@ func _show_levers(down: Array) -> void:
 			_handles[i].rotate_object_local(Vector3.RIGHT, 1.7)
 
 
-func _unlocked(item: String, peer: int) -> void:
-	remaining.erase(item)
-	_lock_nodes[item].visible = false
-	if peer == Net.me():
-		Game.noise(player.global_position, 10.0)
-	Game.say(LOCKS[item][1])
-
-
-## Plus personne debout : une chance de moins.
-func wiped() -> void:
-	if Game.chances <= 1:
-		Net.travel("lose")
-	else:
-		Net.event("wipe", [Game.chances - 1])
-
-
-## Hôte : le Père Noël vient d'attraper quelqu'un.
-func _on_caught(victim: Node3D) -> void:
-	if _catching or not Net.is_host():
-		return
-	_catching = true
-	santa.active = false
-	Net.event("caught", [peer_of(victim)])
-	if not Game.fast:
-		await get_tree().create_timer(2.6, false).timeout
-	if not is_inside_tree():
-		return
-	santa.reset_to(Maze.world(Maze.find("S")[0]))
-	santa.active = true
-	_catching = false
-
-
-func _caught(peer: int) -> void:
-	var victim := body_of(peer)
-	var push := Vector3.UP * 1.5
-	if victim:
-		push += (victim.feet() - santa.global_position).normalized() * 2.0
-	if peer != Net.me():
-		death(peer, push, 0.7)
-		return
-	player.set_mode(Player.Mode.FROZEN)
-	var face := santa.global_position + Vector3.UP * 1.8
-	if face.distance_to(player.camera.global_position) > 0.2:
-		player.camera.look_at(face)
-	player.shake(1.0)
-	Game.say("Il t'a eu…")
-	if player.hide_spot:
-		player.hide_spot.prompt = "Se cacher"
-	death(peer, push, 0.7)
-
-
-## Revenir tout seul coûte une chance, sauf la dernière.
-func _chances_after() -> int:
-	return maxi(1, Game.chances - 1)
-
-
-## Dans le noir, il ne reste que ce que chacun apporte.
-func _switch(off: bool) -> void:
-	if off == dark:
-		return
-	dark = off
-	_power = DARK_TIME if dark else LIT_TIME
-	for glow in _glows:
-		glow.visible = not dark
-	for light in _lights:
-		light.visible = not dark
-	_air.ambient_light_energy = (0.035 if dark else 1.05) * (0.85 if Game.on_web else 1.0)
-	# La buée et la poussière ne brillent pas toutes seules.
-	for body in get_tree().get_nodes_in_group("players"):
-		for cloud: CPUParticles3D in body.find_children("*", "CPUParticles3D", true, false):
-			cloud.visible = not dark
-	Daylight.set_sky(_air.ambient_light_color, _air.ambient_light_energy)
-	Daylight.refit()
-
-
-func _physics_process(dt: float) -> void:
-	_count_down(dt)
-	_power -= dt
-	if _power <= 0.0 and Net.is_host() and (dark or santa.active):
-		Net.event("power", [dark])
-	_tick += 1
-	if _tick % 10 == 1:
-		_show_storeys()
-	if _tick % SYNC_EVERY == 0:
-		Net.stream("santa", [santa.global_position, santa.rotation.y, santa.state, santa.active or _catching])
-	# Les ampoules vacillent, surtout quand il approche.
-	for i in _lights.size():
-		var near := clampf(1.0 - _lights[i].position.distance_to(santa.position) / 9.0, 0.0, 1.0)
-		_lights[i].light_energy = 2.0 - (0.15 + near) * LowPoly.rand(_tick / 5, i)
-	for trap in _traps:
-		trap.cooldown -= dt
-		var p := player.global_position
-		if trap.cooldown <= 0.0 and absf(p.y - trap.at.y) < 0.5 and Vector2(p.x - trap.at.x, p.z - trap.at.z).length() < 0.8 and not player.crouching:
-			trap.cooldown = 3.0
-			Game.noise(trap.at, 20.0)
-			Game.say("Des grelots au sol ! Passe accroupi pour ne pas les faire sonner.")
-
-
-## Le balcon relie les deux premiers niveaux : on les voit ensemble. Le grenier
-## n'apparaît que de près, par son escalier ou par son trou.
-func _show_storeys() -> void:
-	var p := player.global_position
-	var here := Maze.storey_at(p.y)
-	var close := here > 0 and _attic_holes.any(func(at: Vector3) -> bool: return Vector2(at.x - p.x, at.z - p.z).length() < 10.0)
-	_storeys[0].visible = here < 2 or close
-	_storeys[1].visible = here < 2 or close
-	_storeys[2].visible = here == 2 or close
-	# Un corps à terre se devine à travers les murs.
-	for peer in downed:
-		downed[peer].figure.outline(peer != Net.me(), true)

@@ -294,6 +294,30 @@ static func gift(lp: LowPoly, size: float, color: Color, ribbon: Color) -> void:
 		lp.box(Vector3(size * 0.32, size * 0.16, size * 0.1), Vector3(side * size * 0.17, size * 1.1, 0), ribbon, Vector3(0, 0, side * 0.5))
 
 
+## Un renne debout, tourné vers -Z.
+static func reindeer(lp: LowPoly, glow: LowPoly) -> void:
+	var coat := Color("8a5a38")
+	var dark := Color("5e3a22")
+	lp.box(Vector3(0.52, 0.55, 1.15), Vector3(0, 0.95, 0.05), coat)
+	lp.box(Vector3(0.4, 0.3, 0.5), Vector3(0, 0.78, -0.3), Color("cdb08a"))
+	lp.box(Vector3(0.3, 0.62, 0.32), Vector3(0, 1.36, -0.55), coat, Vector3(-0.45, 0, 0))
+	lp.box(Vector3(0.3, 0.3, 0.5), Vector3(0, 1.68, -0.8), coat)
+	lp.box(Vector3(0.2, 0.18, 0.2), Vector3(0, 1.62, -1.08), Color("cdb08a"))
+	glow.ball(0.075, Vector3(0, 1.67, -1.2), Color("ff5a48"))
+	lp.box(Vector3(0.16, 0.2, 0.1), Vector3(0, 1.1, 0.66), Color("f2e8d5"))
+	for side: float in [-1.0, 1.0]:
+		lp.ball(0.035, Vector3(side * 0.15, 1.74, -0.95), Color("14100c"))
+		lp.box(Vector3(0.18, 0.08, 0.06), Vector3(side * 0.22, 1.8, -0.66), coat, Vector3(0, 0, side * 0.4))
+		var root := Vector3(side * 0.09, 1.82, -0.68)
+		var fork := root + Vector3(side * 0.22, 0.34, 0.08)
+		lp.rod(root, fork, 0.045, Color("d8c59a"))
+		lp.rod(fork, fork + Vector3(side * 0.06, 0.3, -0.12), 0.035, Color("d8c59a"))
+		lp.rod(fork, fork + Vector3(side * 0.2, 0.16, 0.1), 0.035, Color("d8c59a"))
+		for z: float in [-0.36, 0.46]:
+			lp.box(Vector3(0.14, 0.7, 0.16), Vector3(side * 0.17, 0.4, z), dark)
+			lp.box(Vector3(0.16, 0.1, 0.19), Vector3(side * 0.17, 0.05, z), Color("20140c"))
+
+
 static func barrel(lp: LowPoly) -> void:
 	lp.cyl(0.32, 0.26, 0.45, Vector3(0, 0.23, 0), WOOD, 9)
 	lp.cyl(0.26, 0.32, 0.45, Vector3(0, 0.67, 0), WOOD, 9)

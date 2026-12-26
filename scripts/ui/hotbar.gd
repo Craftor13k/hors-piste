@@ -470,7 +470,7 @@ func _draw_names(font: Font) -> void:
 	var at := Vector2(right - room, badge.end.y + 14 + font.get_ascent(letters))
 	Fonts.halo(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Fonts.LIGHT, 0.7)
 	Fonts.write(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Color("f3eee2"))
-	var help := ["Clique un objet pour", "le prendre. Maj + clic", "sur un des tiens : supprimé."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors du cadre, ils sont jetés."])
+	var help := ["Clique : prendre.", "Maj + clic : supprimer."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors du cadre, ils sont jetés."])
 	for i in help.size():
 		Fonts.write(self, font, Vector2(right - room, badge.end.y + 98 + i * 21), help[i], HORIZONTAL_ALIGNMENT_RIGHT, room, 15, Color("b5aeca"))
 
