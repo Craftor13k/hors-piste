@@ -46,6 +46,7 @@ const EARLY := 120.0 ## Trop loin des rochers, on ne saute pas de la motoneige.
 const LAST := 110.0 ## Passé les motoneiges garées de cette distance, c'est trop tard.
 const CATCH := 3.4 ## Tombé si près d'une motoneige, on est dessus.
 const TWICE := 0.45 ## Secondes entre deux appuis pour lâcher l'aile.
+const LOOK_BACK := 1.5 ## Secondes sans toucher à la caméra avant qu'elle revienne derrière.
 const REPAIR := 45.0 ## Secondes pour changer de voile avant que le Père Noël arrive.
 
 const HALF_WIDTH := Slope.HALF_WIDTH
@@ -112,6 +113,10 @@ var _spray: CPUParticles3D
 var _tracks: SnowTracks
 var _santa := Node3D.new()
 var _camera := Camera3D.new()
+var _eye := Vector3.ZERO ## Où serait la caméra si on ne la tournait pas.
+var _turn := Vector2.ZERO ## Tournée par le joueur : autour de lui, et en hauteur.
+var _still := 0.0 ## Depuis combien de temps il n'y touche plus.
+var _stepped := 0 ## Dernier pas de jeu, en ms.
 var _env: Environment
 var _shaker := Shake.new()
 var _peaks := Node3D.new() ## Les sommets d'en face : loin en dessous au départ, autour de nous en bas.
@@ -473,7 +478,9 @@ func _start_zone(index: int) -> void:
 	var x := (rank + 1) / 2 * (3.0 if rank % 2 == 1 else -3.0)
 	pos = Vector3(x, 0, top - (0.0 if index == 0 else 90.0))
 	_ride(20.0)
-	_camera.position = pos + Vector3(0, 4.6, 8.0)
+	_eye = pos + Vector3(0, 4.6, 8.0)
+	_turn = Vector2.ZERO
+	_camera.position = _eye
 
 
 ## En selle, à cet endroit.
@@ -583,6 +590,15 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 				_add_ball(args[0], (args[1] as Vector3).limit_length(30.0), clampf(args[2], 0.5, 2.0))
 
 
+## Pendant l'arrestation, tout le monde est ensemble.
+func spot(peer: int) -> Vector3:
+	if stage in [Stage.ARREST, Stage.DONE]:
+		return Vector3.ZERO
+	if peer == Net.me():
+		return pos
+	return others[peer].position if others.has(peer) and others[peer].has_meta("goal") else Vector3.INF
+
+
 func on_peer_left(peer: int) -> void:
 	if others.has(peer):
 		others[peer].queue_free()
@@ -636,7 +652,33 @@ func _physics_process(dt: float) -> void:
 	_follow_me(dt)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	var motion := event as InputEventMouseMotion
+	if motion and not Game.ui_open and motion.device != InputEvent.DEVICE_ID_EMULATION and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_look(Game.glance(motion.relative, _stepped))
+
+
+## Tourner autour de soi, à la souris, au doigt ou au stick droit.
+func _look(delta: Vector2) -> void:
+	if delta == Vector2.ZERO:
+		return
+	_still = 0.0
+	_turn = Vector2(wrapf(_turn.x - delta.x, -PI, PI), clampf(_turn.y + delta.y, -0.45, 0.85))
+
+
+## Sans y toucher, la caméra revient derrière : la route arrive vite.
+func _settle(dt: float) -> void:
+	_stepped = Time.get_ticks_msec()
+	if not Game.ui_open:
+		_look(Game.look_delta * 0.005 * Game.sensitivity + Game.stick_look() * dt)
+	Game.look_delta = Vector2.ZERO
+	_still += dt
+	if _still > LOOK_BACK:
+		_turn = _turn.lerp(Vector2.ZERO, minf(1.0, 3.0 * dt))
+
+
 func _follow_me(dt: float) -> void:
+	_settle(dt)
 	# En vol, l'œil se place plus haut : on voit la pente, et ce que l'on vise.
 	var back := Vector3(-_bank * 2.0, 4.8, 8.0)
 	# Le regard reste plus droit que la pente : on la voit plonger.
@@ -648,10 +690,14 @@ func _follow_me(dt: float) -> void:
 		back = Vector3(0, 3.6, 5.6)
 		ahead = Vector3(0, 0.4, -4)
 	var fast := 11.0 if stage != Stage.FOOT else 5.0
-	_camera.position = _camera.position.lerp(pos + back, minf(1.0, fast * dt))
-	if _camera.position.distance_to(pos) > 40.0:
-		_camera.position = pos + back
-	_camera.look_at(pos + ahead)
+	_eye = _eye.lerp(pos + back, minf(1.0, fast * dt))
+	if _eye.distance_to(pos) > 40.0:
+		_eye = pos + back
+	var turned := Basis(Vector3.UP, _turn.x) * Basis(Vector3.RIGHT, -_turn.y)
+	_camera.position = pos + turned * (_eye - pos)
+	if _turn.length() > 0.05: # Jamais sous la neige.
+		_camera.position.y = maxf(_camera.position.y, Slope.snow(_camera.position.x, _camera.position.z) + 1.0)
+	_camera.look_at(pos + turned * ahead)
 	_shaker.apply(_camera)
 	var wide := speed * 0.62 if stage != Stage.FOOT else 8.0
 	_camera.fov = lerpf(_camera.fov, minf(122.0, Game.fov - 13.0 + wide), 3.0 * dt)

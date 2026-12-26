@@ -825,6 +825,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("chat"):
 		_open_chat("")
+	elif event.is_action_pressed("near_chat"):
+		_open_chat("", true)
 	elif typing and _is_slash(key):
 		_open_chat("/")
 	elif not hotbar.usable():
@@ -853,9 +855,9 @@ func _is_slash(key: InputEventKey) -> bool:
 
 
 ## Différé : la lettre qui ouvre le chat ne doit pas s'y écrire.
-func _open_chat(start: String) -> void:
+func _open_chat(start: String, near := false) -> void:
 	get_viewport().set_input_as_handled()
-	chat.open.call_deferred(start)
+	chat.open.call_deferred(start, near)
 
 
 # --- Commandes tactiles -------------------------------------------------
@@ -869,7 +871,7 @@ func _build_touch() -> void:
 		_knob.draw_rect(Rect2(-4, -4, 8, 8), GlowButton.RED))
 	_touch.add_child(_knob)
 	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)], ["dash", "Roulade", Vector2(-250, -220)],
-			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
+			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["near_chat", "Proches", 3.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
 		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen): # Jamais dans l'application.

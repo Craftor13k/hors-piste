@@ -17,6 +17,7 @@ signal state_received(peer: int, state: Array)
 signal peer_left(peer: int)
 ## author vide : le jeu lui-même. admin et tier (rang) accompagnent un joueur.
 signal chat_received(author: String, text: String, color: Color, admin: bool, tier: int)
+signal near_received(author: String, text: String, color: Color, admin: bool, tier: int) ## Chat de proximité.
 signal shared(sender: int, what: String, args: Array) ## Coups, corps traînés.
 signal effected(what: String, args: Array) ## Résultat d'une commande d'admin.
 
@@ -24,10 +25,11 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const LINKS := 4095 ## Wi-Fi : le plus que Godot accepte. Le jeu, lui, ne limite rien.
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-0.16"
+const VERSION := "hors-piste-0.17"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
+const NEAR := 20.0 ## Mètres : portée du chat de proximité.
 const RETURN_TIME := 90.0 ## En ligne : temps passé à retrouver une partie après une coupure.
 const SHY_TIME := 8000 ## Millisecondes laissées à l'hôte pour vérifier un admin caché.
 const SYSTEM := Color("ffc25c")
@@ -1193,6 +1195,46 @@ func chat(text: String) -> void:
 			order(text)
 	elif _linked():
 		_chat.rpc(text)
+
+
+## Distance d'un joueur, INF si on ne sait pas où il est.
+func distance_to(peer: int) -> float:
+	if _level == null or not _level.has_method("spot"):
+		return INF
+	var here: Vector3 = _level.spot(me())
+	var there: Vector3 = _level.spot(peer)
+	return here.distance_to(there) if here.is_finite() and there.is_finite() else INF
+
+
+func nearby(reach := NEAR) -> Array[int]:
+	return peers().filter(func(peer: int) -> bool: return peer != me() and distance_to(peer) <= reach)
+
+
+## Écrit seulement aux joueurs proches : les autres ne reçoivent rien du tout.
+func near_chat(text: String) -> void:
+	text = clean_text(text)
+	if text.is_empty() or _too_fast(me()):
+		return
+	var close := nearby()
+	_show_near(me(), text)
+	if online and _linked():
+		for peer in close:
+			_near_chat.rpc_id(_wire_of(peer), epoch, text)
+	# Un admin caché reçoit le message, mais on ne dit pas qu'il est là.
+	if not close.any(func(peer: int) -> bool: return not is_hidden(peer)):
+		_notice_here("Personne n'est assez près pour te lire.")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _near_chat(id: int, text: String) -> void:
+	var sender := _sender()
+	text = clean_text(text)
+	if id == epoch and not text.is_empty() and not _too_fast(sender):
+		_show_near(sender, text)
+
+
+func _show_near(sender: int, text: String) -> void:
+	near_received.emit(title(sender), text, Look.coat(look(sender)).lightened(0.35), is_admin(sender), tier(sender))
 
 
 ## Envoie une commande à l'hôte.

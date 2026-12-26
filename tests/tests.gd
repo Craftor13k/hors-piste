@@ -48,7 +48,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "orb"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -885,6 +885,24 @@ func _test_swaps() -> void:
 func _test_descent() -> void:
 	await _open("descent")
 	var level: Node = main.level
+	# La caméra se tourne, en motoneige comme en deltaplane, et revient toute seule.
+	for part: int in [0, 1]:
+		level._start_zone(part)
+		var kind := "en motoneige" if part == 0 else "en deltaplane"
+		await _frames(2)
+		check(level._camera.position.z > level.pos.z + 3.0, "caméra derrière, " + kind)
+		level._look(Vector2(PI, 0.0))
+		await _frames(2)
+		check(level._camera.position.z < level.pos.z - 3.0, "on peut regarder derrière soi, " + kind)
+		Game.look_delta = Vector2(100, 0)
+		var before: float = level._turn.x
+		await _frames(1)
+		check(absf(angle_difference(before, level._turn.x)) > 0.3 and Game.look_delta == Vector2.ZERO, "au doigt aussi, " + kind)
+		await _frames(260)
+		if level.stage != level.Stage.WRECK:
+			check(level._turn.length() < 0.1, "puis elle revient derrière, " + kind)
+	level._start_zone(0)
+	level.blasts = 0
 	var counts := {"frames": 0, "last": -1}
 	var seen: Array[int] = []
 	var down := await _until(func() -> bool:
@@ -2072,9 +2090,21 @@ func _phase_shots(folder: String, only: String) -> void:
 
 func _descent_shots(folder: String) -> void:
 	var level: Node = main.level
+	for side: Array in [["cote", Vector2(PI / 2, 0.1)], ["arriere", Vector2(PI, 0.0)], ["haut", Vector2(0.6, 0.8)]]:
+		level._start_zone(0)
+		level._safe = 0.0
+		level.pos.z = -330.0
+		level._place_santa(26.0)
+		level._look(Vector2(-side[1].x, side[1].y))
+		await _shot(folder, "4_moto_" + side[0], 0.4)
+		level._start_zone(1)
+		level.pos = Vector3(level.pos.x, Slope.line(-960.0) + 15.0, -960.0)
+		level._place_santa(29.0)
+		level._look(Vector2(-side[1].x, side[1].y))
+		await _shot(folder, "4_vol_" + side[0], 0.4)
 	var hold := func(z: float, over: float) -> void:
 		level.pos = Vector3(level.pos.x, Slope.line(z) + over, z)
-		level._camera.position = level.pos + Vector3(0, 6, 9)
+		level._eye = level.pos + Vector3(0, 6, 9)
 	level._start_zone(0)
 	level._safe = 0.0
 	level.pos.z = -330.0
@@ -2738,6 +2768,25 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main._on_play()
 	check(await _in_phase("ski"), "la partie démarre chez les deux")
 	check(await _until(func() -> bool: return _other() != null and _other().visible, 600), "chacun voit l'autre joueur")
+	# Chat de proximité : lu de près, jamais de loin.
+	var heard: Array[String] = []
+	Net.near_received.connect(func(_author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: heard.append(text))
+	var home: Transform3D = main.player.global_transform
+	if hosting:
+		check(await _until(func() -> bool: return heard.has("tout près"), 1200), "un message de proximité arrive de près")
+		check(await _until(func() -> bool: return lines.any(func(line: String) -> bool: return line.ends_with("|fini")), 1200) and not heard.has("de loin"), "mais pas de loin")
+	else:
+		await get_tree().create_timer(1.0).timeout
+		Net.near_chat("tout près")
+		await get_tree().create_timer(0.5).timeout
+		main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(24, 0, home.origin.z - 40)) + Vector3.UP * 0.1))
+		await _frames(3)
+		Net.near_chat("de loin")
+		await get_tree().create_timer(0.5).timeout
+		Net.chat("fini")
+		main.player.place(home)
+		await get_tree().create_timer(0.5).timeout
+	lines.clear()
 	# Bousculade partagée, déclenchée par l'invité.
 	var victim: Figure = main.level._crowd[3].node
 	if not hosting:
@@ -4300,6 +4349,25 @@ func _test_chat() -> void:
 	Account.title = mine
 	await _type("salut [b]toi[/b]\nligne")
 	check(lines == ["Joueur 1|salut [b]toi[/b]ligne"] and not chat.opened, "message sur une ligne, sans mise en forme %s" % [lines])
+	# Chat de proximité.
+	var close_lines: Array[String] = []
+	Net.near_received.connect(func(author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: close_lines.append(author + "|" + text))
+	await _press(KEY_Y)
+	check(chat.opened and chat.near and chat.entry.placeholder_text.contains("proches"), "Y ouvre le chat de proximité")
+	lines.clear()
+	Net._chat_times.clear()
+	chat.entry.text_submitted.emit("psst")
+	check(close_lines == ["Joueur 1|psst"] and lines == ["|Personne n'est assez près pour te lire."], "personne à portée : on nous le dit %s" % [lines])
+	var by := _fake_player(main.player.global_position + Vector3(6, 0, 0))
+	Net._names[99] = "Lila"
+	check(is_equal_approx(Net.distance_to(99), 6.0) or absf(Net.distance_to(99) - 6.0) < 0.5, "la distance d'un autre joueur est connue")
+	by.global_position = main.player.global_position + Vector3(Net.NEAR + 5.0, 0, 0)
+	check(Net.distance_to(99) > Net.NEAR and Net.distance_to(98) == INF, "trop loin, ou inconnu : hors de portée")
+	by.free()
+	await _press(KEY_T)
+	check(not chat.near, "T revient au chat de tous")
+	await _press(KEY_ESCAPE)
+	lines.clear()
 	var slash := InputEventKey.new()
 	slash.keycode = KEY_SLASH
 	slash.unicode = 47
@@ -4632,7 +4700,7 @@ func _test_portals() -> void:
 	check(await _until(func() -> bool: return player.global_position.x > 25.0, 60), "au sol aussi")
 	Net.creative.clear()
 	main._on_shared(1, "portal", [0, Vector3.ZERO, Vector3.UP])
-	check(level.portals.all[1][0].global_position.distance_to(Vector3.ZERO) > 1.0, "refusé en survie")
+	check(level.portals.all[1][0].global_position.distance_to(Vector3.ZERO) > 1.0, "refusé en survie sans le pistolet")
 
 
 ## Poser, monter, conduire, descendre, ranger : chacun des dix véhicules.
@@ -4743,7 +4811,7 @@ func _test_vehicles() -> void:
 	other.free()
 	Net.creative.clear()
 	Net.request("park", [0, player.global_position, 0.0])
-	check(garage.all.size() == 1, "en survie, l'hôte refuse d'en poser")
+	check(garage.all.size() == 1, "en survie, l'hôte refuse d'en poser sans l'avoir")
 	# Téléphone incliné.
 	check(Game.roll(Vector3(0, -7, -7)) == 0.0 and Game.roll(Vector3(0.3, -7, -7)) == 0.0, "téléphone à plat : tout droit")
 	var right := Vector3(4, -6, -6)
@@ -5713,6 +5781,77 @@ func _test_vanish() -> void:
 	Net.leave()
 
 
+## Tous les objets servent en survie, et pas seulement en créatif.
+func _test_survival() -> void:
+	await _on_foot()
+	var level: Node = main.level
+	var player: Player = main.player
+	var garage: Vehicles = level.vehicles
+	check(not Net.is_creative(1), "on est en survie")
+	var here: Vector3 = level.ground(Vector3(4.3, 0, -300)) + Vector3.UP * 0.05
+	for kind: String in Game.VEHICLES:
+		player.place(Transform3D(Basis.IDENTITY, here))
+		await _frames(3)
+		Net.event("unstowed", [Game.ITEMS.find(kind), 1, 1])
+		Game.add_item(kind)
+		Game.selected = Game.slots.find(kind)
+		_aim_at(player, level.ground(here + Vector3(0, 0, -6)))
+		await _frames(3)
+		player.target = null
+		player.interact()
+		await _frames(2)
+		check(garage.all.size() == 1 and kind not in Game.items and level.loot.held(1, kind) < 0, "%s : on le pose, il quitte l'inventaire" % kind)
+		if garage.all.is_empty():
+			continue
+		var it: Vehicle = garage.all.values()[0]
+		player.place(Transform3D(Basis.IDENTITY, it.global_position + Vector3(it.spec.size.x / 2.0 + 0.8, 0.2, 0)))
+		Net.request("ride", [it.id])
+		check(player.vehicle == it and player.seat == 0, "%s : on le conduit" % kind)
+		player.get_off()
+		garage.harm(it, 999.0)
+		check(garage.all.is_empty() and level.loot.things[-1].item == kind, "%s : détruit, il redevient un objet" % kind)
+		level.loot.things[-1].holder = Loot.USED
+		level.loot._refresh(level.loot.things.size() - 1)
+		Game.clear_items()
+		await _frames(2)
+	await _open("chalet")
+	level = main.level
+	player = main.player
+	level.santa.active = false
+	Net.event("unstowed", [Game.ITEMS.find(Game.PORTALS), 1, 1])
+	Game.add_item(Game.PORTALS)
+	Game.selected = Game.slots.find(Game.PORTALS)
+	player.place(Transform3D(Basis(Vector3.UP, PI / 2), Maze.world(Vector2i(2, 7)) + Vector3.UP * 0.05))
+	await _frames(3)
+	player.shoot(0)
+	check(level.portals.all.has(1) and level.portals.all[1][0] != null, "le pistolet à portails tire")
+	Net.event("unstowed", [Game.ITEMS.find(Game.GRAVITY), 1, 1])
+	Game.add_item(Game.GRAVITY)
+	Game.selected = Game.slots.find(Game.GRAVITY)
+	level.gravity.toggle()
+	await _frames(5)
+	check(level.gravity.on(), "le gravity gun reste allumé")
+	level.gravity.stop()
+	Game.slots[Game.GEAR + 1] = Game.CAPE
+	await _frames(2)
+	check(player.invisible, "la cape rend invisible")
+	Game.slots[Game.GEAR + 1] = ""
+	await _frames(2)
+	# Attrapé au volant : le véhicule reste, sans conducteur.
+	var hall := Maze.world(Vector2i(6, 7))
+	Net.event("parked", [80, Game.VEHICLES.find("Moto"), hall, 0.0])
+	player.place(Transform3D(Basis.IDENTITY, hall + Vector3(1.2, 0.05, 0)))
+	Net.request("ride", [80])
+	check(player.mode == Player.Mode.RIDE, "en moto dans le chalet")
+	Game.chances = 3
+	level.santa.reset_to(hall + Vector3(0, 0, 1.0))
+	level.santa.active = true
+	check(await _until(func() -> bool: return Game.chances == 2, 300), "le Père Noël nous attrape même en moto")
+	await _frames(5)
+	check(level.vehicles.all[80].empty() and player.vehicle == null and player.mode == Player.Mode.WALK, "et la moto reste là, vide")
+	Game.clear_items()
+
+
 # --- Gravity gun et sniper --------------------------------------------------------------
 
 func _test_gravity() -> void:
@@ -5730,7 +5869,8 @@ func _test_gravity() -> void:
 	player.place(Transform3D(Basis.IDENTITY, here))
 	await _frames(5)
 	_mouse(MOUSE_BUTTON_RIGHT)
-	check(not gun.on(), "il ne marche pas en survie")
+	check(gun.on(), "il marche en survie")
+	gun.stop()
 	Net.creative[1] = true
 	# Clic droit maintenu, sur une voiture.
 	level.vehicles.event("parked", [1, Game.VEHICLES.find("Voiture"), level.ground(Vector3(4.3, 0, -309)) + Vector3.UP * 0.1, 0.8])
@@ -5875,7 +6015,7 @@ func _test_gravity() -> void:
 	# À l'inverse, on me tient : je ne marche plus, puis on me lance.
 	var goal := here + Vector3(0, 5, -3)
 	gun.hear(99, "hold", [1, GravityGun.PLAYER, 1, goal])
-	check(not gun.holds.has(99), "un joueur en survie ne peut pas tricher")
+	check(not gun.holds.has(99), "sans en avoir un, un joueur en survie ne peut pas tricher")
 	Net.creative[99] = true
 	Input.action_press("back")
 	for i in 60:

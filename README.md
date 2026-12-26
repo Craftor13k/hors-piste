@@ -69,6 +69,7 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Dans l'inventaire : inventaire créatif (en créatif) ou sac de conversion (en survie) | Tab | |
 | Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
 | Chat ; flèches haut et bas : messages précédents ; Tab : complète une commande ou un pseudo | T | |
+| Chat de proximité, lu seulement par les joueurs à moins de 20 m | Y | |
 | Créatif / survie (admins) | F3 et F4 ensemble | |
 | Commande (admins) | / | |
 | Pause, retour, reprendre | Échap | Start |
@@ -123,7 +124,7 @@ Les admins ont dans le menu un bouton **Parties en cours** : qui joue, où, et l
 
 L'interrupteur **Vanish**, dans tous les menus, les cache : personne ne les voit, ils ne ramassent rien, traversent joueurs et passants, et ni la liste des joueurs ni le chat ne parlent d'eux.
 
-L'inventaire créatif contient des objets introuvables sur la carte :
+L'inventaire créatif contient des objets introuvables sur la carte. Ils servent aussi en survie ; un véhicule posé quitte alors l'inventaire, et redevient un objet quand il est détruit :
 
 - **Cape d'invisibilité** : portée à la place du plastron, elle rend invisible, y compris pour le Père Noël. Soi seul, on se voit à moitié transparent. Clic droit l'enfile ; on l'enlève depuis l'inventaire.
 - **Gravity gun** : déplace un objet, un véhicule, un passant, un joueur, un corps ou le Père Noël là où l'on vise. Clic droit maintenu : rayon bleu. Clic gauche : rayon orange, qui tient jusqu'au clic suivant. La molette éloigne ou rapproche, et un geste vif lance la prise.
@@ -167,6 +168,7 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
    - De l'aile à la motoneige : viser une motoneige au sol, puis s'accroupir deux fois pour lâcher l'aile.
    - À la fin du premier vol, un renne déchire la voile. Une aile neuve est dans le sac : il faut l'enfiler soi-même, à la place du plastron.
    - Le Père Noël charge droit derrière nous, en alternance avec les rennes ; des oiseaux arrivent en groupe. Courir allume une fusée.
+   - La caméra se tourne à la souris, au doigt ou au stick droit ; sans y toucher, elle revient derrière.
 6. **Prison** : la police nous attend en bas, et préfère croire le Père Noël. Il faut sortir de la cellule par les conduits, y être à chaque appel ou laisser un mannequin dans le lit, éviter le gardien et les caméras, puis s'évader par la grande grille ou par le toit. Repéré ou absent, des lumières rouges clignotent et le gardien accourt.
 
 ## Développer
