@@ -5,7 +5,6 @@ extends Node3D
 
 const MAX := 24
 const REACH := 9.0
-const BLOW := 10.0 ## Vie retirée par un coup de poing, sur 100.
 const SHELL_SPEED := 90.0
 const RELOAD := 1100 ## Millisecondes entre deux obus.
 const BLAST := 4.0 ## Rayon de l'explosion.
@@ -56,16 +55,20 @@ func request(sender: int, what: String, args: Array) -> bool:
 		if args.size() == 2 and _fine(args[0]) and _fine(args[1]):
 			_shoot(sender, args[0], args[1])
 		return true
-	var v: Vehicle = all.get(args[0]) if args.size() == 1 and args[0] is int else null
+	var v: Vehicle = all.get(args[0]) if args.size() >= 1 and args[0] is int else null
 	if v == null or body.global_position.distance_to(v.global_position) > REACH:
 		return true
 	if what == "ride":
 		var free := v.riders.find(0)
 		if free >= 0 and seat_of(sender).is_empty():
 			Net.event("ridden", [v.id, sender, free])
-	elif Time.get_ticks_msec() - _struck.get(sender, -9999) > 300:
+	else:
+		var blow := Punch.read(args, 1)
+		var most := Punch.most(Time.get_ticks_msec() - _struck.get(sender, -9999), blow[1])
 		_struck[sender] = Time.get_ticks_msec()
-		harm(v, BLOW)
+		if blow[1]:
+			Net.event("dented", [v.id])
+		harm(v, minf(blow[0], most))
 	return true
 
 
@@ -117,6 +120,9 @@ static func _fine(value: Variant) -> bool:
 
 func event(what: String, args: Array) -> bool:
 	match what:
+		"dented":
+			if all.has(args[0]):
+				Fx.critical(level, all[args[0]].global_position + Vector3.UP * 1.1)
 		"parked":
 			_add(args[0], Game.VEHICLES[args[1]], args[2], Vector3(0, args[3], 0))
 		"ridden":

@@ -45,7 +45,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "screamer"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "glide", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "loot", "fight", "life", "chat", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "screamer"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -606,8 +606,8 @@ func _test_sleds() -> void:
 	check(level.balls.size() == count, "une boule truquée est ignorée")
 
 
-func _shot(folder: String, name: String) -> void:
-	await get_tree().create_timer(0.5).timeout
+func _shot(folder: String, name: String, wait := 0.5) -> void:
+	await get_tree().create_timer(wait).timeout
 	await RenderingServer.frame_post_draw
 	print(name, " : ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " appels, ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " triangles")
 	get_viewport().get_texture().get_image().save_png(folder.path_join(name + ".png"))
@@ -643,6 +643,8 @@ func _screenshots(folder: String) -> void:
 		await _gravity_shots(folder)
 	elif only == "sniper":
 		await _sniper_shots(folder)
+	elif only == "coups":
+		await _punch_shots(folder)
 	elif only.begins_with("nature"):
 		await _nature_shots(folder, only == "nature_nuit")
 	elif only == "petales":
@@ -1076,6 +1078,25 @@ func _nature_shots(folder: String, night: bool) -> void:
 	main.player.lamp.visible = false
 	await _frames(30)
 	await _shot(folder, "n_chalet")
+
+
+func _punch_shots(folder: String) -> void:
+	main.hud.hide_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _open("ski")
+	var player: Player = main.player
+	player.set_mode(Player.Mode.WALK)
+	Game.clear_items()
+	var here: Vector3 = main.level.ground(Vector3(6, 0, -262))
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	var other := _fake_player(main.level.ground(here + Vector3(0.2, 0, -2.6)))
+	await _shot(folder, "c_a_portee")
+	player.punch()
+	await _frames(14)
+	await _shot(folder, "c_charge", 0.01)
+	Fx.critical(main.level, other.global_position + Vector3.UP * 1.1)
+	for i in 3:
+		await _shot(folder, "c_critique_%d" % i, 0.1)
 
 
 func _sniper_shots(folder: String) -> void:
@@ -4524,10 +4545,12 @@ func _test_matter() -> void:
 		await _frames(3)
 		var lit := _lit_skins(main.level)
 		check(lit.size() == 1, "%s : une seule matière éclairée par le moteur %s" % [phase, lit.values()])
+		check(_in_level(Ink).size() == 1, "%s : tout est cerné de noir" % phase)
 		if phase == "ski":
 			noon = Daylight.shade()
 		elif phase == "night":
 			check(Daylight.shade() < noon * 0.75, "les autres s'assombrissent la nuit (%.2f, puis %.2f)" % [noon, Daylight.shade()])
+	check(Fx._chunk_material().shader.code.contains("depth_draw_never"), "l'encre ne cerne pas les flocons")
 	# Ce qui s'éclaire seul suit le soleil du lieu.
 	await _open("ski")
 	await _frames(3)
@@ -5061,3 +5084,146 @@ func _friendship(account_name: String, visitor: String) -> void:
 	Account.token = chief
 	await Account.refresh()
 	Friends.set_process(true)
+
+
+## Portée, viseur rouge, charge, recul en courant et coup critique.
+func _test_punch() -> void:
+	await _open("chalet")
+	var level: Node = main.level
+	var player: Player = main.player
+	var hud: Hud = main.hud
+	level.santa.active = false
+	hud.hide_menu()
+	var hall := Maze.world(Vector2i(3, 7)) + Vector3.UP * 0.05
+	var facing := Transform3D(Basis(Vector3.UP, -PI / 2), hall)
+	player.place(facing)
+	var other := _fake_player(hall + Vector3(2.9, 0, 0))
+	var stand := func(where: Vector3) -> void:
+		other._goal = where
+		other.global_position = where
+	await _frames(3)
+	check(player.foe == [other] and hud.aim_color() == Hud.HIT and hud._bar_seen == 1.0, "à 2,9 m, le viseur devient rouge")
+	stand.call(hall + Vector3(3.2, 0, 0))
+	await _frames(3)
+	check(player.foe.is_empty() and hud.aim_color() != Hud.HIT, "à 3,2 m, c'est trop loin")
+	stand.call(hall + Vector3(2.0, 0, 0))
+	player.rotation.y += 0.6
+	await _frames(3)
+	check(player.foe.is_empty(), "viser à côté ne suffit pas")
+	player.place(facing)
+	var wall := LowPoly.solid_box(level, Vector3(0.1, 3, 2), hall + Vector3(1.0, 1, 0))
+	await _frames(3)
+	check(player.foe.is_empty(), "un mur protège")
+	wall.free()
+	Game.slots[Game.selected] = Game.SNIPER
+	await _frames(3)
+	check(player.foe.is_empty(), "avec le sniper, on tire : pas de viseur rouge")
+	Game.slots[Game.selected] = ""
+	await _frames(3)
+	var hits := []
+	var spy := func(_sender: int, what: String, args: Array) -> void:
+		if what == "hit":
+			hits.append(args)
+	Net.shared.connect(spy)
+	player.punch()
+	player.punch()
+	check(hits.size() == 2 and hits[0][2] == Punch.DAMAGE and hits[1][2] < Punch.DAMAGE * 0.3, "on peut toujours taper, mais sans charge le coup est faible")
+	await _frames(12)
+	check(player.charge() > 0.2 and player.charge() < 0.5 and hud._charge < 0.5, "la barre se remplit (%.2f)" % player.charge())
+	player.punch()
+	check(hits[2][2] > hits[1][2] and hits[2][2] < Punch.DAMAGE, "à moitié chargé, entre les deux")
+	await _frames(45)
+	check(player.charge() == 1.0, "puis elle est pleine")
+	# En courant, chargé : la cible recule davantage.
+	player._sprinting = true
+	player.punch()
+	player.punch()
+	player._sprinting = false
+	var far := func(push: Vector3) -> float: return Vector2(push.x, push.z).length()
+	check(far.call(hits[3][1]) > far.call(hits[0][1]) * 1.5 and is_equal_approx(far.call(hits[4][1]), far.call(hits[0][1])), "courir pousse plus loin, seulement si la barre est pleine")
+	# Critique : pendant la descente d'un saut, pas pendant la montée.
+	await _frames(45)
+	check(player.is_on_floor(), "les pieds au sol")
+	var glints := func() -> int: return get_tree().get_nodes_in_group("critical").size()
+	player.jump()
+	await _frames(4)
+	player.punch()
+	check(hits[5][3] == false and glints.call() == 0, "en montant, un coup ordinaire")
+	check(await _until(func() -> bool: return player.plunging(), 60), "puis on redescend")
+	player._punch_wait = 0.0
+	player.punch()
+	check(hits[6][3] == true and is_equal_approx(hits[6][2], Punch.DAMAGE * Punch.CRITICAL), "en descendant, un coup critique fait plus mal")
+	check(glints.call() == 2, "des étoiles jaillissent de la cible")
+	var wide: float = other._figure._parts[0].mesh.get_aabb().size.x / 2.0
+	check(get_tree().get_nodes_in_group("critical").all(func(p: CPUParticles3D) -> bool: return p.emission_sphere_radius > wide + 0.1 and p.global_position.distance_to(other.global_position + Vector3.UP * 1.1) < 0.1), "autour de son corps, pas dedans")
+	check(_scattered(get_tree().get_nodes_in_group("critical")), "et se dispersent vraiment")
+	var before := level.find_children("*", "CPUParticles3D", true, false)
+	Fx.explosion(level, hall)
+	level.shots._flash(hall)
+	level.shots._impact(hall, Vector3.UP, false)
+	await _frames(5)
+	check(_scattered(level.find_children("*", "CPUParticles3D", true, false).filter(func(p: Node) -> bool: return p not in before)), "comme les flammes d'une explosion et l'éclair du sniper")
+	await _until(func() -> bool: return player.is_on_floor(), 60)
+	await _frames(2)
+	check(not player.plunging(), "plus après l'atterrissage")
+	Net.shared.disconnect(spy)
+	# Celui qui reçoit borne ce qu'on lui annonce.
+	Game.health = 100.0
+	player._grace = 0.0
+	main._on_shared(99, "hit", [1, Vector3.ZERO, 2.0, false])
+	check(is_equal_approx(Game.health, 98.0), "un coup faible retire peu de vie")
+	main._on_shared(99, "hit", [1, Vector3.ZERO, 5000.0, false])
+	check(is_equal_approx(Game.health, 88.0), "un coup truqué ne dépasse pas le possible")
+	main._on_shared(99, "hit", [1, Vector3.ZERO, NAN, true])
+	check(is_equal_approx(Game.health, 78.0), "ni un coup illisible")
+	check(Punch.most(20, false) < Punch.DAMAGE * 0.4 and Punch.most(9999, false) == Punch.DAMAGE, "l'hôte limite les coups trop rapprochés")
+	other.free()
+	# Les passants aussi, et le recul en courant les emmène plus loin.
+	await _open("ski")
+	level = main.level
+	player = main.player
+	Game.clear_items()
+	player.set_mode(Player.Mode.WALK)
+	_clear_people(level)
+	var here: Vector3 = level.ground(Vector3(0, 0, -250))
+	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
+	var who: Dictionary = level._list(0)[0]
+	who.home = level.ground(here + Vector3(0, 0, -2.6))
+	who.goal = who.home
+	level._bring(0, who, who.home)
+	await _frames(3)
+	check(player.foe.size() == 3 and player.foe[0] == 0 and hud.aim_color() == Hud.HIT, "le viseur rougit aussi sur un passant")
+	Net.request("npc_hit", player.foe + [Vector3(0, 2.8, -4.5), 15.0, true])
+	check(level._life[Vector2i(0, 0)] == 85.0 and glints.call() >= 2, "un critique le blesse davantage, avec ses étoiles")
+	Net.request("npc_hit", [0, 0, who.node.position, Vector3.ZERO, 10.0, false])
+	check(level._life[Vector2i(0, 0)] > 80.0, "deux coups pleins d'affilée : le second ne compte presque pas")
+
+
+## Avec explosiveness à 1, Godot laisse toutes les particules au centre du décor :
+## on ne voit rien. Sans écran, il ne calcule pas leur place : on vérifie le réglage.
+func _scattered(bursts: Array) -> bool:
+	return not bursts.is_empty() and bursts.all(func(p: CPUParticles3D) -> bool: return p.explosiveness < 1.0)
+
+
+## Textes en relief et version affichée.
+func _test_letters() -> void:
+	main._title()
+	await _frames(2)
+	var hud: Hud = main.hud
+	check(hud._version.text == "V" + str(ProjectSettings.get_setting("application/config/version")), "la version : %s" % hud._version.text)
+	var box := hud._version.get_global_rect()
+	check(hud._version.is_visible_in_tree() and box.position.x < 30 and box.end.y > hud._root.size.y - 30, "en bas à gauche")
+	for label: Label in [hud._objective, hud._message, hud._note]:
+		check(label.label_settings.stacked_shadow_count > 0, "%d : texte en relief" % label.label_settings.font_size)
+	await _open("ski")
+	hud.hide_menu()
+	await _frames(2)
+	check(hud._version.is_visible_in_tree(), "aussi en jeu")
+	hud.hotbar.open()
+	await _frames(2)
+	check(not hud._version.is_visible_in_tree(), "cachée par l'inventaire")
+	hud.hotbar.close()
+	var signs: Array = main.level.find_children("*", "Label3D", false, false)
+	check(not signs.is_empty() and signs.all(func(sign: Node) -> bool: return sign.get_child_count() == 3), "les panneaux ont une épaisseur")
+	Fonts.rewrite(signs[0], "42")
+	check((signs[0].get_child(2) as Label3D).text == "42", "qui suit leur texte")

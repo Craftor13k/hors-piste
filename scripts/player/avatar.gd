@@ -93,6 +93,7 @@ func _ready() -> void:
 	label.position.y = 2.25
 	label.modulate = Look.coat(Net.look(peer)).lightened(0.3)
 	add_child(label)
+	Fonts.raise(label)
 	Net.state_received.connect(_apply)
 	Net.peer_left.connect(func(id: int) -> void:
 		if id == peer:

@@ -16,9 +16,7 @@ const FLY_FAST := 18.0
 const CLIMB_SPEED := 7.0
 const MAX_SKI_SPEED := 17.0
 const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
-const PUNCH_REACH := 2.1
-const PUNCH_EVERY := 0.55
-const DAMAGE := 10.0 ## Vie retirée par un coup.
+const DAMAGE := Punch.DAMAGE
 const REVIVE_TIME := 3.0
 const BLAST_DAMAGE := 80.0
 const WALL_PUSH := 4.4 ## Élan pris contre un mur.
@@ -100,7 +98,11 @@ var _shown := ""
 var _tick := 0
 var _before := Mode.WALK
 var _grace := 0.0
-var _punch_wait := 0.0
+var foe: Array = [] ## Qui recevrait mon coup : voir _seek_foe().
+var _punch_wait := 0.0 ## Secondes avant que le prochain coup soit chargé.
+var _portal_wait := 0.0
+var _sprinting := false
+var _jumped := false ## En l'air à cause d'un saut, et non d'une chute.
 var _arm: MeshInstance3D
 var _watched: Corpse
 var _door: Interactable ## Dernière porte poussée : il faut s'en écarter pour recommencer.
@@ -207,6 +209,8 @@ func set_mode(value: Mode) -> void:
 		_watched = null
 	velocity = Vector3.ZERO
 	ski_speed = 0.0
+	_sprinting = false
+	_jumped = false
 	_skis.visible = value == Mode.SKI
 	_spray.emitting = false
 
@@ -291,37 +295,67 @@ func blow(push: Vector3) -> void:
 		shake(1.0)
 
 
+## De 0, juste après un coup, à 1, quand le suivant est chargé.
+func charge() -> float:
+	return 1.0 - clampf(_punch_wait / Punch.FULL, 0.0, 1.0)
+
+
+## En redescendant d'un saut, un coup est critique.
+func plunging() -> bool:
+	return _jumped and not flying and not is_on_floor() and velocity.y < 0.0
+
+
+## Avec ces armes, « Taper » tire.
+func _boxes() -> bool:
+	return holding() not in [Game.PORTALS, Game.SNIPER, Game.GRAVITY]
+
+
 func punch() -> void:
-	if mode not in [Mode.WALK, Mode.SKI] or _punch_wait > 0.0:
+	if mode not in [Mode.WALK, Mode.SKI]:
 		return
-	_punch_wait = PUNCH_EVERY
+	var full := charge() >= 1.0
+	var critical := plunging()
+	var blow := [Punch.damage(charge(), critical), critical]
+	_punch_wait = Punch.FULL
 	figure.punch()
 	Net.share("punch")
-	var best: Avatar
-	for node in get_tree().get_nodes_in_group("avatars"):
-		var other := node as Avatar
-		if other.can_fall() and can_hit(other.global_position, other.eye()) and (best == null or other.global_position.distance_to(global_position) < best.global_position.distance_to(global_position)):
-			best = other
-	var push := -global_basis.z * 4.5 + Vector3.UP * 2.8
-	var passer := level.npc_facing(self) if level else []
-	if best and (passer.is_empty() or best.global_position.distance_to(global_position) <= global_position.distance_to(passer[2])):
-		Net.share("hit", [best.peer, push], true)
-		return
-	if not passer.is_empty():
-		Net.request("npc_hit", passer + [push])
+	var struck_one := _seek_foe()
+	if not struck_one.is_empty():
+		var push := Punch.push(-global_basis.z, full and _sprinting)
+		if struck_one[0] is Avatar:
+			Net.share("hit", [(struck_one[0] as Avatar).peer, push] + blow, true)
+		else:
+			Net.request("npc_hit", struck_one + [push] + blow)
 		return
 	var hit := _aim(8.0, 1 | Interactable.LAYER)
 	if hit.is_empty() or eye().distance_to(hit.position) > VEHICLE_REACH:
 		return
 	var struck: Node = hit.collider if hit.collider is Vehicle else hit.collider.get_parent()
 	if struck is Vehicle:
-		Net.request("strike", [(struck as Vehicle).id])
+		Net.request("strike", [(struck as Vehicle).id] + blow)
 
 
-## À portée de poing, devant soi, et sans mur entre les deux.
+## Le plus proche de ceux que mon coup toucherait : [Avatar] pour un joueur,
+## [sorte, numéro, position] pour un passant, [] s'il n'y a personne.
+func _seek_foe() -> Array:
+	var best: Avatar
+	for node in get_tree().get_nodes_in_group("avatars"):
+		var other := node as Avatar
+		if other.can_fall() and can_hit(other.global_position, other.eye()) and (best == null or other.global_position.distance_to(global_position) < best.global_position.distance_to(global_position)):
+			best = other
+	var passer := level.npc_facing(self) if level else []
+	if best and (passer.is_empty() or best.global_position.distance_to(global_position) <= global_position.distance_to(passer[2])):
+		return [best]
+	return passer
+
+
+## À trois mètres au plus, sous le viseur ou tout près, et sans mur entre les deux.
 func can_hit(feet_at: Vector3, eyes: Vector3) -> bool:
-	var to := feet_at - global_position
-	if to.length() > PUNCH_REACH or (to.length() > 0.5 and to.normalized().dot(-global_basis.z) < 0.5):
+	if feet_at.distance_to(global_position) > Punch.REACH:
+		return false
+	var line := sight_line()
+	var near := Geometry3D.get_closest_points_between_segments(line[0], line[0] + line[1] * (Punch.REACH + 1.0), feet_at + Vector3.UP * 0.25, eyes + Vector3.UP * 0.35)
+	if near[0].distance_to(near[1]) > Punch.WIDE:
 		return false
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), eyes, 1)).is_empty()
 
@@ -337,6 +371,7 @@ func _wall_jump() -> void:
 		if out.dot(_last_wall) > 0.7:
 			continue
 		_last_wall = out
+		_jumped = true
 		velocity = out * WALL_PUSH + Vector3.UP * JUMP_SPEED
 		_slide = 0.4
 		Game.noise(global_position, 7.0)
@@ -605,7 +640,7 @@ func _park() -> void:
 ## Pistolet à portails : 0 orange, 1 bleu. Le portail se pose où l'on vise.
 func shoot(color: int) -> void:
 	var hit := _aim(80.0, 1)
-	_punch_wait = 0.25
+	_portal_wait = 0.25
 	if hit.is_empty() or not hit.collider is StaticBody3D:
 		return
 	Net.share("portal", [color, hit.position, hit.normal], true)
@@ -820,7 +855,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_snipe()
 		elif holding() != Game.PORTALS or (target and target.get_parent() is Vehicle):
 			punch()
-		elif _punch_wait <= 0.0:
+		elif _portal_wait <= 0.0:
 			shoot(0)
 
 
@@ -945,6 +980,7 @@ func _physics_process(dt: float) -> void:
 	_slide -= dt
 	_grace -= dt
 	_punch_wait -= dt
+	_portal_wait -= dt
 	Game.look_delta = Vector2.ZERO
 	match mode:
 		Mode.WALK, Mode.SKI:
@@ -980,6 +1016,7 @@ func _physics_process(dt: float) -> void:
 	if mode in [Mode.WALK, Mode.SKI] and not flying and is_on_floor():
 		_firm = global_position
 	_find_target()
+	foe = _seek_foe() if mode in [Mode.WALK, Mode.SKI] and _boxes() and not Game.ui_open else []
 	_push_doors()
 	_breathe(dt)
 	_place_outer(dt)
@@ -1069,7 +1106,7 @@ func _place_outer(dt: float) -> void:
 		for part: Node3D in [_skis, _arm] + _hands:
 			if part:
 				Figure.veil(part, _ghostly)
-	var swing := 1.0 - clampf((PUNCH_EVERY - _punch_wait) / 0.3, 0.0, 1.0)
+	var swing := 1.0 - clampf((Punch.FULL - _punch_wait) / 0.3, 0.0, 1.0)
 	_arm.visible = swing > 0.0 and not third
 	_show_hands(third)
 	_arm.position = Vector3(0.24, -0.24, -0.25 - 0.45 * sin(PI * swing))
@@ -1130,6 +1167,7 @@ func _pace() -> float:
 func _fall(dt: float, grip: float) -> float:
 	if _leap:
 		_leap = false
+		_jumped = true
 		return JUMP_SPEED
 	return -grip if is_on_floor() and velocity.y <= 0.0 else velocity.y - GRAVITY * dt
 
@@ -1162,6 +1200,8 @@ func _advance() -> void:
 	var falling := velocity.y
 	var airborne := not is_on_floor()
 	move_and_slide()
+	if is_on_floor():
+		_jumped = false
 	if airborne and is_on_floor():
 		_shaker.land(-falling)
 		if falling < -9.0:
@@ -1172,6 +1212,7 @@ func _advance() -> void:
 func _skid(dt: float) -> void:
 	var input := Game.move_vector()
 	crouching = false
+	_sprinting = false
 	var flat := skid.step(dt, get_floor_normal() if is_on_floor() else Vector3.ZERO, input.x)
 	velocity = Vector3(flat.x, _fall(dt, 4.0), flat.z)
 	_advance()
@@ -1216,6 +1257,7 @@ func _walk(dt: float) -> void:
 	elif stamina > 0.35:
 		_winded = false
 	var running := Game.held("run") and not crouching and dragging == null and not _winded and input.length() > 0.3
+	_sprinting = running
 	stamina = 1.0 if Net.is_creative(Net.me()) else clampf(stamina + (-0.22 if running else 0.16) * dt, 0.0, 1.0)
 	var speed := (CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)) * speed_factor * (0.6 if dragging or scoped else 1.0)
 	var wanted := basis * Vector3(input.x, 0, input.y) * speed

@@ -116,7 +116,7 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 			if from is Avatar:
 				from.punch()
 		"hit", "bump":
-			if args.size() != 2 or not args[0] is int or not args[1] is Vector3 or not args[1].is_finite():
+			if args.size() < 2 or not args[0] is int or not args[1] is Vector3 or not args[1].is_finite():
 				return
 			var victim := level.body_of(args[0])
 			# On ne peut frapper que de près : 6 m tolèrent le retard du réseau.
@@ -125,8 +125,11 @@ func _on_shared(sender: int, what: String, args: Array) -> void:
 			if what == "bump":
 				_knock(victim, (args[1] as Vector3).limit_length(20.0))
 				return
+			var blow := Punch.read(args, 2)
+			if blow[1]:
+				Fx.critical(level, victim.global_position + Vector3.UP * 1.1)
 			if victim is Player:
-				victim.hurt((args[1] as Vector3).limit_length(8.0))
+				victim.hurt((args[1] as Vector3).limit_length(Punch.MAX_PUSH), blow[0])
 			elif not Net.is_creative(args[0]):
 				(victim as Avatar).redden()
 		"fell":
