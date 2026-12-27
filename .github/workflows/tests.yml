@@ -154,7 +154,7 @@ jobs:
           Get-Content jeu.log
           if ($p.ExitCode -ne 0) { throw "Code de sortie $($p.ExitCode)" }
           if (Select-String -Path jeu.log -Pattern "ERROR") { throw "Erreurs pendant le chargement." }
-          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 6) { throw "Toutes les phases n'ont pas été chargées." }
+          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 7) { throw "Toutes les phases n'ont pas été chargées." }
 
   # Même vérification dans un vrai navigateur.
   smoke-web:
