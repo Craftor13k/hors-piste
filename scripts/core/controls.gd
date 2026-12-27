@@ -33,7 +33,7 @@ const LABELS := {
 }
 ## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
 const RIGHT_SIDE := 1 << 30
-const VERSION := 6 ## Version des touches par défaut, voir _without_old().
+const VERSION := 7 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
@@ -55,8 +55,8 @@ const BASE := {
 	"players": [KEY_P],
 	"chat": [KEY_T],
 	"near_chat": [KEY_Y],
-	"talk": [KEY_H],
-	"mute": [KEY_M],
+	"talk": [], # Le micro s'ouvre tout seul.
+	"mute": [KEY_K],
 	# KEY_SECTION est la touche « < », à côté de Maj gauche. KEY_Q porte un A en AZERTY.
 	"slot_1": [-MOUSE_BUTTON_XBUTTON2],
 	"slot_2": [KEY_SECTION],
@@ -117,7 +117,6 @@ static func _defaults(french := azerty()) -> Dictionary:
 		all.slot_7.erase(KEY_7)
 		all.forward = [KEY_Z, KEY_UP]
 		all.swap = [KEY_W]
-		all.mute = [KEY_SEMICOLON] # La touche « M ».
 	return all
 
 
@@ -129,6 +128,9 @@ static func _without_old(action: String, saved: Array, version: int) -> Array:
 		var moved: bool = action == "crouch" and version < 4 and saved[0] == KEY_SHIFT | RIGHT_SIDE
 		# Dans la 0.10.1, échanger les mains est passé de H à Z.
 		if moved or (action == "swap" and saved[0] == KEY_H):
+			return []
+		# Dans la 23, K coupe le micro (c'était M), et « Parler » n'a plus de touche.
+		if (action == "mute" and saved[0] in [KEY_M, KEY_SEMICOLON]) or (action == "talk" and saved[0] == KEY_H):
 			return []
 		# Cette touche était un secours pour avancer sur un clavier français.
 		if action == "forward" and KEY_W in DEFAULTS.swap:

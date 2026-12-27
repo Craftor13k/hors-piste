@@ -22,7 +22,7 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/reel.gd` | Contenu d'un `/screamer` : images, son, ou les deux |
 | `scripts/core/gif.gd`, `windows_film.gd`, `web_file.gd` | Lecture des GIF et WebP animés, des vidéos sous Windows, et des fichiers dans un navigateur |
 | `relay/` | Serveur (Cloudflare Workers) : relais `worker.js`, comptes `accounts.js` |
-| `web/mise_a_jour.js` | Ajouté au site à la publication : le navigateur passe seul à la nouvelle version |
+| `web/service.js`, `tools/site.sh` | Le site : la page est redemandée à chaque visite, et chaque gros fichier porte un nom tiré de son contenu. Une actualisation donne donc la dernière version (`tests/site.mjs`) |
 | `scripts/core/game.gd` | État du joueur local (objets, chances), signaux, touches |
 
 | `scripts/core/low_poly.gd` | Maillages facettés et leur matière, sapins, forêts, terrain |

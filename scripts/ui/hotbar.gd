@@ -147,9 +147,9 @@ func held() -> String:
 	return Game.slots[Game.CURSOR]
 
 
-## Lâcher un objet hors du cadre le jette.
+## Lâcher un objet, ou cliquer en le tenant, ailleurs que sur une case le jette.
 func outside(point: Vector2) -> bool:
-	return not frame().has_point(point)
+	return cell_at(point) < 0 and not creative_button().has_point(point)
 
 
 func select(index: int) -> void:
@@ -238,7 +238,7 @@ func _gui_input(event: InputEvent) -> void:
 				_put(Game.CURSOR, _from)
 		elif outside(click.position):
 			Game.item_thrown.emit(Game.CURSOR)
-		elif index != _from:
+		elif index != _from: # La page créative, ou le bouton qui y mène.
 			_put(Game.CURSOR, _from)
 		_from = -1
 
@@ -507,7 +507,7 @@ func _draw_names(font: Font) -> void:
 	var at := Vector2(right - room, badge.end.y + 14 + font.get_ascent(letters))
 	Fonts.halo(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Fonts.LIGHT, 0.7)
 	Fonts.write(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Color("f3eee2"))
-	var help := ["Clique : prendre.", "Maj + clic : supprimer."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors du cadre, ils sont jetés."])
+	var help := ["Clique : prendre.", "Maj + clic : supprimer."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors d'une case, ils sont jetés."])
 	for i in help.size():
 		Fonts.write(self, font, Vector2(right - room, badge.end.y + 98 + i * 21), help[i], HORIZONTAL_ALIGNMENT_RIGHT, room, 15, Color("b5aeca"))
 

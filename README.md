@@ -67,11 +67,11 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Inventaire | B | Select |
 | Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
 | Dans l'inventaire : inventaire créatif (en créatif) ou sac de conversion (en survie) | Tab | |
-| Jeter un objet | Dans l'inventaire, le glisser hors du cadre (ou cliquer dessus, puis dehors) | |
+| Jeter un objet | Dans l'inventaire, le glisser ailleurs que sur une case (ou cliquer dessus, puis à côté) | |
 | Chat ; flèches haut et bas : messages précédents ; Tab : complète une commande ou un pseudo | T | |
 | Chat de proximité, lu seulement par les joueurs à moins de 20 m | Y | |
-| Parler aux joueurs proches (maintenir) | H | |
-| Couper ou rétablir son micro | M | |
+| Parler aux joueurs proches (maintenir) | aucune, à choisir dans **Contrôles** | |
+| Couper ou rétablir son micro | K | |
 | Créatif / survie (admins) | F3 et F4 ensemble | |
 | Commande (admins) | / | |
 | Pause, retour, reprendre | Échap | Start |
@@ -83,7 +83,7 @@ Le téléphone ou la manette vibre quand on tombe, prend un coup, meurt ou explo
 
 Sur écran tactile, un joystick et des boutons s'affichent. **Boutons tactiles**, dans le menu, permet de les déplacer et de changer leur taille.
 
-La voix ne porte qu'à 25 m, et baisse avec la distance. Dans **Contrôles**, le micro peut attendre qu'on maintienne « Parler » (par défaut), s'ouvrir dès qu'on parle, ou rester coupé. La touche M, ou l'interrupteur « Muet » du menu pause, le coupe et le rétablit à tout moment. Rien n'est enregistré.
+La voix ne porte qu'à 25 m, et baisse avec la distance. Dans **Contrôles**, le micro peut s'ouvrir dès qu'on parle (par défaut), attendre qu'on maintienne « Parler », ou rester coupé. La touche K, ou l'interrupteur « Muet » du menu pause, le coupe et le rétablit à tout moment. Rien n'est enregistré.
 
 ### Détails de l'image
 

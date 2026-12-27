@@ -106,7 +106,7 @@ var sfx := 1.0:
 		sfx = value
 		_set_bus(SFX, value)
 var voices := 1.0 ## Volume de la voix des autres.
-var mic := Voice.Mode.HOLD
+var mic := Voice.Mode.OPEN
 var muted := false ## Micro coupé d'une touche ou depuis la pause, quel que soit son mode.
 var last_rumble := 0.0
 var rocket := -1.0 ## Réserve de la fusée du deltaplane, -1 ailleurs.
@@ -163,7 +163,7 @@ func _ready() -> void:
 		sfx = _number(settings.get_value("son", "bruitages", 1.0), 0.0, 1.0, 1.0)
 		voices = _number(settings.get_value("son", "voix", 1.0), 0.0, 1.0, 1.0)
 		muted = settings.get_value("son", "muet", false) == true
-		mic = int(_number(settings.get_value("son", "micro", Voice.Mode.HOLD), 0.0, 2.0, 0.0)) as Voice.Mode
+		mic = Voice.chosen(settings)
 		quality = int(_number(settings.get_value("affichage", "détails", Quality.Mode.MEDIUM), 0.0, 2.0, 1.0)) as Quality.Mode
 		look = Look.clean(settings.get_value("joueur", "look", []))
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
