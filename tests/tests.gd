@@ -8632,8 +8632,8 @@ func _test_pod() -> void:
 		for box in pod.glitch._boxes:
 			spots[box.at] = true
 			if box.at.length() > pod.glitch.reach:
-				check(false, "un ERROR s'éloigne trop de sa planète")
-	check(spots.size() > 20, "les ERROR sautent un peu partout autour d'elle (%d endroits)" % spots.size())
+				check(false, "un message rouge s'éloigne trop de sa planète")
+	check(spots.size() > 20, "les messages rouges sautent un peu partout autour d'elle (%d endroits)" % spots.size())
 	click.call(spot.call(SpacePod.BLUE))
 	check(pod.stage == SpacePod.Stage.PILOT, "on ne va pas sur la bleue")
 	pod.set_meta("vise", Vector2(4, 4))
