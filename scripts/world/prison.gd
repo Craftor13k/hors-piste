@@ -966,7 +966,7 @@ func on_event(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
 	match what:
 		"wipe":
-			Game.say("Retour en cellule. Tes objets sont restés là où tu es tombé.")
+			Game.say("Retour en cellule, avec tout ce que tu portais.")
 		"spotted":
 			alarm = ALARM
 			Game.say("Le gardien t'a repéré. COURS !" if args[0] == Net.me() else "Le gardien poursuit %s !" % Net.title(args[0]))

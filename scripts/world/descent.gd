@@ -9,7 +9,7 @@ extends Level
 ##
 ## À plusieurs, chacun pilote son engin, a son propre poursuivant, et voit les autres.
 
-enum Stage { SLED, GLIDE, DONE, WRECK, LEAP, FOOT, ARREST }
+enum Stage { SLED, GLIDE, DONE, WRECK, LEAP, ARREST }
 
 const FAST := 40.0 ## Motoneige à fond, au naturel et au frein.
 const CRUISE := 32.0
@@ -43,13 +43,20 @@ const HERD_TIME := 6.5 ## Durée d'une charge de rennes.
 const FALL := 22.0 ## Chute libre, en m/s².
 const LEAP_UP := 11.0
 const EARLY := 120.0 ## Trop loin des rochers, on ne saute pas de la motoneige.
-const LAST := 110.0 ## Passé les motoneiges garées de cette distance, c'est trop tard.
+const LAST := 110.0 ## Passé le bord de cette distance, on a dépassé les motoneiges garées.
 const CATCH := 3.4 ## Tombé si près d'une motoneige, on est dessus.
 const TWICE := 0.45 ## Secondes entre deux appuis pour lâcher l'aile.
 const RIDER := 0.9 ## Taille du pilote.
 const ALOFT := Vector3(0, 0.3, 0.2) ## Où il est, suspendu à son aile.
 const LINEN := Color("3f9fd8") ## La toile de son aile, sur le modèle.
-const REPAIR := 45.0 ## Secondes pour changer de voile avant que le Père Noël arrive.
+## La voile s'use en volant, et bien plus au-dessus de la neige, où l'air chahute :
+## de quoi passer tous les pans de roche avec un peu de marge, pas toute la montagne.
+const WEAR := 0.00022 ## Part de la voile usée par mètre.
+const ROUGH := 3.5 ## Fois plus, au-dessus des champs de neige.
+const RIP := 0.18 ## Le renne qu'on n'évite pas.
+const GORE := 0.12 ## Un renne qu'on pouvait éviter.
+const PECK := 0.04 ## Des oiseaux.
+const MARGIN := 0.2 ## Ce qu'on retrouve au moins, en plus du strict nécessaire, après une chute.
 
 const HALF_WIDTH := Slope.HALF_WIDTH
 
@@ -91,10 +98,15 @@ var _lift := 0.0 ## Élan vers le haut laissé par la fusée.
 var _climb := 0.0 ## Vitesse verticale, hors de la neige.
 var _crouched := -9.0 ## Heure du dernier appui.
 var _clock := 0.0
-var _torn := false ## Le renne a déchiré la voile : on tombe vers la neige.
+var _torn := false ## La voile a lâché : on tombe vers la neige.
 var _fate: Dictionary = {} ## Ce renne-là, qu'on n'évite pas.
-var _fall := {} ## La chute qu'il provoque : {from, to, time}
-var _repair := 0.0
+var _fall := {} ## La chute : {from, to, time}
+var sail := 1.0 ## État de la voile, de 1 à 0. Rien ne la répare avant la vallée.
+var _sail_then := 1.0 ## Le même, au dernier décollage…
+var _from := 1 ## … qui était dans cette zone.
+var _ripped := false ## Le renne du premier vol est déjà passé.
+var _planted: Array[Node3D] = [] ## Deltaplanes plantés dans la neige.
+var _asked := -9.0
 var _taught: Array[int] = [] ## Vols dont on a déjà dit les commandes.
 var _nagged := 0.0
 var _empty: Array[Dictionary] = [] ## Motoneiges sans pilote : {node, at, speed, end}
@@ -103,9 +115,7 @@ var _target: MeshInstance3D ## Où l'on tomberait en lâchant l'aile maintenant.
 var _clouds: Array[Cumulus] = []
 var _soaked := 0.0 ## Épaisseur du nuage que l'on traverse.
 var _wisps := 0.0 ## Secondes de traînée après en être sorti.
-var _deer_mesh: ArrayMesh
-var _nose_mesh: ArrayMesh
-var _team := Node3D.new() ## Rennes attelés, en vol seulement.
+var _sleigh: Sleigh
 var _bank := 0.0
 var _ball_mesh: ArrayMesh
 var _sled_mesh: ArrayMesh
@@ -142,8 +152,6 @@ func status() -> String:
 			return "%s\n%s : %d m\nVallée : %d m" % [chaser, "Rochers" if end > Slope.BOTTOM else "Route", int(maxf(0.0, pos.z - end)), left]
 		Stage.GLIDE, Stage.LEAP:
 			return "%s\nAltitude : %d m\nVallée : %d m" % ["Rennes en vue !" if herding else chaser, int(pos.y - Slope.height(pos.x, pos.z)), left]
-		Stage.FOOT:
-			return "Père Noël : dans %d s" % ceili(_repair)
 	return ""
 
 
@@ -173,6 +181,8 @@ func _ready() -> void:
 	breeze.snow = Fx.snowfall(_rig, 160)
 	_build_santa()
 	_park_sleds()
+	offered.append(Game.GLIDER)
+	_plant_wings()
 	arrest = Arrest.new()
 	arrest.level = self
 	add_child(arrest)
@@ -201,14 +211,16 @@ func add_others() -> void:
 
 func _exit_tree() -> void:
 	Game.rocket = -1.0
+	Game.sail = -1.0
 
 
 func begin() -> void:
-	Game.fill(Game.GEAR + 1, Game.GLIDER, 1)
-	Game.inventory_changed.emit()
 	_start_zone(0)
 	Game.objective("Descendre la montagne")
-	Game.say("Un deltaplane sur le dos, et la montagne à descendre !")
+	if _wing_on():
+		Game.say("Un deltaplane sur le dos, et la montagne à descendre !")
+	else:
+		Game.say("Il te faut un deltaplane avant les rochers%s" % (" : %s, à la place du plastron." % ("Sac" if Game.touch else Controls.name_of("inventory")) if Game.items.has(Game.GLIDER) else " : il y en a un planté dans la neige, devant toi."))
 
 
 # --- Décor --------------------------------------------------------------------
@@ -226,6 +238,26 @@ func _place_clouds(moon: Vector3) -> void:
 			var x: float = [6.0, -14.0, 10.0, -150.0, 160.0][k]
 			bank.lay(k, Vector3(x, Slope.line(z) + [-4.0, 2.0, -6.0, 30.0, 25.0][k], z))
 		_clouds.append(bank)
+
+
+## Un peu après le début de chaque champ, au milieu de la piste.
+func _plant_wings() -> void:
+	for span in Slope.ZONES:
+		if span[0] or span[2] <= Slope.BOTTOM:
+			continue
+		var node := Node3D.new()
+		var wing := Loot.prop(Game.GLIDER)
+		wing.scale *= 3.0
+		wing.position.y = 1.2
+		node.add_child(wing)
+		var glow := LowPoly.new()
+		glow.cyl(0.05, 0.05, 3.2, Vector3(0, 1.6, 0.3), Color("ffd76a"), 5)
+		glow.node(node, Vector3.ZERO, "glow")
+		add_child(node)
+		var z: float = span[1] - 210.0
+		node.position = Vector3(0, Slope.snow(0, z), z)
+		node.visible = false
+		_planted.append(node)
 
 
 func _soak() -> float:
@@ -331,6 +363,26 @@ func _make_wing(rig: Node3D, coat: Color) -> void:
 	torn.position = ALOFT + Vector3(0, 0.2, 0)
 	torn.scale = Vector3(0.5, 0.72, 0.55)
 	torn.visible = false
+	# Les accrocs : des lambeaux qui pendent, de plus en plus nombreux.
+	var frays: Array[Node3D] = []
+	for i in 9:
+		var x := (LowPoly.rand(i, 41) - 0.5) * 2.9
+		var strip := LowPoly.new()
+		var at := Vector3(x, 2.05 - absf(x) * 0.1, 0.55 - absf(x) * 0.12)
+		var tail := at + Vector3(0.12 * (LowPoly.rand(i, 42) - 0.5), -0.28 - 0.4 * LowPoly.rand(i, 43), 0.5)
+		for flip: Array in [[at, at + Vector3(0.2, 0.02, 0.05), tail], [at, tail, at + Vector3(0.2, 0.02, 0.05)]]:
+			strip.triangle(flip[0], flip[1], flip[2], coat.darkened(0.12) if i % 2 == 0 else Color("f4f7fb"))
+		var node := strip.node(glider)
+		node.visible = false
+		frays.append(node)
+	rig.set_meta("frays", frays)
+
+
+## Autant de lambeaux que la voile a souffert.
+func _fray(rig: Node3D, left: float) -> void:
+	var frays: Array = rig.get_meta("frays")
+	for i in frays.size():
+		frays[i].visible = i < roundi((1.0 - left) * frays.size())
 
 
 ## Plus on va vite, plus la traînée se voit.
@@ -343,46 +395,6 @@ func _burn(rig: Node3D, on: bool) -> void:
 	var flames: Node3D = rig.get_node("Glider/Flames")
 	flames.visible = on
 	flames.scale.z = randf_range(0.7, 1.3)
-
-
-## Au galop, pattes tendues.
-static func _shape_deer(lp: Sculpt, nose: Sculpt) -> void:
-	var coat := Color("7d5636")
-	var pale := Color("d8c6a8")
-	var horn := Color("d9c7a0")
-	lp.tube([[Vector3(0, 1.12, 0.78), 0.2], [Vector3(0, 1.14, 0.5), 0.31], [Vector3(0, 1.08, 0.1), 0.32], [Vector3(0, 1.12, -0.35), 0.33], [Vector3(0, 1.22, -0.58), 0.24]], coat)
-	lp.egg(Vector3(0.22, 0.2, 0.55), Vector3(0, 0.95, 0.05), pale)
-	lp.tube([[Vector3(0, 1.15, -0.45), 0.24], [Vector3(0, 1.42, -0.66), 0.17], [Vector3(0, 1.72, -0.82), 0.13]], coat)
-	lp.rock(0.24, Vector3(0, 1.12, -0.6), pale, 1.0, Vector3(0.9, 1.2, 0.75))
-	lp.egg(Vector3(0.14, 0.15, 0.19), Vector3(0, 1.86, -0.9), coat)
-	lp.tube([[Vector3(0, 1.85, -0.95), 0.115], [Vector3(0, 1.8, -1.1), 0.09], [Vector3(0, 1.78, -1.2), 0.075]], coat.lightened(0.08))
-	lp.rock(0.11, Vector3(0, 1.32, 0.95), Color("efe6d6"), 2.0)
-	for side: float in [-1.0, 1.0]:
-		lp.egg(Vector3(0.045, 0.1, 0.03), Vector3(side * 0.19, 1.96, -0.82), coat.darkened(0.1), Vector3(0, 0, side * -1.0))
-		lp.tube([[Vector3(side * 0.07, 1.98, -0.85), 0.035], [Vector3(side * 0.24, 2.22, -0.74), 0.032], [Vector3(side * 0.42, 2.5, -0.7), 0.028], [Vector3(side * 0.4, 2.76, -0.8), 0.022], [Vector3(side * 0.33, 2.95, -0.95), 0.008]], horn)
-		lp.tube([[Vector3(side * 0.24, 2.22, -0.74), 0.028], [Vector3(side * 0.24, 2.42, -0.95), 0.022], [Vector3(side * 0.28, 2.6, -1.12), 0.007]], horn)
-		lp.tube([[Vector3(side * 0.42, 2.5, -0.7), 0.026], [Vector3(side * 0.56, 2.64, -0.62), 0.02], [Vector3(side * 0.64, 2.82, -0.6), 0.007]], horn)
-		for leg: Array in [[Vector3(side * 0.17, 1.0, -0.42), Vector3(side * 0.18, 0.72, -0.72), Vector3(side * 0.18, 0.5, -1.08)], [Vector3(side * 0.17, 1.0, 0.6), Vector3(side * 0.18, 0.74, 0.92), Vector3(side * 0.18, 0.46, 1.24)]]:
-			lp.tube([[leg[0], 0.13], [leg[1], 0.062], [leg[2], 0.045]], coat.darkened(0.15))
-			lp.egg(Vector3(0.055, 0.045, 0.07), leg[2], Color("2a1d16"))
-		nose.ball(0.036, Vector3(side * 0.105, 1.92, -1.02), Color("ff3b2a"))
-	nose.ball(0.085, Vector3(0, 1.79, -1.26), Color("ff2a1e"))
-
-
-func _make_deer(parent: Node3D) -> Node3D:
-	if _deer_mesh == null:
-		var lp := Sculpt.new()
-		var nose := Sculpt.new()
-		_shape_deer(lp, nose)
-		_deer_mesh = lp.commit()
-		_nose_mesh = nose.commit("glow")
-	var node := Node3D.new()
-	parent.add_child(node)
-	for part: ArrayMesh in [_deer_mesh, _nose_mesh]:
-		var shown := MeshInstance3D.new()
-		shown.mesh = part
-		node.add_child(shown)
-	return node
 
 
 ## what : "sled", "glider", "torn", ou "" pour un pilote à pied ou en chute.
@@ -430,34 +442,18 @@ func _stir_rider(rig: Node3D, dt: float, pace: float, steer: float) -> void:
 
 func _build_santa() -> void:
 	add_child(_santa)
+	_sleigh = Sleigh.create(2)
+	_sleigh.position.z = 6.5 # C'est le museau des rennes qui nous touche.
+	_santa.add_child(_sleigh)
 	var chaser := Noel.new()
-	chaser.position = Vector3(0, 0.5, 0.4)
-	chaser.pose(1.2, 1.4)
-	_santa.add_child(chaser)
-	var sleigh := LowPoly.new()
-	sleigh.box(Vector3(1.5, 0.6, 2.6), Vector3(0, 0.7, 0), Color("4a1c28"))
-	sleigh.box(Vector3(1.6, 0.9, 0.2), Vector3(0, 1.1, 1.3), Color("4b5a3c"))
-	sleigh.box(Vector3(1.5, 0.5, 0.2), Vector3(0, 1.0, -1.3), Color("4a1c28"), Vector3(0.4, 0, 0))
-	for side: float in [-0.78, 0.78]:
-		sleigh.box(Vector3(0.1, 0.12, 3.4), Vector3(side, 0.15, -0.2), Color("b8892f"))
-		sleigh.box(Vector3(0.1, 0.12, 0.8), Vector3(side, 0.42, -2.1), Color("b8892f"), Vector3(0.9, 0, 0))
-		sleigh.box(Vector3(0.06, 0.1, 2.6), Vector3(side, 1.02, 0), Color("b8892f"))
-	for i in 4:
-		sleigh.at(Vector3(-0.45 + (i % 2) * 0.8, 1.0, 0.95 + 0.1 * i), i)
-		Scenery.gift(sleigh, 0.4, [Color("2f6b45"), Color("7d1420"), Color("35507a"), Color("8a6a2a")][i], Color("d8c078"))
-	sleigh.node(_santa)
-	_santa.add_child(_team)
-	_team.visible = false
-	var reins := LowPoly.new()
-	for side: float in [-0.65, 0.65]:
-		_make_deer(_team).position = Vector3(side, -0.2, -3.4)
-		reins.rod(Vector3(side, 1.0, -1.3), Vector3(side, 1.0, -3.2), 0.04, Color("3a2418"))
-	reins.node(_team)
+	_sleigh.drive(chaser)
+	chaser.position += Noel.PERCH
+	chaser.drive()
 	var lantern := OmniLight3D.new()
 	lantern.light_color = Color("ff5a2c")
 	lantern.light_energy = 4.0
 	lantern.omni_range = 14
-	lantern.position = Vector3(0, 2.0, -2.0)
+	lantern.position = Vector3(0, 2.6, -4.0)
 	_santa.add_child(lantern)
 
 
@@ -470,7 +466,6 @@ func _start_zone(index: int) -> void:
 	_clear_sky()
 	if Slope.ZONES[index][0]:
 		pos = Vector3(clampf(pos.x, -18, 18), Slope.line(top) + 12.0, top - 12.0)
-		_wear()
 		_take_off()
 		_safe = 1.5
 		return
@@ -491,7 +486,6 @@ func _ride(pace: float) -> void:
 	_ball_in = 2.5
 	_lift = 0.0
 	_rig.visible = true
-	_team.visible = false
 	_target.visible = false
 	_clear_sky()
 	_show_vehicle(_rig, "sled")
@@ -505,10 +499,12 @@ func _take_off() -> void:
 	speed = maxf(speed, 30.0)
 	_lift = 5.0
 	_stun = 0.0
+	_from = zone
+	_sail_then = sail
+	_fray(_rig, sail)
 	stamina = 1.0
 	_spent = false
 	_rig.visible = true
-	_team.visible = true
 	_spray.emitting = false
 	_show_vehicle(_rig, "glider")
 	_place_santa(AIR_START)
@@ -529,17 +525,23 @@ func _wing_on() -> bool:
 	return Game.slots[Game.GEAR + 1] == Game.GLIDER
 
 
-## Remet un deltaplane en état dans la case du plastron, après une chute.
-func _wear() -> void:
-	if not _wing_on():
-		var old := Game.slots[Game.GEAR + 1]
-		var spare := Game.slots.find(Game.GLIDER)
-		if spare >= 0:
-			Game.fill(spare, "", 0)
-		Game.fill(Game.GEAR + 1, Game.GLIDER, 1)
-		if not old.is_empty() and old != Game.TORN:
-			Game.add_item(old)
-		Game.inventory_changed.emit()
+## Un accroc : la voile en garde la trace jusqu'en bas. Elle ne se répare pas.
+func _bite(much: float) -> void:
+	if Net.is_creative(Net.me()):
+		return
+	sail = maxf(0.0, sail - much)
+	_fray(_rig, sail)
+
+
+## Qui n'a pas de deltaplane en trouve un, planté dans la neige de chaque champ.
+func _find_wing() -> void:
+	var has := Game.items.has(Game.GLIDER)
+	for found in _planted:
+		found.visible = not has
+		if not has and stage == Stage.SLED and Vector2(found.position.x - pos.x, found.position.z - pos.z).length() < 3.4 and _clock > _asked + 1.0:
+			_asked = _clock
+			Net.request("help", [Game.GLIDER])
+			Game.say("Un deltaplane !")
 
 
 func _clear_sky() -> void:
@@ -554,7 +556,7 @@ func _clear_sky() -> void:
 
 
 func _on_state(peer: int, state: Array) -> void:
-	if not others.has(peer) or state.size() != 6 or not state[5] is bool:
+	if not others.has(peer) or state.size() != 7 or not state[5] is bool or not state[6] is float:
 		return
 	var rig := others[peer]
 	if Net.is_vanished(peer) or state[2] in [Stage.ARREST, Stage.DONE]:
@@ -570,6 +572,7 @@ func _on_state(peer: int, state: Array) -> void:
 	_show_vehicle(rig, {Stage.SLED: "sled", Stage.GLIDE: "glider"}.get(state[2], ""))
 	_burn(rig, state[2] == Stage.GLIDE and state[4])
 	_stir(rig, state[3].length())
+	_fray(rig, state[6])
 	(rig.get_node("Sled/Beams") as Beams).on = state[5]
 
 
@@ -620,7 +623,7 @@ func _physics_process(dt: float) -> void:
 	_tick += 1
 	if _tick % 3 == 0:
 		var pace := Vector3(_drift, _climb if stage != Stage.SLED else 0.0, -speed) if stage in [Stage.SLED, Stage.GLIDE, Stage.LEAP] else Vector3.ZERO
-		Net.send_state([_rig.position, _rig.rotation, stage, pace, (_rig.get_node("Glider/Flames") as Node3D).visible, (_rig.get_node("Sled/Beams") as Beams).on])
+		Net.send_state([_rig.position, _rig.rotation, stage, pace, (_rig.get_node("Glider/Flames") as Node3D).visible, (_rig.get_node("Sled/Beams") as Beams).on, sail])
 	var input := Game.move_vector()
 	match stage:
 		Stage.SLED:
@@ -629,8 +632,6 @@ func _physics_process(dt: float) -> void:
 			_glide_step(dt, input)
 		Stage.LEAP:
 			_leap_step(dt, input)
-		Stage.FOOT:
-			_foot_step(dt, input)
 		Stage.WRECK:
 			_wreck_step(dt)
 		Stage.ARREST:
@@ -638,17 +639,18 @@ func _physics_process(dt: float) -> void:
 	_tumble(dt)
 	_run_empty(dt)
 	_dawn(clampf(pos.z / Slope.BOTTOM, 0.0, 1.0))
+	Game.sail = sail if stage in [Stage.SLED, Stage.GLIDE, Stage.LEAP] and _wing_on() else -1.0
 	if stage in [Stage.DONE, Stage.ARREST] or not is_inside_tree():
 		return
 	_place_target()
-	var quick := speed if stage != Stage.FOOT else 0.0
-	_shaker.rumble(clampf((quick - 18.0) / (34.0 if stage == Stage.SLED else 46.0), 0.0, 1.0) * 0.8)
+	_find_wing()
+	_shaker.rumble(clampf((speed - 18.0) / (34.0 if stage == Stage.SLED else 46.0), 0.0, 1.0) * 0.8)
 	_shaker.step(dt, 0.0)
 	_bank = lerpf(_bank, -input.x * (0.25 if stage == Stage.SLED else (0.6 if stage == Stage.GLIDE else 0.0)), 5.0 * dt)
 	_rig.position = pos
 	if stage == Stage.LEAP and _torn:
 		_rig.rotation = Vector3(_fall.time * 5.0, _fall.time * 2.0, _fall.time * 3.0)
-	elif stage != Stage.FOOT:
+	else:
 		_rig.rotation = Vector3(_pitch(input), -input.x * 0.2, _bank)
 	_stir_rider(_rig, dt, speed, input.x if stage == Stage.SLED else 0.0)
 	_follow_me(dt)
@@ -687,11 +689,7 @@ func _follow_me(dt: float) -> void:
 	if stage == Stage.GLIDE or (stage == Stage.LEAP and not _torn):
 		back = Vector3(0, 5.6, 7.4)
 		ahead = Vector3(0, 0.4, -7)
-	elif stage == Stage.FOOT:
-		back = Vector3(0, 3.6, 5.6)
-		ahead = Vector3(0, 0.4, -4)
-	var fast := 11.0 if stage != Stage.FOOT else 5.0
-	_eye = _eye.lerp(pos + back, minf(1.0, fast * dt))
+	_eye = _eye.lerp(pos + back, minf(1.0, 11.0 * dt))
 	if _eye.distance_to(pos) > 40.0:
 		_eye = pos + back
 	var turned := Basis(Vector3.UP, _turn.x) * Basis(Vector3.RIGHT, -_turn.y)
@@ -700,8 +698,7 @@ func _follow_me(dt: float) -> void:
 		_camera.position.y = maxf(_camera.position.y, Slope.snow(_camera.position.x, _camera.position.z) + 1.0)
 	_camera.look_at(pos + turned * ahead)
 	_shaker.apply(_camera)
-	var wide := speed * 0.62 if stage != Stage.FOOT else 8.0
-	_camera.fov = lerpf(_camera.fov, minf(122.0, Game.fov - 13.0 + wide), 3.0 * dt)
+	_camera.fov = lerpf(_camera.fov, minf(122.0, Game.fov - 13.0 + speed * 0.62), 3.0 * dt)
 
 
 func _pitch(input: Vector2) -> float:
@@ -826,13 +823,19 @@ func _chase(dt: float) -> void:
 	_santa.position = Vector3(_santa_at.x, Slope.snow(_santa_at.x, _santa_at.y), _santa_at.y)
 	_santa.rotation.x = -atan(Slope.STEEP)
 	# Il ne doit pas boucher la vue en traversant la caméra.
-	_santa.visible = _santa.position.distance_to(_camera.position - Vector3.UP * 2.5) > 3.6
+	_santa.visible = not _in_my_eyes()
 	# On ne voit pas derrière soi : des balises rouges montrent sa trajectoire.
 	for i in _lane.size():
 		var z := pos.z + 3.0 - i * 3.2
 		_lane[i].visible = charging and gap > -1.0 and gap < LANE and z < _santa_at.y and (_tick / 6 + i) % 3 != 0
 		_lane[i].position = Vector3(_santa_at.x, Slope.snow(_santa_at.x, z) + 0.15, z)
 		_lane[i].rotation.x = -atan(Slope.STEEP)
+
+
+## La caméra est-elle dans le traîneau, ou juste derrière lui ?
+func _in_my_eyes() -> bool:
+	var at := _santa.global_transform.affine_inverse() * _camera.position
+	return absf(at.x) < 2.6 and at.z > -3.0 and at.z < 13.5 and at.y > -1.0 and at.y < 5.0
 
 
 ## Deux motoneiges qui se touchent se repoussent ; un vrai choc détruit celle qui
@@ -985,8 +988,6 @@ func _retry() -> void:
 	if end > Slope.BOTTOM and pos.z < end + 190.0:
 		pos.z = end + 190.0
 	pos.x = _clear_lane()
-	if zone > 0 and Game.slots.find(Game.GLIDER) < 0:
-		_wear()
 	_ride(20.0)
 	_place_santa(SANTA_START - 6.0)
 
@@ -1002,7 +1003,6 @@ func _fly_again() -> void:
 		if absf(needle[0].x - pos.x) < 12.0 and needle[0].z < pos.z + 10.0 and needle[0].z > pos.z - 60.0:
 			pos.x = needle[0].x + (20.0 if needle[0].x < 0.0 else -20.0)
 	pos.y = Slope.line(pos.z) + 16.0
-	_wear()
 	_clear_sky()
 	_take_off()
 	_safe = 1.5
@@ -1042,7 +1042,7 @@ func _leap_step(dt: float, input: Vector2) -> void:
 		if _wing_on():
 			_take_off()
 			return
-		Game.say("Ta voile est déchirée, elle ne te porte plus !" if Game.slots[Game.GEAR + 1] == Game.TORN else "Pas de deltaplane sur le dos !")
+		Game.say("Cette voile-là est déchirée, elle ne porte plus !" if Game.slots[Game.GEAR + 1] == Game.TORN else "Pas de deltaplane sur le dos !")
 	if pos.y > Slope.snow(pos.x, pos.z) + 0.3:
 		return
 	pos.y = Slope.snow(pos.x, pos.z)
@@ -1104,7 +1104,7 @@ func landing() -> Vector3:
 	return at
 
 
-## La voile est en lambeaux : on tournoie jusqu'à la neige, à côté des motoneiges.
+## La voile est en lambeaux : on tournoie jusqu'à la neige.
 func _spin_down(dt: float) -> void:
 	_fall.time += dt
 	var part := clampf(_fall.time / 2.8, 0.0, 1.0)
@@ -1113,47 +1113,22 @@ func _spin_down(dt: float) -> void:
 	if part < 1.0:
 		return
 	pos.y = Slope.snow(pos.x, pos.z)
-	stage = Stage.FOOT
-	_torn = false
-	_repair = REPAIR
-	_climb = 0.0
-	speed = 0.0
-	zone += 1
-	_shaker.hit(0.9)
-	Game.rumble(0.9, 0.5)
-	Fx.burst(self, pos)
-	_rig.rotation = Vector3.ZERO
-	_show_vehicle(_rig, "")
-	Game.add_item(Game.GLIDER)
-	Game.objective("Changer de deltaplane, puis monter sur une motoneige")
-	Game.say("Ta voile est déchirée ! Un deltaplane neuf traînait dans la neige : il est dans ton sac.\n%s : enlève l'ancien de la case du plastron et mets le neuf." % ("Sac" if Game.touch else Controls.name_of("inventory")))
+	explode("Ta voile a lâché ! On reprend au dernier décollage : ménage-la, et finis en motoneige.", _back_to_start)
 
 
-## À pied dans la neige, le temps de changer de voile.
-func _foot_step(dt: float, input: Vector2) -> void:
-	_repair -= dt
-	var top: float = Slope.ZONES[zone][1]
-	var way := Vector3(input.x, 0, input.y)
-	pos += way * 6.0 * dt
-	pos = Vector3(clampf(pos.x, -HALF_WIDTH, HALF_WIDTH), 0, clampf(pos.z, top - 95.0, top - 8.0))
-	pos.y = Slope.snow(pos.x, pos.z)
-	_drift = way.x * 6.0
-	var rider: Figure = _rig.get_meta("rider")
-	rider.walk(dt, way.length() * 6.0)
-	if way.length() > 0.1:
-		_rig.rotation.y = lerp_angle(_rig.rotation.y, atan2(-way.x, -way.z), minf(1.0, 10.0 * dt))
-	_santa.visible = false
-	var seat := _seat_near(1.9)
-	if seat >= 0 and _clock > _nagged + 2.5:
-		if _wing_on():
-			Game.objective("Descendre la montagne")
-			_mount(seat)
-		else:
-			_nagged = _clock
-			Game.say("Enfile d'abord le deltaplane neuf dans la case du plastron (%s)." % ("Sac" if Game.touch else Controls.name_of("inventory")))
-	if _repair <= 0.0 and stage == Stage.FOOT:
-		zone -= 1
-		explode("Trop tard, le traîneau t'a rattrapé !", _start_zone.bind(zone))
+## Retour au dernier décollage, avec la voile telle qu'elle était, ou juste de quoi finir.
+func _back_to_start() -> void:
+	sail = maxf(_sail_then, minf(1.0, _needed(_from) + MARGIN))
+	_start_zone(_from)
+
+
+## Ce qu'il faut de voile pour finir en se posant à chaque champ de neige.
+static func _needed(from: int) -> float:
+	var much := RIP if from <= 1 else 0.0
+	for i in range(from, Slope.ZONES.size()):
+		if Slope.ZONES[i][0]:
+			much += (Slope.ZONES[i][1] - Slope.ZONES[i][2]) * WEAR
+	return much
 
 
 # --- En vol --------------------------------------------------------------------------------
@@ -1171,6 +1146,10 @@ func _glide_step(dt: float, input: Vector2) -> void:
 		_lift = move_toward(_lift, push.y, 90.0 * dt)
 	else:
 		_lift = move_toward(_lift, 0.0, ROCKET_FADE * dt)
+	_bite((speed * dt) * WEAR * (1.0 if Slope.ZONES[zone][0] else ROUGH))
+	if sail <= 0.0:
+		_tear()
+		return
 	# L'aile suit la pente ; piquer, cabrer et la fusée en écartent.
 	_climb += _lift + (Slope.line(pos.z - 1.0) - Slope.line(pos.z)) * speed
 	_stir(_rig, Vector2(speed, _climb).length())
@@ -1183,14 +1162,22 @@ func _glide_step(dt: float, input: Vector2) -> void:
 	if stage != Stage.GLIDE:
 		return
 	var end: float = Slope.ZONES[zone][2]
+	var snowy: bool = not Slope.ZONES[zone][0]
+	if pos.z < end - (0.0 if snowy else LAST) and end > Slope.BOTTOM:
+		zone += 1
+		if snowy:
+			_from = zone
+			_sail_then = sail
+		else:
+			Game.say("Au-dessus de la neige, l'air chahute la voile : elle s'use bien plus vite !")
 	if not _fate.is_empty(): # Il nous aura : on ne s'écrase pas avant.
 		pos.y = maxf(pos.y, Slope.height(pos.x, pos.z) + 8.0)
 	elif pos.y < Slope.height(pos.x, pos.z) + 1.0:
-		explode("Trop bas : écrasé contre la montagne !", _fly_again)
+		explode("Trop bas : écrasé contre la montagne !", _retry if snowy else _fly_again)
 	elif needles.any(func(needle: Array) -> bool: return pos.y < needle[2] and Vector2(pos.x - needle[0].x, pos.z - needle[0].z).length() < needle[1] + 1.8):
 		explode("En plein dans l'aiguille de pierre !", _fly_again)
-	elif pos.z < end - LAST:
-		explode("Une rafale te plaque au sol ! Pose-toi sur une motoneige.", _fly_again)
+	elif end <= Slope.BOTTOM and pos.z < Slope.ZONES[zone][1] - LAST:
+		explode("Une rafale te plaque au sol ! La vallée se gagne en motoneige.", _retry)
 	elif _pressed("crouch"):
 		if _clock - _crouched < TWICE:
 			_let_go()
@@ -1199,15 +1186,11 @@ func _glide_step(dt: float, input: Vector2) -> void:
 
 ## L'aile se replie : on tombe.
 func _let_go() -> void:
-	if zone == 1:
-		Game.say("Trop haut pour tomber sans te briser les jambes !")
-		return
 	stage = Stage.LEAP
 	_torn = false
 	_crouched = -9.0
 	_climb = minf(_climb, 0.0)
 	_burn(_rig, false)
-	_team.visible = false
 	_santa.visible = false
 	_show_vehicle(_rig, "")
 	for light in _lane:
@@ -1260,7 +1243,7 @@ func _rockets(dt: float) -> bool:
 func _meet_air(dt: float) -> void:
 	var end: float = Slope.ZONES[zone][2]
 	var calm := pos.z < end + 210.0
-	if zone == 1 and pos.z < end + 190.0 and _fate.is_empty():
+	if zone == 1 and pos.z < end + 330.0 and _fate.is_empty() and not _ripped:
 		_send_fate()
 	if herding:
 		_herd_left -= dt
@@ -1310,7 +1293,7 @@ func _hunt(dt: float, calm: bool) -> void:
 	gap = _santa_at.y - pos.z
 	_santa.position = Vector3(_santa_at.x, _santa_y - 1.0 + sin(_tick * 0.05) * 0.3, _santa_at.y)
 	_santa.rotation.x = -atan(Slope.STEEP) * 0.8
-	_santa.visible = _santa.position.distance_to(_camera.position - Vector3.UP * 2.5) > 6.0
+	_santa.visible = not _in_my_eyes()
 	for i in _lane.size():
 		var z := pos.z + 3.0 - i * 3.6
 		_lane[i].visible = gap > -1.0 and gap < LANE and z < _santa_at.y and (_tick / 6 + i) % 3 != 0
@@ -1338,7 +1321,8 @@ func _send_deer() -> void:
 
 
 func _add_deer(from: Vector3, vel: Vector3) -> Dictionary:
-	var node := _make_deer(self)
+	var node := Reindeer.create(false)
+	add_child(node)
 	node.position = from
 	node.rotation.y = atan2(-vel.x, -vel.z)
 	var one := {"node": node, "vel": vel}
@@ -1358,12 +1342,16 @@ func _move_deer(dt: float) -> void:
 		node.rotation.x = sin(_tick * 0.25 + node.position.x) * 0.25
 		var at := node.position + Vector3.UP * 1.1
 		if fated and at.distance_to(pos + Vector3.UP * 1.4) < 3.2:
-			_tear()
+			_rip()
 			return
 		if not fated and _safe <= 0.0 and at.distance_to(pos + Vector3.UP * 1.4) < 2.4:
 			_lose(one)
-			explode("Un renne t'a percuté !", _fly_again)
-			return
+			_bite(GORE)
+			_safe = 1.2
+			_stun = 0.5
+			_shaker.hit(0.9)
+			Game.rumble(0.9, 0.5)
+			Game.say("Un renne a déchiré un peu plus ta voile !")
 		elif not fated and needles.any(func(needle: Array) -> bool: return at.y < needle[2] and Vector2(at.x - needle[0].x, at.z - needle[0].z).length() < needle[1]):
 			_lose(one)
 		elif at.z > pos.z + 40.0 and not fated:
@@ -1387,26 +1375,36 @@ func _send_fate() -> void:
 	Game.say("Celui-là fonce droit sur ta voile !")
 
 
-func _tear() -> void:
+## Il traverse la toile. Elle tient encore : à nous de la ménager.
+func _rip() -> void:
 	_lose(_fate)
+	_fate = {}
+	_ripped = true
+	_bite(RIP)
+	_stun = 0.8
+	_shaker.hit(1.0)
+	Game.rumble(1.0, 0.8)
+	if sail > 0.0:
+		Game.say("Le renne a déchiré ta voile ! Elle tient encore, mais personne ne te la remplacera.")
+
+
+## Plus rien ne porte.
+func _tear() -> void:
 	_clear_sky()
 	Game.rocket = -1.0
 	stage = Stage.LEAP
 	_torn = true
 	_burn(_rig, false)
-	_team.visible = false
 	_santa.visible = false
 	for light in _lane:
 		light.visible = false
 	_show_vehicle(_rig, "torn")
-	Game.fill(Game.GEAR + 1, Game.TORN, 1)
-	Game.inventory_changed.emit()
 	_shaker.hit(1.0)
 	Game.rumble(1.0, 0.8)
-	Game.say("Le renne a déchiré ta voile !")
-	var z: float = Slope.ZONES[zone][2] - 50.0
+	Game.say("Ta voile est en lambeaux !")
+	var z := pos.z - 60.0
 	var x := clampf(pos.x, -14, 14)
-	_fall = {"from": pos, "to": Vector3(x, Slope.snow(x, z), z), "time": 0.0}
+	_fall = {"from": pos, "to": Vector3(x, Slope.height(x, z), z), "time": 0.0}
 
 
 ## Une bande d'oiseaux en V, qui traverse de biais.
@@ -1450,6 +1448,7 @@ func _move_flocks(dt: float) -> void:
 			for i in 9:
 				if _bird(flock, i).distance_to(pos + Vector3.UP * 1.8) < 2.0:
 					_stun = 1.1
+					_bite(PECK)
 					_shaker.hit(0.7)
 					Game.rumble(0.7, 0.4)
 					Fx.burst(self, _bird(flock, i))

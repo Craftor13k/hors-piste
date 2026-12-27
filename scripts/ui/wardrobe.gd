@@ -14,7 +14,6 @@ var _tabs: Array[Button] = []
 var _pages: Array[Control] = []
 var _skins: Array[Button] = []
 var _switches: Dictionary[int, Button] = {}
-var _flowers: Button
 var _toon: Button
 var _dyes: Array[Button] = [] ## Une par ligne de Look.DYES.
 var _dyeing := 0
@@ -62,17 +61,10 @@ func _build_outfit(page: Control, make_button: Callable) -> void:
 		button.pressed.connect(func() -> void: choose(Look.SKIN, i))
 		row.add_child(button)
 		_skins.append(button)
-	var pair := HBoxContainer.new()
-	pair.add_theme_constant_override("separation", 10)
-	page.add_child(pair)
-	_flowers = GlowButton.create("Fleurs", 19, GlowButton.Kind.SWITCH)
-	_flowers.custom_minimum_size = Vector2(233, 44)
-	_flowers.toggled.connect(func(on: bool) -> void: choose(Look.FLOWERS, int(on)))
-	pair.add_child(_flowers)
-	var paint: Button = make_button.call("Peindre…", 19)
-	paint.custom_minimum_size = Vector2(233, 44)
+	var paint: Button = make_button.call("Peindre et poser des fleurs…", 19)
+	paint.custom_minimum_size = Vector2(476, 44)
 	paint.pressed.connect(func() -> void: paint_wanted.emit())
-	pair.add_child(paint)
+	page.add_child(paint)
 	_title(page, "Accessoires", 22)
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -122,7 +114,7 @@ func _build_colors(page: Control, make_button: Callable) -> void:
 		Game.save_settings()
 		_late = false
 		look_changed.emit())
-	_nothing.text = "Le cuir, les fleurs, les gants et les bottes ont leur couleur : porte-les d'abord."
+	_nothing.text = "Le cuir, les gants et les bottes ont leur couleur : porte-les d'abord."
 	_nothing.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_nothing.custom_minimum_size.x = 470
 	_nothing.add_theme_font_size_override("font_size", 19)
@@ -196,7 +188,6 @@ func _refresh() -> void:
 	var worn := Net.look(Net.me())
 	for i in _skins.size():
 		_skins[i].modulate = Color.WHITE if worn[Look.SKIN] == i else OFF
-	_flowers.set_pressed_no_signal(worn[Look.FLOWERS] == 1)
 	_toon.set_pressed_no_signal(Game.cartoon)
 	shade.color = Game.accent
 	for place: Array in Look.PLACES:

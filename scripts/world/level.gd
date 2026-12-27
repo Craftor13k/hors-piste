@@ -30,8 +30,7 @@ var _dying: Dictionary[int, bool] = {}
 var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
 var dark := false ## Lumière coupée : on ne voit que ce qu'on éclaire.
 var bare := false ## Ni barre d'objets ni vie à l'écran : on n'y joue pas encore.
-var ski_shop := false ## Un lieu où chacun arrive avec ses skis.
-var _skis_due := false
+var offered: Array[String] = [] ## Ce dont chacun peut se servir ici, un exemplaire par joueur.
 var _wiping := false
 var _down_for: Dictionary[int, float] = {}
 var _left_behind := 0 ## Corps abandonnés jusqu'ici.
@@ -241,7 +240,6 @@ func death(peer: int, push: Vector3, delay := 0.0) -> void:
 		(body as Avatar).mode = Player.Mode.DEAD
 		Game.say("%s est à terre ! Va le réanimer." % Net.title(peer))
 	if Net.is_host():
-		loot.drop(peer, _floor_below(at.origin))
 		_check_wipe()
 
 
@@ -331,14 +329,6 @@ func _start_again() -> void:
 	player.rise(back.origin)
 	player.place(back)
 	Game.health = Game.MAX_HEALTH
-
-
-## Redemandé tant que l'hôte, qui charge peut-être encore, n'a pas répondu.
-func _ask_skis() -> void:
-	if _skis_due and Engine.get_physics_frames() % 30 == 0:
-		_skis_due = loot.held(Net.me(), Game.SKIS) < 0
-		if _skis_due:
-			Net.request("skis")
 
 
 func all_down() -> bool:

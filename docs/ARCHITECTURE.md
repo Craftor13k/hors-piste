@@ -43,6 +43,8 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/player/stride.gd`, `dash.gd` | Marche, saut et recul, aux nombres de Minecraft ; roulade et dash |
 | `scripts/player/fall.gd`, `dust.gd` | Dégâts de chute ; poussière des pas, des sauts et des glissades |
 | `scripts/player/name_tag.gd`, `aura.gd` | Nom au-dessus de la tête ; contour épais de ce que tient le gravity gun |
+| `scripts/player/bouquet.gd` | Les fleurs posées par le joueur sur son personnage |
+| `scripts/core/boom.gd` | Le mur du son du dash |
 | `scripts/player/ball.gd` | La Ball et son ouverture |
 | `scripts/player/skid.gd`, `shake.gd` | Glissade au sol ; secousses de la caméra |
 | `scripts/player/gravity_gun.gd`, `beam.gd` | Gravity gun : prises et messages ; ses deux rayons |
@@ -54,6 +56,9 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/world/maze.gd` | Plan d'un bâtiment, en texte, et recherche de chemin |
 | `scripts/world/chalet.gd`, `prison.gd` | Les énigmes, les cachettes et les sorties de chacun |
 | `scripts/world/things.gd` | Forme et image des petits objets |
+| `scripts/world/getaway.gd` | La fuite : la station de nuit, plus les jetskis, la remise et le col |
+| `scripts/world/chairlift.gd` | Le télésiège : une boucle, dont chaque siège est un `Seat` |
+| `scripts/world/sleigh.gd`, `reindeer.gd` | Le traîneau, sa hotte qui se vide, et ses rennes |
 | `scripts/world/slope.gd`, `descent.gd`, `arrest.gd` | La montagne ; la course ; l'arrestation, tout en bas |
 | `scripts/world/parquet.gd` | Parquet ciré, où la pièce se reflète |
 | `scripts/world/portals.gd` | Paires de portails, une par joueur |
@@ -78,6 +83,7 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/ui/touch_editor.gd` | Place et taille des boutons tactiles |
 | `scripts/ui/glow_button.gd` | Boutons des menus, avec leur lueur sous la souris |
 | `scripts/ui/player_list.gd` | Liste des joueurs de la partie |
+| `scripts/ui/map_view.gd` | La carte : une caméra à plat au-dessus du niveau, coupée sous le plafond à l'intérieur |
 | `scripts/ui/scope.gd` | Lunette du sniper |
 | `scripts/ui/petals.gd` | Traînée de vent et pétales de la souris, dans les menus |
 | `scripts/ui/rummage.gd`, `icons.gd` | Fenêtre de `/invsee` ; dessin de chaque objet |
@@ -92,7 +98,7 @@ Au lancement, `main.gd` ouvre la phase `pod`, qui ne concerne que ce joueur : ri
 
 ## Vie et mort
 
-Chaque joueur tient le compte de sa propre vie. Un coup est annoncé par `share("hit")` ; à 0 %, la victime annonce `share("fell")`. Tous appellent alors `Level.death`, qui pose le corps et inscrit le joueur dans `downed`. L'hôte fait tomber ses objets (`Loot.drop`). `share("revive")` le relève ; si tout le monde est à terre, l'hôte appelle `wiped()`.
+Chaque joueur tient le compte de sa propre vie. Un coup est annoncé par `share("hit")` ; à 0 %, la victime annonce `share("fell")`. Tous appellent alors `Level.death`, qui pose le corps et inscrit le joueur dans `downed`. Il garde ce qu'il porte. `share("revive")` le relève ; si tout le monde est à terre, l'hôte appelle `wiped()`.
 
 ## Multijoueur
 
@@ -134,7 +140,7 @@ L'interrupteur envoie `_vanish` à l'hôte, qui vérifie que le joueur est admin
 
 ### Lucioles et bocal
 
-Les essaims sont au même endroit chez tous (graine de la phase). Le joueur demande `request("catch")` ; l'hôte répond par `event("caught")`, qui change son bocal et éteint l'essaim. Au changement de phase, `event("packed")` redonne les bocaux portés.
+Les essaims sont au même endroit chez tous (graine de la phase). Le joueur demande `request("catch")` ; l'hôte répond par `event("caught")`, qui change son bocal et éteint l'essaim. Au changement de phase, l'hôte annonce avec `event("kept")` tout ce que chacun porte ; l'inventaire local, lui, n'est jamais vidé.
 
 ### Hôte, arrivées et départs
 
@@ -228,7 +234,7 @@ L'hôte tient l'appel (`roll`) et lance l'alerte (`alarm`) si `missing()` trouve
 
 `Backdrop` peint au loin des couches de nuages plats, hors d'atteinte.
 
-`Hours` fait avancer le jour pendant la descente à ski, d'une heure par minute, de 7 h à 19 h. Ses couleurs sont dans `KEYS`. L'heure voyage dans `Resort.snapshot()` : celui qui arrive a la même que les autres. Une matière accordée par `Daylight.fit` est raccordée d'elle-même.
+`Hours` fait avancer le jour pendant la descente à ski, jour et nuit, un tour en douze minutes (`PACE`). Ses couleurs sont dans `KEYS`. L'heure voyage dans `Resort.snapshot()` : celui qui arrive a la même que les autres. Une matière accordée par `Daylight.fit` est raccordée d'elle-même.
 
 ## Neige
 
@@ -284,6 +290,6 @@ La release est créée seulement si ces étapes réussissent. Le secret `ANDROID
 - Une branche par fonctionnalité, puis une pull request relue vers `main`.
 - Un bug corrigé s'accompagne d'un test qui échouait avant la correction.
 - Modèles et images binaires passent par Git LFS. `assets/noel.glb`, `assets/noel_*.jpg` et `assets/ball.glb` viennent de deux fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py` : la Ball y change de couleurs, pour ne pas reprendre le dessin d'un autre jeu. `assets/sniper.glb` est fabriqué par `tools/sniper.py`, à lancer dans Blender : changer le script plutôt que le fichier.
-- `assets/pod.glb`, `jetski`, `kit_neige`, `skis`, `voiture_police`, `porsche_vieille` et ses pièces (`batterie`, `bidon_essence`, `bougie`, `cle_molette`, `cle_voiture`), les sept habitants (`femme`, `fille`, `garcon`, `homme`, `papi`, `policier`, `policiere`) et `fleur.png` : même origine, même outil. La manette du POD y perd ses marques et ses symboles. `assets/aventure_hors_piste.jpg` est une image du jeu, faite avec `chargement.png`.
+- `assets/pere_noel.glb`, `traineau` (dont `hotte.jpg`), `renne`, `pod.glb`, `jetski`, `kit_neige`, `skis`, `voiture_police`, `porsche_vieille` et ses pièces (`batterie`, `bidon_essence`, `bougie`, `cle_molette`, `cle_voiture`), les sept habitants (`femme`, `fille`, `garcon`, `homme`, `papi`, `policier`, `policiere`) et `fleur.png` : même origine, même outil. La manette du POD y perd ses marques et ses symboles. `assets/aventure_hors_piste.jpg` est une image du jeu, faite avec `chargement.png`.
 - N'ajouter que des ressources créées pour le projet ou sous licence compatible, en notant leur source.
 - `assets/joueur*`, `assets/lotus*` et les cinq voitures (`ferrari_458`, `ferrari_f40`, `huracan`, `porsche_911`, `porsche_ancienne`) viennent aussi de fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py`. Il a créé le modèle du joueur avec Meshy, qui lui en a accordé les droits ; la laine du skin normal y est blanche. Les noms et emblèmes des voitures sont des marques de leurs constructeurs.

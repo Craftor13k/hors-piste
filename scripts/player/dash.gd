@@ -1,13 +1,16 @@
 class_name Dash
 extends RefCounted
 ## La touche « Tab » : au sol, une roulade ; en l'air, un dash, une seule fois avant
-## de retoucher le sol. La roulade va plus vite.
+## de retoucher le sol. La roulade part encore plus vite que le dash, mais s'arrête bien
+## avant : elle jaillit, puis finit sa galipette.
 
 enum { NONE, ROLL, DASH }
 
-const ROLL_SPEED := 14.0
-const ROLL_TIME := 0.5
-const DASH_SPEED := 11.0
+const ROLL_SPEED := 60.0 ## Au départ…
+const ROLL_FADE := 0.05 ## … et ce qu'il faut de secondes pour en perdre les deux tiers.
+const ROLL_LAST := 4.0
+const ROLL_TIME := 0.42
+const DASH_SPEED := 55.0
 const DASH_TIME := 0.24
 const REST := 0.5 ## Secondes entre deux roulades.
 
@@ -53,7 +56,8 @@ static func length(what: int) -> float:
 
 ## Avance d'une image. Renvoie la vitesse à plat.
 func step(dt: float) -> Vector3:
-	var fast := ROLL_SPEED * (1.0 - 0.45 * part()) if kind == ROLL else DASH_SPEED
+	# La moyenne sur cette image : à cette allure, un instant suffirait à fausser la distance.
+	var fast := ROLL_LAST + ROLL_SPEED * ROLL_FADE * (exp(-_time / ROLL_FADE) - exp(-(_time + dt) / ROLL_FADE)) / dt if kind == ROLL else DASH_SPEED
 	_time += dt
 	if _time >= length(kind):
 		stop()

@@ -60,6 +60,7 @@ var atelier := PaintRoom.new() ## On y peint son skin.
 var hotbar := Hotbar.new()
 var chat := ChatBox.new()
 var rummage := Rummage.new() ## /invsee.
+var map := MapView.new()
 
 var _home := false
 var _last_point := Vector2.ZERO ## Dernière position du doigt qui regarde.
@@ -70,6 +71,9 @@ var _danger := Danger.new()
 var _down := Label.new()
 var _closed_at := -9999
 var _rocket := ProgressBar.new() ## Fusée du deltaplane.
+var _sail := ProgressBar.new() ## Vie de sa voile.
+var _sail_fill := StyleBoxFlat.new()
+var _sail_name := Label.new()
 var _quake := 0.0 ## Tremblement de l'interface après un coup.
 var _friends: Button
 var _pads: Button
@@ -142,6 +146,20 @@ func _ready() -> void:
 	_rocket.add_theme_stylebox_override("fill", fuel)
 	_rocket.visible = false
 	_root.add_child(_rocket)
+	_sail.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_sail.offset_left = -170
+	_sail.offset_right = 170
+	_sail.offset_top = 48
+	_sail.offset_bottom = 64
+	_sail.max_value = 1.0
+	_sail.step = 0.0
+	_sail.show_percentage = false
+	_sail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sail_fill.set_corner_radius_all(6)
+	_sail.add_theme_stylebox_override("fill", _sail_fill)
+	_sail.visible = false
+	_root.add_child(_sail)
+	_label(_sail_name, Control.PRESET_CENTER_TOP, Vector2(-170, 18), 20, HORIZONTAL_ALIGNMENT_CENTER, 340)
 	_label(_down, Control.PRESET_CENTER, Vector2(-350, 110), 24, HORIZONTAL_ALIGNMENT_CENTER, 700)
 	_down.label_settings.font_color = Color("ff9a8e")
 	_down.visible = false
@@ -152,6 +170,7 @@ func _ready() -> void:
 	_root.add_child(chat)
 	_root.add_child(who)
 	_root.add_child(rummage)
+	_root.add_child(map)
 
 	_build_touch()
 	_black.color = Color(0, 0, 0, 0)
@@ -350,7 +369,7 @@ func _build_menu() -> void:
 
 	_head.add_child(_title)
 	_head.add_child(_subtitle)
-	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _pod, _exit, _ranks, _note]:
+	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks, _pod, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 
@@ -540,13 +559,15 @@ func player_changed(player: Player, with_bag := false) -> void:
 	hotbar.close()
 	chat.close()
 	rummage.close(false)
+	map.close(false)
+	map.player = player
 	hotbar.visible = hotbar.usable()
 	_health.visible = player != null
 	chat.visible = not _menu.visible
 
 
 func _home_buttons() -> Array:
-	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + ([_games, _people] if Account.admin else []) + [_pod] + ([] if Game.on_web or Game.touch else [_exit]) + [_ranks]
+	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + ([_games, _people] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit]) + [_ranks, _pod]
 
 
 func _pause_buttons() -> Array:
@@ -613,7 +634,7 @@ func _name_public(on: bool) -> void:
 
 func _show_only(nodes: Array) -> void:
 	var late := 0
-	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _pod, _exit, _ranks]:
+	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks, _pod]:
 		var fresh := node in nodes and not node.is_visible_in_tree()
 		node.visible = node in nodes
 		if fresh and node is GlowButton:
@@ -644,6 +665,7 @@ func show_menu(title: String, subtitle: String, button: String, home: bool) -> v
 	hotbar.close()
 	chat.close()
 	rummage.close(false)
+	map.close(false)
 	if home:
 		chat.clear()
 	hotbar.visible = false
@@ -693,12 +715,13 @@ func note(text: String) -> void:
 
 ## Ferme l'inventaire ou le chat, à la place d'une pause. Faux si rien n'est ouvert.
 func close_panels() -> bool:
-	if not chat.opened and not hotbar.opened and not rummage.opened:
+	if not chat.opened and not hotbar.opened and not rummage.opened and not map.opened:
 		return false
 	_closed_at = Time.get_ticks_msec()
 	chat.close()
 	hotbar.close(not Game.on_web)
 	rummage.close(not Game.on_web)
+	map.close(not Game.on_web)
 	return true
 
 
@@ -713,7 +736,7 @@ func menu_open() -> bool:
 
 ## La souris sert à autre chose qu'à regarder : menu, inventaire ou chat.
 func browsing() -> bool:
-	return menu_open() or hotbar.opened or chat.opened or rummage.opened
+	return menu_open() or hotbar.opened or chat.opened or rummage.opened or map.opened
 
 
 func hide_menu(aiming := true) -> void:
@@ -835,6 +858,12 @@ func _process(dt: float) -> void:
 	_danger.update(dt, player != null and not menu_open(), alive)
 	_rocket.visible = Game.rocket >= 0.0 and not menu_open()
 	_rocket.value = maxf(0.0, Game.rocket)
+	_sail.visible = Game.sail >= 0.0 and not menu_open()
+	_sail_name.visible = _sail.visible
+	if _sail.visible:
+		_sail.value = Game.sail
+		_sail_name.text = "Voile : %d %%" % ceili(Game.sail * 100.0)
+		_sail_fill.bg_color = Color("e2483d").lerp(Color("4fc77a"), clampf(Game.sail * 1.4 - 0.2, 0.0, 1.0))
 	_quake = move_toward(_quake, 0.0, 2.2 * dt)
 	offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 14.0 * _quake if _quake > 0.0 else Vector2.ZERO
 
@@ -850,6 +879,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	var typing := key != null and key.pressed and not key.echo
+	if map.opened:
+		if event.is_action_pressed("map"):
+			map.close()
+		return
 	if rummage.opened:
 		if event.is_action_pressed("inventory"):
 			rummage.close()
@@ -877,6 +910,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_open_chat("", true)
 	elif typing and _is_slash(key):
 		_open_chat("/")
+	elif event.is_action_pressed("map"):
+		map.open()
 	elif not hotbar.usable():
 		return
 	elif event.is_action_pressed("inventory"):
@@ -919,7 +954,7 @@ func _build_touch() -> void:
 		_knob.draw_rect(Rect2(-4, -4, 8, 8), GlowButton.RED))
 	_touch.add_child(_knob)
 	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)], ["dash", "Roulade", Vector2(-250, -220)], ["talk", "Parler", Vector2(-250, -350)],
-			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["near_chat", "Proches", 3.5], ["lights", "Phares", -3.5], ["hood", "Capuche", -3.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
+			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["near_chat", "Proches", 3.5], ["map", "Carte", 4.5], ["lights", "Phares", -3.5], ["hood", "Capuche", -3.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
 		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen): # Jamais dans l'application.
@@ -1078,7 +1113,7 @@ func _input(event: InputEvent) -> void:
 	if escape and pressed.echo and closed_now():
 		get_viewport().set_input_as_handled() # Toujours le même appui.
 		return
-	if (escape or ((hotbar.opened or rummage.opened) and event.is_action_pressed("pause"))) and close_panels():
+	if (escape or ((hotbar.opened or rummage.opened or map.opened) and event.is_action_pressed("pause"))) and close_panels():
 		get_viewport().set_input_as_handled()
 		return
 	if _wants_back(event) and go_back():

@@ -7,3 +7,4 @@ Elles s'appliquent à tout le monde, humains et assistants. L'organisation du co
 3. **Textes.** Pas de contour autour des textes, mais une lueur : `Fonts.glow` et `Fonts.halo`.
 4. **Ressources.** Rien qui soit repris d'un autre jeu ou d'un mod : seulement des créations du projet, ou des ressources sous licence compatible dont la source est notée.
 5. **Bugs.** Un bug corrigé s'accompagne d'un test qui échouait avant la correction.
+6. **Inventaires.** Le jeu ne gère jamais l'inventaire des joueurs : il ne leur donne rien, ne leur retire rien et ne vide rien de lui-même. Tout part d'un geste du joueur (ramasser, se servir, jeter, utiliser un objet), et ce qu'il porte le suit d'une phase à l'autre, même après une chute ou une capture. Seules les commandes d'admin font exception.

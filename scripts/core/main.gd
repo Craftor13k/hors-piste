@@ -11,6 +11,7 @@ const PHASES := {
 	"locker": preload("res://scripts/world/locker_room.gd"),
 	"night": preload("res://scripts/world/resort.gd"),
 	"chalet": preload("res://scripts/world/chalet.gd"),
+	"route": preload("res://scripts/world/getaway.gd"),
 	"descent": preload("res://scripts/world/descent.gd"),
 	"prison": preload("res://scripts/world/prison.gd"),
 }
@@ -514,11 +515,12 @@ func go(next: String, _seed := 0) -> void:
 
 
 func _load(next: String) -> void:
-	var jars := level.loot.jars() if level and phase != "menu" and next != "ski" and Net.is_host() else []
+	var kept := level.loot.kept() if level and phase != "menu" and Net.is_host() else []
 	_clear()
 	if next == "ski":
-		Game.reset()
-	Game.clear_items()
+		Game.chances = Game.MAX_CHANCES
+	if phase in ["", "menu"]: # Une nouvelle partie. Ensuite, le jeu ne touche plus aux inventaires.
+		Game.clear_items()
 	Game.back_in = -1.0
 	Game.health = Game.MAX_HEALTH
 	phase = next
@@ -543,8 +545,8 @@ func _load(next: String) -> void:
 	level.begin()
 	_meet()
 	Net.attach(level)
-	for jar: Array in jars:
-		Net.event("packed", jar)
+	for thing: Array in kept:
+		Net.event("kept", thing)
 
 
 ## Chaque autre joueur a son personnage, même s'il arrive en cours de partie.
@@ -599,7 +601,7 @@ func _hold_mouse(held: bool) -> void:
 		Game.mouse_free = free
 		if OS.has_feature("web"):
 			JavaScriptBridge.eval("document.documentElement.classList.toggle('sans-souris', %s)" % free, true)
-	if held and Game.on_web and (hud.menu_open() or hud.hotbar.opened or hud.rummage.opened):
+	if held and Game.on_web and (hud.menu_open() or hud.hotbar.opened or hud.rummage.opened or hud.map.opened):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE # Rendue trop tard : un menu s'est ouvert.
 	var now := Time.get_ticks_msec()
 	if not wanted or held or now < _grab_at or now - hud.escaped_at < 350 or not DisplayServer.window_is_focused():

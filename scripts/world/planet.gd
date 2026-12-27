@@ -171,6 +171,6 @@ func light_from(sun: Vector3, haze: Color) -> void:
 
 
 ## En plein jour, le ciel clair noie son halo.
-func day() -> void:
+func day(much := 1.0) -> void:
 	for skin: ShaderMaterial in [material_override, _over.material_override]:
-		skin.set_shader_parameter("day", 1.0)
+		skin.set_shader_parameter("day", much)

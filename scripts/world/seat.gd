@@ -6,6 +6,7 @@ extends Interactable
 const APART := 0.62 ## Entre deux personnes assises.
 const HIP := 0.78 ## Des pieds de la figure à ce qui la porte, quand elle est assise.
 
+var moving := false ## Le télésiège l'emporte.
 var _wide := 0.6
 
 

@@ -20,6 +20,7 @@ const FLY_SPEED := 9.0
 const FLY_FAST := 18.0
 const CLIMB_SPEED := 7.0
 const MAX_SKI_SPEED := 17.0
+const SKI_BOOST := 11.0 ## Ce qu'un dash en l'air donne, au plus, à qui est lent.
 const DOOR_CONTACT := 0.55 ## Distance à laquelle on est collé à une porte.
 const DAMAGE := Punch.DAMAGE
 const REVIVE_TIME := 3.0
@@ -545,6 +546,8 @@ func tumble() -> void:
 		return
 	skid.stop()
 	dust.puff(0.8)
+	if not grounded and not invisible and not Net.is_vanished(Net.me()):
+		Boom.create(get_parent(), self, dash.way)
 	Game.rumble(0.3, 0.12)
 	Game.noise(global_position, 9.0 if grounded else 6.0)
 
@@ -559,13 +562,13 @@ func _dash(dt: float) -> void:
 	if is_on_wall() and get_wall_normal().dot(flat) < -0.5 * flat.length():
 		dash.stop()
 	if mode == Mode.SKI:
-		ski_speed = clampf(maxf(ski_speed, flat.dot(-basis.z)), 0.0, MAX_SKI_SPEED)
+		ski_speed = clampf(maxf(ski_speed, minf(flat.dot(-basis.z), SKI_BOOST)), 0.0, MAX_SKI_SPEED)
 	elif dash.kind == Dash.NONE: # On repart à sa vitesse de course.
-		velocity = Vector3(flat.x, velocity.y, flat.z).limit_length(RUN_SPEED * speed_factor) if rolling else velocity
+		velocity = Vector3(flat.x, velocity.y, flat.z).limit_length(RUN_SPEED * speed_factor)
 	_beat = 0
 	_grounded = is_on_floor()
 	camera.position.y = lerpf(camera.position.y, 0.75 if rolling else 1.5, 14.0 * dt)
-	_widen = 14.0
+	_widen = 14.0 if rolling else 26.0
 	_shaker.rumble(0.35 if not scoped else 0.03)
 	_tilt = lerpf(_tilt, 0.0, 8.0 * dt)
 
@@ -773,19 +776,16 @@ func _fire() -> void:
 
 ## Renverser quelqu'un, comme à ski.
 func _run_over() -> void:
-	if absf(vehicle.speed) < 5.0 or _tick % 4 != 0 or Net.is_vanished(Net.me()):
+	if absf(vehicle.speed) < Vehicles.HARSH or _tick % 2 != 0 or Net.is_vanished(Net.me()):
 		return
-	var reach: float = vehicle.spec.size.x / 2.0 + 0.5
 	var ahead := -vehicle.global_basis.z * signf(vehicle.speed)
-	var nose := vehicle.global_position + ahead * maxf(0.0, vehicle.spec.size.z / 2.0 - reach + 0.3)
 	var push := ahead * minf(absf(vehicle.speed), 16.0) * 0.8 + Vector3.UP * 4.0
 	for node in get_tree().get_nodes_in_group("avatars"):
 		var other := node as Avatar
-		var away := other.global_position - nose
-		if other.can_fall() and absf(away.y) < 1.6 and Vector2(away.x, away.z).length() < reach:
+		if other.can_fall() and vehicle.push_out(other.global_position) != Vector3.ZERO:
 			Net.share("bump", [other.peer, push], true)
-	if vehicle.get_parent().level.has_method("run_over"):
-		vehicle.get_parent().level.run_over(nose, push, reach)
+	if vehicle.get_parent().level.has_method("run_down"):
+		vehicle.get_parent().level.run_down(vehicle, push)
 
 
 ## La case de l'objet qui sert : la main droite d'abord, sinon la gauche.
@@ -1292,7 +1292,7 @@ func _physics_process(dt: float) -> void:
 
 ## Ce que les autres voient dans mes mains : deux numéros en un, 0 pour rien.
 func _carried() -> int:
-	return Game.ITEMS.find(Game.slots[Game.selected]) + 1 + (Game.ITEMS.find(Game.slots[Game.OFFHAND]) + 1) * 64
+	return Game.ITEMS.find(Game.slots[Game.selected]) + 1 + (Game.ITEMS.find(Game.slots[Game.OFFHAND]) + 1) * 256
 
 
 ## Le corps suit à bout de bras, comme au bout d'une corde.
@@ -1339,7 +1339,12 @@ func _revive(dt: float) -> void:
 
 
 func third_person() -> bool:
-	return mode in [Mode.DOWN, Mode.DEAD] or (mode == Mode.RIDE and not _close) or (Game.view != 0 and not scoped and mode in [Mode.WALK, Mode.SKI, Mode.SIT])
+	return mode in [Mode.DOWN, Mode.DEAD] or (mode == Mode.RIDE and (not _close or (vehicle != null and vehicle.boarding(seat)))) or (Game.view != 0 and not scoped and mode in [Mode.WALK, Mode.SKI, Mode.SIT])
+
+
+## Une arme pointée ou un coup de poing : le corps fait face à ce qu'on vise.
+func _busy() -> bool:
+	return holding_in(Game.selected) in Loot.GUNS or holding_in(Game.OFFHAND) in Loot.GUNS or _punch_wait > Punch.FULL - 0.35
 
 
 func _place_outer(dt: float) -> void:
@@ -1359,7 +1364,8 @@ func _place_outer(dt: float) -> void:
 		if mode == Mode.SKI:
 			figure.ski(dt, ski_speed > 2.0 and Game.held("back"))
 		elif mode == Mode.RIDE:
-			figure.pose(1.2, 1.1)
+			if vehicle == null or not vehicle.boarding(seat):
+				figure.pose(1.2, 1.1)
 		elif mode == Mode.SIT:
 			figure.sit()
 		elif dash.kind != Dash.NONE:
@@ -1367,12 +1373,23 @@ func _place_outer(dt: float) -> void:
 		elif not skid.on:
 			figure.walk(dt, _pace())
 		if vehicle:
-			figure.transform = Transform3D.IDENTITY
-			figure.global_basis = vehicle.global_basis.scaled_local(Vector3.ONE * vehicle.fit())
+			if not vehicle.boarding(seat): # Sinon, c'est son animation qui le mène à sa place.
+				figure.transform = Transform3D.IDENTITY
+				figure.global_basis = vehicle.global_basis.scaled_local(Vector3.ONE * vehicle.fit())
+			(figure as Hero).square()
+			(figure as Hero).aside = clampf(angle_difference(vehicle.rotation.y, rotation.y), -1.1, 1.1)
 		elif mode == Mode.SIT and is_instance_valid(bench):
 			figure.global_basis = Basis(Vector3.UP, bench.global_rotation.y)
+			(figure as Hero).square()
+			(figure as Hero).aside = clampf(angle_difference(bench.global_rotation.y, rotation.y), -1.1, 1.1)
 		elif dash.kind == Dash.NONE:
 			figure.lie(dt, skid.on, crouching, Figure.along(get_real_velocity(), global_rotation.y))
+			if mode == Mode.WALK and not skid.on:
+				(figure as Hero).face(dt, rotation.y, _pace() > 0.4 or _busy())
+			else:
+				(figure as Hero).square(rotation.y)
+		else:
+			(figure as Hero).square(rotation.y)
 	(figure as Hero).mouth = Net.voice.mouth(Net.me())
 	_tag.visible = Game.own_name and third and not crouching and mode not in [Mode.DOWN, Mode.DEAD]
 	figure.fade(unseen())

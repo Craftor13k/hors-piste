@@ -10,7 +10,7 @@ signal join_wanted(code: String)
 signal wifi_wanted(address: String)
 signal note(text: String)
 
-const PHASES := {"": "au salon", "ski": "sur les pistes", "locker": "au vestiaire", "night": "à la nuit tombée", "chalet": "dans le chalet", "descent": "en motoneige", "prison": "en prison"}
+const PHASES := {"": "au salon", "ski": "sur les pistes", "locker": "au vestiaire", "night": "à la nuit tombée", "chalet": "dans le chalet", "route": "en fuite dans le village", "descent": "en motoneige", "prison": "en prison"}
 const EVERY := 8.0
 
 const EMPTY := {"rooms": "Aucune partie en cours.", "players": "Aucun joueur.", "public": "Aucune partie publique pour l'instant. Crée la tienne !"}

@@ -13,7 +13,6 @@ func spawn() -> Transform3D:
 
 
 func _ready() -> void:
-	ski_shop = true
 	sky(Color("202833"), Color("5a6470"), 0.5, Color.BLACK, 0.0)
 	bulb(Vector3(0, 2.6, 1.2), Color("ffdca0"), 1.7, 9)
 	bulb(Vector3(0, 2.6, -2.6), Color("ffc98a"), 1.2, 7)
@@ -176,7 +175,6 @@ func restore(sender: int, what: String, args: Array) -> void:
 
 func _physics_process(dt: float) -> void:
 	_count_down(dt)
-	_ask_skis()
 	if _skis_off:
 		return
 	if Game.items.has(Game.SKIS):
@@ -208,11 +206,12 @@ func _gear(text: String, at: Vector3, ready := func() -> bool: return true) -> v
 
 func begin() -> void:
 	Fx.drift(player, Color("e2d8c8"), 2.1, 80, 0.55).position.y = 0.24 # La poussière du plancher.
-	Game.wear_skis()
-	_skis_due = true
 	player.wear_quietly()
 	player.set_mode(Player.Mode.WALK)
 	Game.objective("Enlever l'équipement (0/3)")
+	if not Game.items.has(Game.SKIS): # Arrivé à pied : il n'a rien à poser.
+		_skis_off = true
+		_done()
 	Game.say("Retire tes skis et pose-les au râtelier.  Prends un bocal : ça pourrait servir.")
 
 

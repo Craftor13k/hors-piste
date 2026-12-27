@@ -9,15 +9,14 @@ const FEET := 0.5 ## Du sol à l'origine du modèle.
 const KNEE := 0.21 ## De la hanche au genou…
 const FOREARM := 0.21 ## … et de l'épaule au coude, une fois à l'échelle.
 const SEAT := 0.28 ## Ses jambes sont courtes : assis, on le remonte d'autant.
+const PERCH := 0.0 ## Ses hanches, assis, au-dessus de celles d'un pantin.
 const PALM := 0.34 ## Du coude au creux de la main.
 const HANG := 1.36 ## Des bras en croix du modèle aux bras le long du corps.
 const BLEND := 0.16 ## Secondes pour passer d'un mouvement à l'autre.
 const SKINS := ["res://assets/joueur_laine.jpg", "res://assets/joueur_jean.jpg", "res://assets/joueur_cuir.jpg"]
 const CLOTHES := "res://assets/joueur_habits.jpg"
 const SHOES := "res://assets/joueur_bottes.jpg"
-const MARKS := "res://assets/joueur_motif.png" ## Les fleurs de la peau, et ce que le cuir teint…
-const CLOTHES_MARKS := "res://assets/joueur_motif_habits.png" ## … des habits…
-const SWEAT_MARKS := "res://assets/joueur_motif_sweat.png" ## … et du sweat.
+const MARKS := "res://assets/joueur_motif.png" ## Ce qui se teint et se peint : tout sauf les yeux.
 const FLESH: Array[String] = ["Corps", "Buste", "Mains", "Pieds", "Machoire"]
 ## Chaque morceau : la partie du corps où il se met, et le choix qui le montre.
 const WEAR := {"Bonnet": [Look.BONNET, 1], "Moufles": [Look.MOUFLES, Look.MITTS], "Gants": [Look.MOUFLES, Look.LEATHERS], "Doudoune": [Look.DOUDOUNE, Look.COAT], "Sweat": [Look.DOUDOUNE, Look.SWEAT],
@@ -34,7 +33,13 @@ const QUICK := 2.6
 const TAKEOFF := 0.42 ## Le moment, dans les sauts, où les pieds quittent le sol.
 const LANDED := 1.12
 const CROUCHED := 1.05 ## Le milieu de l'animation : au plus bas.
-const GAPE := 0.1745 ## Radians dont la mâchoire s'ouvre au plus, comme dans le modèle.
+const GAPE := 0.62 ## Radians dont le haut de la tête bascule en arrière au plus, quand il parle.
+const NOD := 0.62 ## Part du regard, vers le haut ou le bas, que prend sa tête…
+const NODDED := 0.75 ## … et ce qu'elle ne dépasse pas.
+const TWIST := PI / 4.0 ## Au-delà, regarder sur le côté fait tourner tout le corps.
+const STROLL := 1.4286 ## De l'animation où il monte en voiture aux mètres du jeu…
+const ENTRY := 3.7 ## … au bout de tant de secondes…
+const APPROACH := 0.794 ## … et sa taille à lui, devant la portière.
 const DONNING := Vector2(0.27, 0.68) ## La capuche monte ou descend entre ces deux moments de son animation.
 const SHROUDED := 0.47 ## La capuche assez haute pour remplacer le bonnet.
 ## Ce que bougent les animations de la capuche, par-dessus celle des jambes.
@@ -49,6 +54,13 @@ var hooded := false ## Capuche relevée.
 var _hood := 0.0 ## Où elle en est, de 0 à 1.
 var _hooding := 9.0 ## Secondes depuis qu'il a commencé à la bouger.
 var _gape := 0.0
+var aside := 0.0 ## De combien sa tête est tournée par rapport à son corps ; positif, à gauche.
+var footing := Transform3D.IDENTITY ## Où je suis, dans le repère de la voiture où je monte.
+var _entering := "" ## La voiture où je monte.
+var _aboard: Transform3D ## Ma place, une fois assis.
+var _front := INF ## Vers où est tourné mon corps, dans le monde.
+var _clean: Array[Transform3D] = [] ## Mes os, avant que la tête suive le regard.
+var _fresh := false ## Mes membres viennent d'être posés : la tête n'a pas encore tourné.
 var _jaw := -1
 var _cowl := -1
 var _gliding := false ## Sous son deltaplane.
@@ -57,6 +69,7 @@ var _model: Node3D
 var _moves: AnimationPlayer
 var _low_model: Node3D ## Les jambes, si le corps est coupé en deux.
 var _skins: Array[MeshInstance3D] = []
+var _bunches: Array[MeshInstance3D] = [] ## Ses fleurs.
 var _face := Node3D.new()
 var _lift := 0.0
 var _puppet := false ## Vrai : c'est le jeu qui le pose, membre par membre.
@@ -106,7 +119,7 @@ func _assemble() -> void:
 	_face.position = Vector3(0, 0, -0.2)
 	_jaw = _bones.find_bone("Mâchoire")
 	_cowl = _bones.find_bone("Cagoule")
-	_put_on()
+	_bloom(Paints.blooms(look[Look.PAINT]))
 
 
 ## Le modèle, habillé des matières du jeu.
@@ -133,32 +146,23 @@ func _fabric(name: String) -> Material:
 	if name == "Verres":
 		return LowPoly.mirror()
 	var wanted := {}
-	var flowers := look[Look.FLOWERS] == 1
-	if flowers:
-		wanted = {"flowers": 1.0, "petal": Look.color(look, Look.PETALS)}
 	if name in FLESH:
 		wanted.cloth = SKINS[look[Look.SKIN]]
 		if look[Look.SKIN] == Look.HIDE:
 			wanted.merge({"dye": 1.0, "boost": 1.5, "tint": Look.color(look, Look.LEATHER)})
-		if not wanted.is_empty():
-			wanted.marks = MARKS
 		var paint := Paints.texture(look[Look.PAINT])
 		if paint:
 			wanted.paint = paint
+		if not wanted.keys() == ["cloth"]:
+			wanted.marks = MARKS
 	elif name == "Bottes":
 		wanted = {"cloth": SHOES, "dye": 0.76, "boost": 1.45, "tint": Look.color(look, Look.BOOTS)}
 	elif name == "Gants":
 		wanted = {"dye": 1.0, "tint": Look.color(look, Look.GLOVES)}
 	elif name in ["Sweat", "Capuche"]:
 		wanted.merge({"dye": 1.0, "tint": Look.color(look, Look.HOODIE)})
-		if name == "Capuche":
-			wanted.erase("flowers")
-		elif flowers:
-			wanted.marks = SWEAT_MARKS
 	else:
 		wanted.cloth = CLOTHES
-		if flowers:
-			wanted.marks = CLOTHES_MARKS
 	return LowPoly.suit(wanted)
 
 
@@ -168,6 +172,30 @@ func dye(wanted: Array[int]) -> void:
 	look = wanted.duplicate()
 	for part in _skins:
 		part.set_surface_override_material(0, _fabric(str(part.name)))
+	_put_on()
+	_bloom(Paints.blooms(look[Look.PAINT]))
+
+
+## Les fleurs qu'il s'est posées, chacune sur l'os et le morceau d'habit où elle tient.
+func _bloom(flowers: Array[Array]) -> void:
+	for bunch: MeshInstance3D in _bunches:
+		bunch.get_parent().queue_free()
+	_bunches.clear()
+	var heaps := {}
+	for flower in flowers:
+		var key := Vector2i(flower[Bouquet.PART], flower[Bouquet.BONE])
+		if key.x < Bouquet.PARTS.size() and key.y < _bones.get_bone_count():
+			if not heaps.has(key):
+				heaps[key] = LowPoly.new()
+			Bouquet.grow(heaps[key], flower, _bones.get_bone_global_rest(key.y))
+	for key: Vector2i in heaps:
+		var stem := BoneAttachment3D.new()
+		stem.bone_name = _bones.get_bone_name(key.y)
+		_bones.add_child(stem)
+		var bunch: MeshInstance3D = (heaps[key] as LowPoly).node(stem)
+		bunch.set_meta("part", Bouquet.PARTS[key.x])
+		bunch.visibility_range_end = 60.0
+		_bunches.append(bunch)
 	_put_on()
 
 
@@ -190,6 +218,17 @@ func _put_on() -> void:
 			for key: String in ["Bonnet", "Moufles", "Doudoune", "Bottes"]:
 				# Le corps rentre sous les habits, et les pieds dans les bottes.
 				part.set_blend_shape_value(part.find_blend_shape_by_name(key), 1.0 if _wearing(key) else 0.0)
+
+
+	for bunch in _bunches:
+		var on: String = bunch.get_meta("part")
+		bunch.visible = _wearing(on) if WEAR.has(on) else not (HIDES.has(on) and _wearing(HIDES[on]))
+
+
+func fade(on: bool) -> void:
+	super(on)
+	for bunch in _bunches:
+		bunch.material_override = mist() if on else null
 
 
 func _wearing(name: String) -> bool:
@@ -289,6 +328,66 @@ func pose(legs: float, arms: float) -> void:
 	if is_instance_valid(_car) and _driving:
 		for i in 2:
 			_grab(i, _seat.affine_inverse() * _car.rim(-1.0 if i == 0 else 1.0))
+
+
+## Il ouvre la portière et s'assoit. at : l'instant de l'animation ; seat : sa place. Met
+## à jour footing.
+func enter(file: String, at: float, seat: Transform3D) -> void:
+	if down:
+		return
+	_drive()
+	_jumping = false
+	_arms = [[], []]
+	_entering = "entrer_" + file
+	_aboard = seat
+	_play(_entering)
+	_at = at
+	var track := _moves.get_animation(_entering).find_track(NodePath(str(_moves.get_node(_moves.root_node).get_path_to(_bones)) + ":Racine"), Animation.TYPE_POSITION_3D)
+	var spot := _moves.get_animation(_entering).position_track_interpolate(track, at)
+	var way := Vector3(-spot.x, spot.y, -spot.z) * STROLL # Le modèle regarde de l'autre côté.
+	var size := lerpf(1.0, APPROACH, smoothstep(0.0, 1.0, at)) if at < 1.0 else lerpf(APPROACH, seat.basis.get_scale().x, smoothstep(1.9, 3.2, at))
+	var settled := smoothstep(2.6, ENTRY, at)
+	footing = Transform3D(Basis.from_scale(Vector3.ONE * size), way.lerp(Vector3(seat.origin.x, way.y, seat.origin.z), settled))
+
+
+## Où regardent son corps et sa tête : yaw est le regard, dans le monde ; moving, il se
+## déplace ou tient une arme, et tout le corps fait face.
+func face(dt: float, yaw: float, moving: bool) -> void:
+	if _front == INF:
+		_front = yaw
+	if moving:
+		_front = lerp_angle(_front, yaw, minf(1.0, 14.0 * dt))
+	var gap := angle_difference(_front, yaw)
+	if absf(gap) > TWIST:
+		_front = yaw - signf(gap) * TWIST
+	aside = angle_difference(_front, yaw)
+	transform = Transform3D(Basis(Vector3.UP, -aside), Vector3.ZERO) * transform
+
+
+## Tout droit : en véhicule, en l'air, couché…
+func square(yaw := INF) -> void:
+	_front = yaw
+	aside = 0.0
+
+
+## Assis sur un siège : il s'y installe, puis y reste.
+func sit() -> void:
+	if down:
+		return
+	_drive()
+	_jumping = false
+	_flat = 0.0
+	if _clip not in ["asseoir", "assis"]:
+		_play("asseoir")
+		_at = 0.35
+	elif _clip == "asseoir" and _at >= _moves.get_animation("asseoir").length:
+		_play("assis")
+	_at += get_process_delta_time()
+	transform = Transform3D.IDENTITY
+	_present()
+	for i in 2:
+		var item := _carried[1 - i]
+		_arms[i] = [_parts[ARM_L + i].basis, _shins[2 + i].basis] if item in Loot.GUNS or item in [Game.JAR, Game.LIT_JAR] else []
 
 
 func board(car: CarBody, at: Transform3D, driving: bool) -> void:
@@ -428,6 +527,7 @@ func _loosen() -> void:
 	_stretch = [1.0, 1.0]
 	for i in 4:
 		_shins[i].transform = Transform3D(Basis.IDENTITY, Vector3.DOWN * (KNEE if i < 2 else FOREARM))
+	_fresh = true
 
 
 ## Vrai si l'animation vient de changer.
@@ -460,10 +560,18 @@ func _settle(dt: float) -> void:
 		# D'un mouvement à l'autre en douceur, sauf en tombant.
 		_was.clear()
 		if not _doing.is_empty() and not down:
-			_was = _pose()
+			_was = _clean if not _clean.is_empty() else _pose()
 		_fade = 1.0
 		_doing = doing
+	for bone: int in [_ids[HEAD], _jaw]:
+		_bones.set_bone_pose_position(bone, _bones.get_bone_rest(bone).origin)
+		_bones.set_bone_pose_rotation(bone, _bones.get_bone_rest(bone).basis.get_rotation_quaternion())
 	if down or _puppet:
+		if _puppet and _fresh and not down and not _cuffed: # Assis au volant, il regarde aussi autour de lui.
+			_fresh = false
+			var neck := _rest[HEAD].origin + Vector3.UP * (_lift - 0.23)
+			var turn := Basis(Vector3.UP, aside) * Basis(Vector3.RIGHT, clampf(aim * NOD, -NODDED, NODDED))
+			_parts[HEAD].transform = Transform3D(turn, neck - turn * neck) * _parts[HEAD].transform
 		_from_limbs(_bones, TORSO, range(1, LIMBS.size()))
 		for i in 2:
 			var hand := _bones.find_bone("Main.L" if i == 0 else "Main.R")
@@ -481,10 +589,46 @@ func _settle(dt: float) -> void:
 			_bones.set_bone_pose_rotation(bone, now.basis.get_rotation_quaternion().slerp(_was[bone].basis.get_rotation_quaternion(), much))
 	if not down and not _puppet:
 		_don(dt)
-		_follow()
+		_clean = _pose()
+		if not _cuffed and _clip not in ["roulade", "glissade"] and not _clip.begins_with("entrer"):
+			_look_around()
 	else:
 		_hooding += dt
+		_clean = _pose()
+	_speak(dt)
+	if not down and not _puppet:
+		_follow()
 	_dress_head(dt)
+
+
+## Sa tête suit le regard, et le corps reste où il est.
+func _look_around() -> void:
+	var skull := _bones.get_bone_global_pose(_ids[HEAD])
+	# Le modèle regarde vers +Z : lever les yeux y tourne dans l'autre sens.
+	var side := skull.basis.orthonormalized() * _bones.get_bone_global_rest(_ids[HEAD]).basis.orthonormalized().inverse() * Vector3.RIGHT
+	var turn := Basis(Vector3.UP, aside) * Basis(side.normalized(), -clampf(aim * NOD, -NODDED, NODDED))
+	_turn_bone(_ids[HEAD], Transform3D(turn, skull.origin - turn * skull.origin) * skull)
+
+
+func _turn_bone(bone: int, goal: Transform3D) -> void:
+	var local := _bones.get_bone_global_pose(_bones.get_bone_parent(bone)).affine_inverse() * goal
+	_bones.set_bone_pose_position(bone, local.origin)
+	_bones.set_bone_pose_rotation(bone, local.basis.orthonormalized().get_rotation_quaternion())
+
+
+## Quand il parle, tout le haut de sa tête bascule en arrière, attaché à l'arrière du
+## crâne, et sa mâchoire reste en place.
+func _speak(dt: float) -> void:
+	var open := clampf(mouth, 0.0, 1.0)
+	_gape = lerpf(_gape, open, minf(1.0, dt * (28.0 if open > _gape else 14.0)))
+	if _gape < 0.004 or _bones.get_bone_pose_scale(_ids[HEAD]).x < 0.5:
+		return
+	var jaw := _bones.get_bone_global_pose(_jaw)
+	var skull := _bones.get_bone_global_pose(_ids[HEAD])
+	var side := (skull.basis.orthonormalized() * _bones.get_bone_global_rest(_ids[HEAD]).basis.orthonormalized().inverse() * Vector3.RIGHT).normalized()
+	var turn := Basis(side, -GAPE * _gape)
+	_turn_bone(_ids[HEAD], Transform3D(turn, jaw.origin - turn * jaw.origin) * skull)
+	_turn_bone(_jaw, jaw)
 
 
 ## Ses mains prennent la capuche, quoi que fassent ses jambes.
@@ -503,7 +647,7 @@ func _don(dt: float) -> void:
 		_bones.set_bone_pose_rotation(bone, before[bone].basis.get_rotation_quaternion().slerp(_bones.get_bone_pose_rotation(bone), part))
 
 
-## La capuche et la mâchoire, que n'anime aucun mouvement.
+## La capuche, que n'anime aucun mouvement.
 func _dress_head(dt: float) -> void:
 	var goal := 1.0 if hooded else 0.0
 	var much := smoothstep(DONNING.x, DONNING.y, _hooding)
@@ -528,11 +672,6 @@ func _dress_head(dt: float) -> void:
 		var local := _bones.get_bone_global_pose(chest).affine_inverse() * stay.interpolate_with(turn, 0.67 * _hood) * _bones.get_bone_global_rest(_cowl)
 		_bones.set_bone_pose_position(_cowl, local.origin)
 		_bones.set_bone_pose_rotation(_cowl, local.basis.get_rotation_quaternion())
-	# La bouche s'ouvre vite et se referme un peu moins vite.
-	var open := clampf(mouth, 0.0, 1.0)
-	_gape = lerpf(_gape, open, minf(1.0, dt * (28.0 if open > _gape else 14.0)))
-	var hinge := _bones.get_bone_global_rest(_ids[HEAD]).basis.inverse() * Vector3.RIGHT
-	_bones.set_bone_pose_rotation(_jaw, Quaternion(hinge.normalized(), GAPE * _gape) * _bones.get_bone_rest(_jaw).basis.get_rotation_quaternion())
 
 
 func _seek(clip: String, at: float) -> void:
@@ -546,17 +685,29 @@ func _animate() -> void:
 	match _clip:
 		"marche", "course":
 			_seek(_clip, _step * long)
-		"attente", "coucou", "ski", "vol":
+		"attente", "coucou", "ski", "vol", "assis":
 			_seek(_clip, fposmod(_at, long))
 		_:
 			_seek(_clip, clampf(_at, 0.0, long))
 	if _clip.begins_with("saut"): # C'est le jeu qui le fait monter.
 		_bones.set_bone_pose_position(0, _bones.get_bone_rest(0).origin)
+	elif _clip.begins_with("entrer"): # footing dit déjà où il est.
+		_bones.set_bone_pose_position(0, _bones.get_bone_rest(0).origin)
+	elif _clip in ["asseoir", "assis"]:
+		_perch()
 	elif _clip == "accroupi" and _speed > 0.2:
 		_creep()
 	for i in 2:
 		if not _arms[i].is_empty():
 			_aim_arm(i)
+
+
+## Assis, ses hanches sont là où le jeu met le siège, quelle que soit la hauteur de
+## celui de son animation.
+func _perch() -> void:
+	var hips := (_way * _bones.get_bone_global_pose(_ids[TORSO])).origin
+	var goal := Vector3(0, _rest[TORSO].origin.y + SEAT + PERCH, 0)
+	_bones.set_bone_pose_position(0, _bones.get_bone_pose_position(0) + _way.affine_inverse().basis * (goal - hips))
 
 
 ## Marcher accroupi : les jambes de sa marche, repliées, et les pieds au sol.

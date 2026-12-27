@@ -43,6 +43,12 @@ static func create(level: Node3D, ground: Callable, day := false) -> Breeze:
 	return breeze
 
 
+## La nuit, la neige soulevée ne luit pas : elle prend le bleu du ciel. dark : 0 à 1.
+func dim(dark: float) -> void:
+	_haze.color = Color.WHITE.lerp(Color(0.34, 0.44, 0.72, 0.4), dark)
+	_powder.color = Color.WHITE.lerp(Color(0.5, 0.6, 0.85, 0.8), dark)
+
+
 ## Matière d'une plante souple : "leaf" pour les arbres, "grass" pour les herbes.
 static func skin(kind: String) -> ShaderMaterial:
 	if not _skins.has(kind):

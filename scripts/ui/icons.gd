@@ -139,13 +139,33 @@ static func _vehicle(on: Control, item: String, c: Vector2) -> void:
 				on.draw_circle(c + Vector2(x, 9), 7, Color("1a1d24"))
 			for x: float in [-13.0, -4.5, 4.5, 13.0]:
 				on.draw_circle(c + Vector2(x, 9), 3, Color("b8c0ca"))
-		"Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911":
+		"Renne":
+			var coat := Color("b5703a")
+			on.draw_polyline([c + Vector2(14, -2), c + Vector2(-5, -2), c + Vector2(-11, -9)], coat, 11.0, true)
+			on.draw_line(c + Vector2(-11, -9), c + Vector2(-18, -6), coat, 7.0, true)
+			for x: float in [-6.0, -2.0, 9.0, 13.0]:
+				on.draw_line(c + Vector2(x, 2), c + Vector2(x + 1, 16), coat.darkened(0.25), 3.0, true)
+			for side: float in [0.0, 6.0]:
+				on.draw_polyline([c + Vector2(-10 + side, -12), c + Vector2(-6 + side, -18), c + Vector2(-10 + side, -22)], Color("5a3216"), 2.5, true)
+			on.draw_line(c + Vector2(0, -8), c + Vector2(2, 4), Color("c3182a"), 3.0, true)
+		"Traîneau":
+			on.draw_colored_polygon([c + Vector2(-20, 5), c + Vector2(-22, -5), c + Vector2(-14, -2), c + Vector2(6, -3), c + Vector2(20, -10), c + Vector2(20, 5)], Color("a81f2c"))
+			on.draw_circle(c + Vector2(13, -10), 7.0, Color("d8342c"))
+			on.draw_line(c + Vector2(-20, 4), c + Vector2(20, 4), Color("e0ad45"), 2.5, true)
+			on.draw_polyline([c + Vector2(-24, 7), c + Vector2(-20, 14), c + Vector2(21, 14)], Color("e0ad45"), 3.0, true)
+			for x: float in [-10.0, 10.0]:
+				on.draw_line(c + Vector2(x, 5), c + Vector2(x, 14), Color("e0ad45"), 2.5, true)
+		"Ancienne Porsche", "Vieille Porsche", "Voiture de police", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911":
 			var paint: Color = CarBody.PAINTS[item]
-			var low := 0.0 if item in ["Ancienne Porsche", "Porsche 911"] else 3.0
+			var low := 0.0 if item in ["Ancienne Porsche", "Vieille Porsche", "Voiture de police", "Porsche 911"] else 3.0
 			# Le nez à gauche ; les Porsche ont le toit rond, les autres sont plates.
 			on.draw_colored_polygon([c + Vector2(-21, 9), c + Vector2(-21, 3), c + Vector2(-17, -1), c + Vector2(-8, -3 + low * 0.3), c + Vector2(-1, -11 + low), c + Vector2(7, -11 + low), c + Vector2(15, -5 + low * 0.7), c + Vector2(20, -2), c + Vector2(21, 9)], paint)
 			on.draw_colored_polygon([c + Vector2(-5, -3 + low * 0.3), c + Vector2(0, -9 + low), c + Vector2(6, -9 + low), c + Vector2(11, -4 + low * 0.5)], Color("a9d9e8"))
 			on.draw_line(c + Vector2(-20, 4), c + Vector2(20, 4), paint.lightened(0.25), 1.5)
+			if item == "Voiture de police": # Son gyrophare.
+				on.draw_line(c + Vector2(-1, -13), c + Vector2(3, -13), Color("3f7dff"), 4.0)
+				on.draw_line(c + Vector2(3, -13), c + Vector2(7, -13), Color("ff4538"), 4.0)
+				on.draw_line(c + Vector2(-8, 6), c + Vector2(10, 6), Color("f4f7fb"), 6.0)
 			if item == "Ferrari F40": # Son aileron.
 				on.draw_line(c + Vector2(13, -9), c + Vector2(21, -9), paint, 3.0)
 				on.draw_line(c + Vector2(19, -9), c + Vector2(19, -1), paint, 2.5)

@@ -1,6 +1,7 @@
 """Prépare pour le jeu les modèles du propriétaire du projet, faits dans Blender : le Père
 Noël, la Ball, le joueur, le Sniper Lotus, les voitures, les PNJ, le jet-ski et son kit
-neige, les skis, la fleur, les pièces de la vieille Porsche et le POD. Un fichier à la fois :
+neige, les skis, la fleur, les pièces de la vieille Porsche, le POD et le traîneau, avec
+ses rennes et ses deux conducteurs. Un fichier à la fois :
 
     blender -b --disable-autoexec "Joueur.blend" -P tools/modeles.py -- assets
 
@@ -265,7 +266,8 @@ def lotus():
 CARS = {"Ancienne Porsche": "porsche_ancienne", "Ferrari 458 Italia": "ferrari_458", "Ferrari F40": "ferrari_f40", "Lamborghini Huracan": "huracan", "Porsche 911": "porsche_911", "Vielle Porsche": "porsche_vieille", "Voiture de Police": "voiture_police"}
 CAR = 1.3 # Nos joueurs ont une grosse tête : il leur faut de la place.
 ## Ce qui s'ouvre ou s'enlève garde son nœud, posé sur sa charnière.
-LOOSE = {"Vielle Porsche": ["Capot_avant", "Capot_moteur", "Trappe_essence", "Bouchon_essence", "Cable_batterie_pos", "Cable_batterie_neg", "Contacteur"], "Voiture de Police": ["Porte_AV_G", "Porte_AV_D", "Porte_AR_G", "Porte_AR_D"]}
+DOORS = ["Porte_AV_G", "Porte_AV_D"]
+LOOSE = {"Vielle Porsche": ["Capot_avant", "Capot_moteur", "Trappe_essence", "Bouchon_essence", "Cable_batterie_pos", "Cable_batterie_neg", "Contacteur"], "Voiture de Police": ["Porte_AR_G", "Porte_AR_D"]}
 
 
 def cleave(piece, hinge):
@@ -291,14 +293,14 @@ def car(name):
     view.update()
     picture(next(i for i in bpy.data.images if i.name in ("Image_0", "Oxydation | couleur", "Livrée POLICE")), CARS[name], 1024)
     turn = Matrix.Scale(CAR, 4) @ Matrix.Rotation(math.pi, 4, "Z") # Le nez vers l'avant du jeu.
-    groups = {"Corps": [], "Vitres": [], "Volant": []}
+    groups = {"Corps": [], "Vitres": [], "Volant": [], "Phares": []}
     centers = {}
     for thing in list(bpy.data.objects):
         if thing.type != "MESH":
             continue
         piece = plain(thing, view, turn)
         glass = all(s.material.name.startswith("Vitrage") for s in thing.material_slots)
-        door = next((o for o in (thing, thing.parent) if o and o.name in LOOSE.get(name, [])), None)
+        door = next((o for o in (thing, thing.parent) if o and o.name in DOORS + LOOSE.get(name, [])), None)
         if thing.name.startswith("Roue_"):
             key = thing.name
             groups[key] = [piece]
@@ -313,6 +315,9 @@ def car(name):
                 groups["Corps"].append(cleave(piece, centers[key]))
         elif glass:
             groups["Vitres"].append(piece)
+        elif thing.name.startswith("Phare_"): # Un verre à part, que le jeu allume.
+            groups["Phares"].append(piece)
+            print("PHARE", thing.name, [round(v, 2) for v in sum((v.co for v in piece.data.vertices), Vector()) / len(piece.data.vertices)])
         else:
             groups["Corps"].append(piece)
     ready = []
@@ -471,17 +476,44 @@ def kit():
 # --- PNJ ------------------------------------------------------------------------------------
 
 FOLK = {"PNJ Policière": "policiere", "PNJ Policier": "policier", "PNJ Fille": "fille", "PNJ Garcon": "garcon", "PNJ Papi": "papi", "PNJ Femme": "femme", "PNJ Homme": "homme"}
-GAITS = {"Marche": "marche", "Course": "course", "Se relever": "relever"}
+GAITS = {"Marche": "marche", "Course": "course", "Se relever": "relever", "Ski alpin": "ski"}
 
 
 def curves_of(clip):
     return [(bag, c) for layer in clip.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves]
 
 
+def strapped(rig, things, name, most):
+    """Ce qu'il porte, attaché à ses os, en un seul morceau."""
+    rig.data.pose_position = "REST"
+    view = bpy.context.evaluated_depsgraph_get()
+    view.update()
+    pieces = []
+    for thing in things:
+        piece = plain(thing, view, rig.matrix_world.inverted())
+        if thing.parent_type == "BONE":
+            piece.vertex_groups.clear()
+            piece.vertex_groups.new(name=thing.parent_bone).add(range(len(piece.data.vertices)), 1.0, "REPLACE")
+        elif not piece.vertex_groups:
+            for group in thing.vertex_groups:
+                piece.vertex_groups.new(name=group.name)
+        pieces.append(piece)
+    whole = join(pieces, name)
+    lighten(whole, most)
+    whole.data.shade_flat()
+    whole.parent = rig
+    whole.matrix_parent_inverse = Matrix.Identity(4)
+    whole.matrix_basis = Matrix.Identity(4)
+    whole.modifiers.clear()
+    whole.modifiers.new("os", "ARMATURE").object = rig
+    rig.data.pose_position = "POSE"
+    return whole
+
+
 def folk(name):
     rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     skin = next(o for o in bpy.data.objects if o.type == "MESH" and "maillage" in o.name)
-    chosen = [rig, skin]
+    chosen = [rig, skin, strapped(rig, [o for o in bpy.data.objects if o.name in ("Ski droit", "Ski gauche")], "Skis", 400)]
     picture(next(i for i in bpy.data.images if i.name.startswith("Image_0")), FOLK[name], 1024, 84)
     for clip in list(bpy.data.actions):
         word = next((w for w in GAITS if clip.name.startswith(w)), None)
@@ -510,6 +542,154 @@ def folk(name):
     rig.name, skin.name = "Os", "Corps"
     print("TRIANGLES", FOLK[name], triangles(skin), "haut %.2f" % skin.dimensions.z)
     save(FOLK[name], chosen, export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=True, export_def_bones=False, export_optimize_animation_size=True)
+
+
+# --- Traîneau, rennes et conducteurs ----------------------------------------------------------
+
+SLEIGH = 1.5 # Trois bancs où tiennent deux joueurs.
+
+
+def parts_of(root):
+    found = []
+    for thing in root.children:
+        found += [thing] if thing.type in ("MESH", "CURVE") else []
+        found += parts_of(thing)
+    return found
+
+
+def sleigh():
+    """Quatre fichiers à la fois : le traîneau et ses cadeaux, un renne attelé, et les deux
+    conducteurs, avec tous leurs mouvements. Chacun rouvre le fichier d'origine."""
+    here = bpy.data.filepath
+    for work in (hull, deer, kind, wicked):
+        work()
+        if work != wicked:
+            bpy.ops.wm.open_mainfile(filepath=here, use_scripts=False)
+
+
+def hull():
+    scene = bpy.context.scene
+    scene.frame_set(160) # Posé à plat.
+    root = bpy.data.objects["Sleigh_Root"]
+    turn = Matrix.Scale(SLEIGH, 4) @ Matrix.Rotation(math.pi, 4, "Z") @ root.matrix_world.inverted()
+    picture(bpy.data.images["Image_0.001"], "hotte", 512)
+    things = [o for o in parts_of(root) if not o.name.startswith(("Père Noël", "Bouchée"))]
+    slim(things)
+    for thing in things:
+        if thing.type == "CURVE":
+            thing.data.resolution_u = min(thing.data.resolution_u, 3)
+            thing.data.bevel_resolution = min(thing.data.bevel_resolution, 1)
+        for change in thing.modifiers:
+            if change.type == "BEVEL" and max(thing.dimensions) < 0.5:
+                change.show_viewport = False
+    view = bpy.context.evaluated_depsgraph_get()
+    view.update()
+    groups = {"Traineau": [], "Lanternes": [], "Hotte": []}
+    for thing in things:
+        piece = plain(thing, view, turn)
+        if triangles(piece) == 0:
+            continue
+        if thing.name.startswith("Cadeau"):
+            key = "Cadeau_" + thing.name[-2:]
+        elif thing.name.startswith("HOTTE"):
+            key = "Hotte"
+        elif all(s.material and s.material.name.startswith("Lantern") for s in thing.material_slots):
+            key = "Lanternes"
+        else:
+            key = "Traineau"
+            if triangles(piece) > 90:
+                lighten(piece, max(70, triangles(piece) * 0.42))
+        groups.setdefault(key, []).append(piece)
+    ready = []
+    for key, pieces in groups.items():
+        whole = join(pieces, key)
+        whole.data.shade_flat()
+        if key.startswith("Cadeau"): # Chacun sort de la hotte de son côté.
+            middle = sum((v.co for v in whole.data.vertices), Vector()) / len(whole.data.vertices)
+            whole.data.transform(Matrix.Translation(-middle))
+            whole.location = middle
+        ready.append(whole)
+        print("TAILLE", key, [round(d, 2) for d in whole.dimensions])
+    for thing in list(bpy.data.objects):
+        if thing.name.startswith("Anchor_") or thing.name.startswith("Rênes au repos"):
+            named = thing.name.replace("Rênes au repos • ", "Repos_")
+            at = turn @ thing.matrix_world.translation
+            thing.name += " d'origine"
+            spot = bpy.data.objects.new(named, None)
+            scene.collection.objects.link(spot)
+            spot.location = at
+            ready.append(spot)
+    for letter in "ABCDEF":
+        rig = bpy.data.objects["Renne.%s.Rig" % letter]
+        spot = bpy.data.objects.new("Renne_" + letter, None)
+        scene.collection.objects.link(spot)
+        spot.location = turn @ rig.matrix_world.translation
+        ready.append(spot)
+        print("TAILLE", spot.name, [round(v, 2) for v in spot.location])
+    save("traineau", ready, export_animations=False)
+
+
+def deer():
+    rig = bpy.data.objects["Renne.A.Rig"]
+    skin = bpy.data.objects["Renne.A.Peau"]
+    picture(next(n.image for n in skin.material_slots[0].material.node_tree.nodes if n.type == "TEX_IMAGE" and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links)), "renne", 1024, 86)
+    clip = rig.animation_data.action
+    clip.name = "renne"
+    for other in list(bpy.data.actions):
+        if other != clip:
+            bpy.data.actions.remove(other)
+    rig.parent = None
+    rig.matrix_world = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    harness = strapped(rig, [o for o in rig.children if o.type in ("MESH", "CURVE") and o != skin], "Harnais", 1500)
+    coat = strapped(rig, [skin], "Peau", 5200)
+    coat.data.shade_smooth()
+    for _, curve in curves_of(clip):
+        if not curve.data_path.startswith("pose.bones"): # Il reste à sa place, attelé.
+            for key in curve.keyframe_points:
+                key.co.y = key.handle_left.y = key.handle_right.y = 1.0 if "scale" in curve.data_path else 0.0
+    for spot in [o for o in rig.children if o.type == "EMPTY"]:
+        print("TAILLE", spot.name, spot.parent_bone, [round(v, 2) for v in spot.matrix_world.translation])
+    rig.name = "Os"
+    save("renne", [rig, coat, harness], export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=True, export_def_bones=False, export_optimize_animation_size=True)
+
+
+def driver(rig, skin, clips, file):
+    """clips : le début du nom de chaque mouvement, et son nom dans le jeu."""
+    print("TAILLE", file, [round(v, 3) for v in (bpy.data.objects["Sleigh_Root"].matrix_world.inverted() @ rig.matrix_world).to_scale()], [round(v, 3) for v in (bpy.data.objects["Sleigh_Root"].matrix_world.inverted() @ rig.matrix_world).translation])
+    kept = {}
+    for start, new in clips.items():
+        kept[next(c for c in bpy.data.actions if c.name.startswith(start) and any(s.identifier == "OB" + rig.name for s in c.slots) and c not in kept)] = new
+    for clip in list(bpy.data.actions):
+        if clip in kept:
+            clip.name = "tmp" + kept[clip]
+        else:
+            bpy.data.actions.remove(clip)
+    for clip in list(bpy.data.actions):
+        clip.name = clip.name[3:]
+    rig.animation_data.action = bpy.data.actions["marche"]
+    rig.animation_data.action_slot = bpy.data.actions["marche"].slots[0]
+    for thing in (rig, skin):
+        for one in list(thing.animation_data.drivers) if thing.animation_data else []:
+            thing.animation_data.drivers.remove(one)
+        thing.hide_viewport = thing.hide_render = False
+    rig.parent = None
+    rig.matrix_world = Matrix.Identity(4)
+    if skin.data.shape_keys:
+        print("FORMES", [k.name for k in skin.data.shape_keys.key_blocks])
+    save(file, [rig, skin], export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=True, export_def_bones=False, export_optimize_animation_size=True)
+
+
+def kind():
+    skin = bpy.data.objects["Père Noël gentil"]
+    picture(next(n.image for n in skin.material_slots[0].material.node_tree.nodes if n.type == "TEX_IMAGE" and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links)), "pere_noel", 1024)
+    driver(bpy.data.objects["Rig · Père Noël gentil"], skin, {"01": "marche", "02": "course", "03": "saut", "04": "ski", "05": "accroupi", "Conducteur": "conduite"}, "pere_noel")
+
+
+def wicked():
+    skin = bpy.data.objects["Père Noël • modèle original"]
+    skin.name = "Mesh_0"
+    driver(bpy.data.objects["Rig Père Noël"], skin, {"01": "marche", "02": "course", "03": "engloutir", "05": "conduite"}, "noel")
 
 
 # --- POD ---------------------------------------------------------------------------------------
@@ -570,6 +750,10 @@ def pod():
 # --- Joueur -------------------------------------------------------------------------
 
 MOVES = {"01": "coucou", "02": "marche", "03": "course", "04": "saut", "05": "saut_marche", "06": "saut_course", "07": "accroupi", "08": "roulade", "09": "glissade", "10": "attente", "18": "ski_depart", "19": "ski", "20": "ski_frein", "21": "envol", "22": "vol", "23": "atterrissage"}
+SITS = {"Assis • Boucle": "assis", "S’asseoir": "asseoir", "Se relever": "relever"}
+ENTRIES = {"Berline de police": "voiture_police", "Ferrari 458 Italia": "ferrari_458", "Ferrari F40": "ferrari_f40", "Lamborghini Huracán": "huracan", "Porsche 911 (992)": "porsche_911", "Porsche 911 S Targa 1972": "porsche_ancienne", "Vieille Porsche": "porsche_vieille"}
+ENTRIES = {"Voiture • Entrer • " + k: "entrer_" + v for k, v in ENTRIES.items()} ## Il ouvre la portière et s'assoit.
+EXTRA = SITS | ENTRIES
 HOOD = {"Capuche • Rabattre": "capuche_moins", "Capuche • Relever": "capuche_plus"}
 KEYS = {"moufles": "Moufles", "bottes": "Bottes", "la doudoune": "Doudoune", "le bonnet": "Bonnet", "Clignement": "Clignement"}
 TALL = 1.8
@@ -1090,10 +1274,17 @@ def hero():
 
     # Les mouvements : le personnage avance dans le jeu, pas dans l'animation.
     for clip in list(bpy.data.actions):
-        if clip.name[:2] not in MOVES and clip.name not in HOOD:
+        if clip.name[:2] not in MOVES and clip.name not in HOOD and clip.name not in EXTRA:
             bpy.data.actions.remove(clip)
             continue
-        clip.name = HOOD.get(clip.name) or MOVES[clip.name[:2]]
+        for bag, curve in curves_of(clip):
+            if "Portière" in curve.data_path and clip.name in ENTRIES:
+                print("CAPUCHE portière", ENTRIES[clip.name], [round(curve.evaluate(f)) for f in range(1, int(clip.frame_range[1]), 12)])
+            if not curve.data_path.startswith("pose.bones"):
+                bag.fcurves.remove(curve)
+        clip.name = HOOD.get(clip.name) or EXTRA.get(clip.name) or MOVES[clip.name[:2]]
+        if clip.name.startswith("entrer_"):
+            continue # Le jeu suit son chemin jusqu'au siège.
         for _, curve in curves_of(clip): # La racine a son Z local vers l'arrière, et son Y vers le haut.
             if curve.data_path == 'pose.bones["Racine"].location' and curve.array_index != 1:
                 first, last = curve.evaluate(clip.frame_range[0]), curve.evaluate(clip.frame_range[1])
@@ -1107,7 +1298,7 @@ def hero():
 
 
 name = bpy.path.basename(bpy.data.filepath)[:-6]
-WORKS = {"Fleur": flower, "Jetski": jetski, "KIT Neige": kit, "POD": pod, "Joueur": hero, **{n: (lambda n=n: car(n)) for n in CARS}, **{n: (lambda n=n: small(n)) for n in SMALL}, **{n: (lambda n=n: folk(n)) for n in FOLK}}
+WORKS = {"Fleur": flower, "Jetski": jetski, "KIT Neige": kit, "POD": pod, "Joueur": hero, "Traineaux du Père Noel": sleigh, **{n: (lambda n=n: car(n)) for n in CARS}, **{n: (lambda n=n: small(n)) for n in SMALL}, **{n: (lambda n=n: folk(n)) for n in FOLK}}
 if name in WORKS:
     WORKS[name]()
 elif "Rig Père Noël" in bpy.data.objects:
