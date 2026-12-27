@@ -27,7 +27,7 @@ const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Cl�
 	"Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Vieille Porsche", "Voiture de police", "Car", "Cheval", "Renne", "Traîneau", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige", "Kit neige",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
-	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
+	"Cuillère", "Oreiller", "Linge", "Perruque", COP, "Corde", "Clé du cachot", "Clé du toit", "Clé des cellules", "Clé du directeur", GIFT]
 ## À poser par terre, eux aussi introuvables sur la carte.
 const VEHICLES: Array[String] = ["Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Vieille Porsche", "Voiture de police", "Car", "Cheval", "Renne", "Traîneau", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
@@ -43,6 +43,8 @@ const SKIS := "Skis" ## Se portent à la place des bottes.
 const JAR := "Bocal"
 const LIT_JAR := "Bocal de lucioles"
 const BALL := "Ball" ## Lancée, elle s'ouvre. Voir scripts/player/ball.gd.
+const COP := "Tenue de policier" ## Se porte à la place du pantalon : on nous prend pour un gardien.
+const GIFT := "Cadeau" ## Pris dans la hotte du Père Noël, à poser sous un sapin.
 const GLIDER := "Deltaplane" ## Se porte à la place du plastron.
 const TORN := "Deltaplane déchiré"
 const MAX_HEALTH := 100.0
@@ -426,12 +428,12 @@ func clear_items() -> void:
 ## La place d'une pièce d'armure, 0 à 3, -1 pour un autre objet. La cape se met
 ## à la place du plastron, et les skis à celle des bottes.
 static func piece_of(item: String) -> int:
-	return {CAPE: 1, GLIDER: 1, TORN: 1, SKIS: 3}.get(item, ARMOR.find(item))
+	return {CAPE: 1, GLIDER: 1, TORN: 1, COP: 2, SKIS: 3}.get(item, ARMOR.find(item))
 
 
 ## Combien tiennent dans une case : ce qui se porte, les armes et les clés restent seuls.
 static func most(item: String) -> int:
-	return 1 if piece_of(item) >= 0 or item in Loot.GUNS or item.begins_with("Clé") or item == "Badge" else STACK
+	return 1 if piece_of(item) >= 0 or item in Loot.GUNS or item.begins_with("Clé") else STACK
 
 
 func count_in(slot: int) -> int:
@@ -475,6 +477,11 @@ func worn() -> int:
 		if slots[GEAR + i] == ARMOR[i]:
 			mask |= 1 << i
 	return mask
+
+
+## Habillé en policier.
+func disguised() -> bool:
+	return slots[GEAR + 2] == COP
 
 
 func has_room(item := "") -> bool:

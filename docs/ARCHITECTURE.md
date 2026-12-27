@@ -57,6 +57,9 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/world/chalet.gd`, `prison.gd` | Les énigmes, les cachettes et les sorties de chacun |
 | `scripts/world/things.gd` | Forme et image des petits objets |
 | `scripts/world/getaway.gd` | La fuite : la station de nuit, plus les jetskis, la remise et le col |
+| `scripts/world/night_land.gd` | Paysage de nuit où le vrai Père Noël nous accompagne : base de `villa.gd`, `den.gd` et `tour.gd` |
+| `scripts/world/saint.gd` | Le vrai Père Noël, qui nous suit |
+| `scripts/world/landings.gd` | Se laisser tomber sur une voiture, une cheminée, le traîneau : viseur et chute |
 | `scripts/world/chairlift.gd` | Le télésiège : une boucle, dont chaque siège est un `Seat` |
 | `scripts/world/sleigh.gd`, `reindeer.gd` | Le traîneau, sa hotte qui se vide, et ses rennes |
 | `scripts/world/slope.gd`, `descent.gd`, `arrest.gd` | La montagne ; la course ; l'arrestation, tout en bas |
@@ -222,7 +225,11 @@ Sur téléphone, `Game.steer()` lit la gravité (capteur du système, ou `device
 
 ## Prison
 
-L'hôte tient l'appel (`roll`) et lance l'alerte (`alarm`) si `missing()` trouve quelqu'un hors de la cellule sans mannequin complet. Chaque joueur signale lui-même la caméra qui le filme (`filmed`), l'hôte décide. Les conduits sont le niveau 0 du plan : on y entre et on en sort par des grilles, et le gardien ne peut que marcher au-dessus. `_deal` retire les objets au sort jusqu'à ce que `_rounds` prouve que tout peut s'obtenir ; la suite `prison` le vérifie en jouant.
+L'hôte tient l'appel (`roll`) et lance l'alerte (`alarm`) si `missing()` trouve quelqu'un hors de la cellule sans mannequin complet, ou si le trou des toilettes est découvert (`covered`). L'événement `round` fait partir trois gardiens ; chacun les fait marcher de son côté, à la même heure (`_go_round`), et l'hôte juge quand ils sont dans la cellule (`_judge`). Chaque joueur signale lui-même la caméra qui le filme (`filmed`), l'hôte décide. Les conduits sont le niveau 0 du plan : on y entre et on en sort par des grilles, et le gardien ne peut que marcher au-dessus. `_deal` retire les objets au sort jusqu'à ce que `_rounds` prouve que tout peut s'obtenir ; la suite `prison` le vérifie en jouant.
+
+## Ailes et sauts visés
+
+Hors de la descente, une aile ouverte est un véhicule (`Vehicle.WING`) à une place, qui n'existe que sous quelqu'un : elle profite du réseau et de la caméra des véhicules. `Level.flyable` permet de l'ouvrir ; avec `Level.lent`, le Père Noël en prête une à qui n'en a pas, sans rien mettre dans son inventaire. `Landings` montre où l'on tomberait et guide la chute vers les cibles que la phase déclare avec `add`. Dans la tournée, `Level.belted` empêche de quitter son siège autrement qu'en s'accroupissant deux fois.
 
 ## Musiques et bruitages
 

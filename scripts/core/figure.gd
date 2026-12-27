@@ -558,7 +558,30 @@ func _forge(mask: int) -> void:
 				lp.egg(Vector3(0.125 - k * 0.012, 0.075, 0.125), Vector3(side * (0.27 + k * 0.022), 0.59 - k * 0.055, 0), [steel.lightened(0.15), steel, dark][k])
 			lp.ring(0.1, 0.012, Vector3(side * 0.33, 0.47, 0), trim, 1.05, Vector3(0, 0, side * 0.5))
 		_armor.append(_piece(lp, _parts[TORSO]))
+	if mask & 16: # La tenue de policier : casquette, veste et pantalon bleus.
+		var navy := Color("27479b")
+		var cap := Sculpt.new()
+		cap.turned([[0.0, 0.215], [0.1, 0.222], [0.12, 0.27], [0.19, 0.275], [0.25, 0.2], [0.27, 0.0]], Vector3(0, 0.16, 0.02), navy, 1.05)
+		cap.ring(0.222, 0.022, Vector3(0, 0.19, 0.02), navy.darkened(0.5), 1.05, Vector3.ZERO, 1.2)
+		cap.slab(Vector3(0.3, 0.025, 0.16), 0.012, Vector3(0, 0.18, -0.25), Color("14171d"), Vector3(-0.25, 0, 0))
+		cap.egg(Vector3(0.04, 0.045, 0.02), Vector3(0, 0.29, -0.255), Color("f0d060"))
+		_armor.append(_piece(cap, _parts[HEAD]))
+		var coat := Sculpt.new()
+		coat.turned([[-0.02, 0.3], [0.12, 0.33], [0.34, 0.335], [0.5, 0.32], [0.6, 0.26], [0.65, 0.17]], Vector3.ZERO, navy, 0.92)
+		coat.ring(0.326, 0.028, Vector3(0, 0.1, 0), Color("14171d"), 0.92, Vector3.ZERO, 1.3)
+		coat.egg(Vector3(0.045, 0.055, 0.02), Vector3(-0.13, 0.45, -0.285), Color("f0d060"))
+		for k in 3:
+			coat.egg(Vector3(0.016, 0.016, 0.012), Vector3(0, 0.2 + k * 0.12, -0.312), Color("f0d060"))
+		_armor.append(_piece(coat, _parts[TORSO]))
 	for i in 2:
+		if mask & 16:
+			var leg := Sculpt.new()
+			leg.turned([[-0.42, 0.125], [-0.4, 0.13], [-0.1, 0.14], [0.0, 0.13]], Vector3.ZERO, Color("1d3478"))
+			_armor.append(_piece(leg, _parts[LEG_L + i]))
+			for part: Node3D in [_parts[ARM_L + i], _shins[2 + i]]:
+				var sleeve := Sculpt.new()
+				sleeve.turned([[-0.3, 0.115], [-0.28, 0.125], [-0.08, 0.135], [0.03, 0.12], [0.06, 0.0]], Vector3.ZERO, Color("27479b"))
+				_armor.append(_piece(sleeve, part))
 		if mask & 4:
 			var lp := Sculpt.new()
 			lp.turned([[-0.36, 0.1], [-0.34, 0.112], [-0.2, 0.12], [-0.19, 0.132], [-0.05, 0.138], [0.0, 0.128]], Vector3.ZERO, steel)

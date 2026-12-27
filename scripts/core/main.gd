@@ -12,6 +12,9 @@ const PHASES := {
 	"night": preload("res://scripts/world/resort.gd"),
 	"chalet": preload("res://scripts/world/chalet.gd"),
 	"route": preload("res://scripts/world/getaway.gd"),
+	"villa": preload("res://scripts/world/villa.gd"),
+	"den": preload("res://scripts/world/den.gd"),
+	"tour": preload("res://scripts/world/tour.gd"),
 	"descent": preload("res://scripts/world/descent.gd"),
 	"prison": preload("res://scripts/world/prison.gd"),
 }
@@ -499,7 +502,7 @@ func go(next: String, _seed := 0) -> void:
 	Game.say("")
 	Game.prompt_changed.emit("")
 	if next == "win":
-		_menu("LIBRE !", "Le soleil se lève sur la vallée. Derrière toi, un grelot tinte encore…", "Rejouer")
+		_menu("JOYEUX NOËL !", "Les cadeaux sont livrés, le père Fouettard est sous les verrous. Au loin, un grelot tinte encore…", "Rejouer")
 	elif next == "lose":
 		_menu("CAPTURÉ", "Tu es sur sa liste, maintenant. Pour toujours.", "Réessayer")
 	else:

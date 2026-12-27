@@ -11,7 +11,7 @@ extends RefCounted
 ## Celles de OWN font exception : le serveur des comptes doit vérifier celui
 ## qui les tape, et son jeton ne doit jamais passer par la machine de l'hôte.
 
-const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "route": "route", "descente": "descent", "prison": "prison"}
+const PHASES := {"ski": "ski", "vestiaire": "locker", "nuit": "night", "chalet": "chalet", "route": "route", "descente": "descent", "prison": "prison", "villa": "villa", "repaire": "den", "tournee": "tour", "tournée": "tour"}
 const ITEMS := {"pied": 0, "fusible": 1, "cle": 2, "clé": 2, "grenier": 3, "coffre": 4}
 const OWN := ["op", "deop", "pseudo", "reset", "invite", "code"]
 ## Valent aussi pour un joueur d'une autre partie : le serveur ouvre une ligne directe.
@@ -45,7 +45,7 @@ func _init(owner: Node) -> void:
 	_add("tpall", "", "amène tous les joueurs vers toi", _tpall)
 	_add("code", "", "affiche le code de la partie", Callable())
 	_add("donner", "<pied|fusible|cle|grenier|coffre|tout> [joueur]", "donne un objet du chalet", _give)
-	_add("phase", "<ski|vestiaire|nuit|chalet|route|descente|prison>", "change de phase", _phase)
+	_add("phase", "<ski|vestiaire|nuit|chalet|route|descente|prison|villa|repaire|tournee>", "change de phase", _phase)
 	_add("chances", "<1-9>", "règle le nombre de chances", _chances)
 	_add("vitesse", "<0.2-4> [joueur]", "change la vitesse", _speed)
 	_add("assommer", "<joueur>", "fait tomber un joueur", _stun)

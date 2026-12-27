@@ -210,14 +210,21 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
    - La voile a sa barre de vie. Elle s'use en volant, bien plus vite au-dessus de la neige, et chaque renne ou oiseau heurté l'abîme. À la fin du premier vol, un renne la déchire à coup sûr. Rien ne la répare : on ne peut pas tout descendre en volant. En lambeaux, elle lâche, et l'on reprend au dernier décollage.
    - Le Père Noël charge droit derrière nous, en alternance avec les rennes ; des oiseaux arrivent en groupe. Courir allume une fusée.
    - La caméra se tourne à la souris, au doigt ou au stick droit, et reste où on la met.
-7. **Prison** : la police nous attend en bas, et préfère croire le Père Noël. Il faut sortir de la cellule par les conduits, y être à chaque appel ou laisser un mannequin dans le lit, éviter le gardien et les caméras, puis s'évader par la grande grille ou par le toit. Repéré ou absent, des lumières rouges clignotent et le gardien accourt.
+7. **Prison** : la police préfère croire l'imposteur. Le vrai Père Noël est au cachot, dans la cellule d'à côté : celui qui nous poursuivait est le père Fouettard.
+   - Dévisser les toilettes à la cuillère pour ramper dans les conduits, et les remettre en place avant chaque appel : trois gardiens entrent vraiment vérifier la cellule. S'ils voient le trou, ils revissent tout.
+   - Coucher un mannequin : l'oreiller de la cellule, la brosse d'une serpillière en guise de perruque, le linge de la machine à laver.
+   - Une tenue de policier, à porter à la place du pantalon, trompe gardiens et caméras tant qu'on ne court pas.
+   - La clé du cachot est dans le casier du geôlier. Sortir par le toit, avec le Père Noël et un deltaplane volé au magasin des saisies.
+8. **Villa** : les sirènes hurlent. Sauter du toit, ouvrir l'aile en l'air, viser une voiture et s'accroupir deux fois pour tomber au volant. Semer la police dans le parc, ou se cacher dans la grange, puis s'asseoir sur le télésiège.
+9. **Repaire** : le père Fouettard dort. Prendre une corde, le ligoter sans bruit, et le charger sur le traîneau.
+10. **Tournée** : le larguer dans la cour de la prison, puis livrer cinq cadeaux dans une ville en fête. Prendre un cadeau dans la hotte, s'accroupir deux fois au-dessus d'une cheminée éclairée, le poser sous le sapin, remonter par la cheminée, qui nous recrache en deltaplane, et retomber sur le traîneau.
 
 ## Développer
 
 1. Installer [Godot 4.8](https://godotengine.org/download).
 2. Ouvrir `project.godot`, puis appuyer sur F5.
 
-Démarrer sur une phase précise (`pod`, `ski`, `locker`, `night`, `chalet`, `route`, `descent`, `prison`) :
+Démarrer sur une phase précise (`pod`, `ski`, `locker`, `night`, `chalet`, `route`, `descent`, `prison`, `villa`, `den`, `tour`) :
 
     godot --path . -- --phase=chalet
 

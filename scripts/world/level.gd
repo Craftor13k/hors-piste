@@ -31,6 +31,10 @@ var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
 var dark := false ## Lumière coupée : on ne voit que ce qu'on éclaire.
 var bare := false ## Ni barre d'objets ni vie à l'écran : on n'y joue pas encore.
 var offered: Array[String] = [] ## Ce dont chacun peut se servir ici, un exemplaire par joueur.
+var flyable := false ## On peut y sauter dans le vide et ouvrir son deltaplane.
+var lent := false ## Le Père Noël prête une aile à qui n'en a pas.
+var landings: Landings ## Où l'on peut se laisser tomber.
+var belted := false ## Sur un siège, on ne se lève pas : on saute, en s'accroupissant deux fois.
 var _wiping := false
 var _down_for: Dictionary[int, float] = {}
 var _left_behind := 0 ## Corps abandonnés jusqu'ici.
@@ -122,6 +126,26 @@ func spawn() -> Transform3D:
 
 
 func begin() -> void:
+	pass
+
+
+## La place réservée à ce joueur : [siège, endroit], [] s'il choisit la sienne.
+func berth(_peer: int) -> Array:
+	return []
+
+
+## Assis : ce que « Agir » propose à la place de « Se lever », "" pour rien…
+func seated_prompt() -> String:
+	return ""
+
+
+## … et ce qu'il fait.
+func seated_use() -> void:
+	pass
+
+
+## Sur un siège où l'on est attaché : deux fois accroupi.
+func leap() -> void:
 	pass
 
 

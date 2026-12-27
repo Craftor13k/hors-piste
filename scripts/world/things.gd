@@ -4,7 +4,7 @@ extends RefCounted
 ## l'inventaire, qui est cette même forme vue de trois quarts.
 
 const ALL: Array[String] = ["Marteau", "Pince coupante", "Tournevis", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture", "Manivelle", "Engrenage", "Carotte", "Boule de Noël", Game.GLIDER, Game.TORN,
-	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde"]
+	"Cuillère", "Oreiller", "Linge", "Perruque", Game.COP, "Corde", Game.GIFT]
 
 static var _icons: Dictionary[String, Array] = {}
 
@@ -76,7 +76,7 @@ static func build(item: String, lp: LowPoly) -> void:
 		"Oreiller":
 			lp.ball(0.24, Vector3(0, 0.04, 0), Color("eef2f6"), Vector3(1.25, 0.45, 0.85))
 			lp.box(Vector3(0.36, 0.05, 0.24), Vector3(0, 0.1, 0), Color("dfe5ec"))
-		"Drap":
+		"Linge":
 			for i in 3:
 				lp.box(Vector3(0.46, 0.06, 0.34), Vector3(0.01 * i, 0.06 * i, 0), Color("b9c7d8") if i % 2 == 0 else Color("d5dfea"))
 		"Perruque": # La serpillière.
@@ -84,14 +84,15 @@ static func build(item: String, lp: LowPoly) -> void:
 				var a := TAU * i / 9.0
 				lp.rod(Vector3(0, 0.12, 0), Vector3(cos(a) * 0.2, -0.06, sin(a) * 0.2), 0.055, Color("6b4a2e") if i % 2 == 0 else Color("7d5a3a"))
 			lp.ball(0.09, Vector3(0, 0.12, 0), Color("5e402c"))
-		"Uniforme":
-			lp.box(Vector3(0.44, 0.1, 0.34), Vector3(0, 0.02, 0), Color("f08a2c"))
-			lp.box(Vector3(0.44, 0.04, 0.08), Vector3(0, 0.08, 0.06), Color("ffd9a8"))
-			lp.box(Vector3(0.14, 0.05, 0.1), Vector3(0, 0.09, -0.1), Color("22262f"))
-		"Badge":
-			lp.box(Vector3(0.24, 0.03, 0.34), Vector3.ZERO, Color("e8edf2"))
-			lp.box(Vector3(0.24, 0.032, 0.09), Vector3(0, 0.002, -0.12), Color("2f6fd0"))
-			lp.box(Vector3(0.1, 0.034, 0.12), Vector3(-0.04, 0.002, 0.03), Color("d8a97c"))
+		Game.COP:
+			lp.box(Vector3(0.46, 0.1, 0.34), Vector3(0, 0.02, 0.04), Color("27479b"))
+			lp.box(Vector3(0.05, 0.03, 0.3), Vector3(0, 0.08, 0.05), Color("f0d060"))
+			lp.cyl(0.17, 0.15, 0.09, Vector3(0, 0.14, -0.04), Color("1d3478"), 12)
+			lp.cyl(0.2, 0.17, 0.05, Vector3(0, 0.2, -0.04), Color("27479b"), 12)
+			lp.box(Vector3(0.26, 0.02, 0.12), Vector3(0, 0.1, 0.14), Color("14171d"))
+			lp.ball(0.035, Vector3(0, 0.17, 0.12), Color("f0d060"))
+		Game.GIFT:
+			Scenery.gift(lp, 0.36, Color("c22f3a"), Color("f3d27a"))
 		"Corde":
 			for i in 3:
 				for k in 10:

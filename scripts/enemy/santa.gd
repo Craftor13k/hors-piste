@@ -72,6 +72,8 @@ func hear(where: Vector3, radius: float) -> void:
 ## Il ne peut ni voir ni toucher un joueur en créatif, invisible ou caché.
 func _ignored(target: Node3D) -> bool:
 	var peer := (target as Avatar).peer if target is Avatar else Net.me()
+	if _figure is Folk and target.disguised and state != State.CHASE and not target.hurried():
+		return true
 	return _spared.has(peer) or target.invisible or Net.is_creative(peer) or Net.is_vanished(peer)
 
 
