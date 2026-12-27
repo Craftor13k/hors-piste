@@ -5,6 +5,7 @@ const LODGE := Vector3(-20, 0, -306)
 const LIFT := Vector3(24, 0, -290)
 const CHALET := Vector3(26, 0, -402)
 const JETTY := Vector3(21, 0, -316) ## Un jetski garé là, en plein village.
+const RACK := Vector3(3.4, 0, -8.0) ## Des skis pour tous, au départ de la piste.
 const SLOPE_END := -260.0
 const RUNS_BEFORE_CLOSING := 2
 const GRID_FROM := Vector2(-90, -460)
@@ -33,7 +34,9 @@ var _life: Dictionary[Vector2i, float] = {}
 var _npc_for: Dictionary[String, float] = {} ## Depuis quand chaque passant est à terre.
 var _hit_at: Dictionary[Vector2i, int] = {}
 var _punched: Dictionary[int, int] = {} ## Dernier coup de chaque joueur.
-var _chairs: Array[Node3D] = []
+var lift: Chairlift
+var _lift_told := 0.0
+var _riding := false ## Je suis sur un siège, en pleine montée.
 var _watcher: Figure
 var hours: Hours ## Le jour seulement.
 var _ski_tracks: SnowTracks
@@ -104,7 +107,9 @@ func _ready() -> void:
 		hours.set_hour(Hours.DAWN)
 		_people()
 	_props.node(self)
-	_glow.node(self, Vector3.ZERO, "glow" if night else "lit")
+	var lamps := _glow.node(self, Vector3.ZERO, "glow" if night else "lit")
+	if hours:
+		hours.lamps = lamps
 
 
 func _tint(x: float, z: float) -> Color:
@@ -125,22 +130,19 @@ func begin() -> void:
 		Game.objective("Trouver quelqu'un")
 		Game.say("Il fait déjà nuit ? Et… où est passé tout le monde ?")
 	else:
-		_put_on_skis()
-		Game.objective("Profite de la descente !")
-		Game.say("Gauche/droite : tourner.  Arrière : freiner.\nLes skis se retirent dans l'inventaire.")
+		player.set_mode(player.standing())
+		Game.objective("Prendre des skis au râtelier, puis profiter de la descente !")
+		Game.say("Bienvenue ! Des skis t'attendent au râtelier, à ta droite.")
 
 
-func _put_on_skis() -> void:
-	Game.wear_skis()
-	player.set_mode(Player.Mode.SKI)
-	_skis_due = true
-
-
-## Celui qui revient tout seul repart lui aussi avec des skis.
-func _start_again() -> void:
-	super()
-	if not night:
-		_put_on_skis()
+## Au râtelier du départ : une paire par personne.
+func _take_skis() -> void:
+	if Game.items.has(Game.SKIS):
+		Game.say("Tu as déjà tes skis : chausse-les dans l'inventaire, à la place des bottes.")
+		return
+	Net.request("help", [Game.SKIS])
+	Game.objective("Profite de la descente !")
+	Game.say("Gauche/droite : tourner.  Arrière : freiner.\nLes skis se retirent dans l'inventaire.")
 
 
 ## Un passant que personne n'a réanimé revient lui aussi au bout d'une minute.
@@ -172,12 +174,6 @@ func _come_back(kind: int, i: int) -> void:
 		_stand(kind, i, who, ground(Vector3(who.lane, 0, -12.0) if kind == SKIER else who.home))
 	if kind == GUIDE and _talk:
 		_talk.enabled = true
-
-
-## Tout le monde repart du haut, skis aux pieds : ceux d'avant disparaissent.
-func _wake_all(chances: int) -> void:
-	super(chances)
-	loot.clear_away(Game.SKIS)
 
 
 # --- Décor --------------------------------------------------------------------
@@ -260,6 +256,10 @@ func _slope_props() -> void:
 	for i in 5:
 		var side := -1.0 if i % 2 == 0 else 1.0
 		Scenery.cannon(_put(side * 35.0, -40.0 - i * 45.0, -side * PI / 2))
+	if not night:
+		offered.append(Game.SKIS)
+		Scenery.ski_rack(_put(RACK.x, RACK.z, -0.5))
+		Interactable.create(self, ground(RACK) + Vector3.UP, "Prendre des skis", _take_skis, 3.5, Vector3(2.7, 2.0, 1.2))
 	Scenery.signpost(_put(-7, -9))
 	Scenery.signpost(_put(9, -272, 0.4))
 	var arch := _put(0, -14)
@@ -336,44 +336,13 @@ func _lift() -> void:
 	lp.box(Vector3(5.1, 0.35, 4.1), Vector3(0, 0.9, 0), Color("f0f5fa"))
 	lp.roof(4.8, 1.2, 5.8, Vector3(0, 3.6, 0), Color("2d5a78"))
 	lp.roof(5.2, 1.2, 5.5, Vector3(0, 3.85, 0), Scenery.SNOW)
-	lp.box(Vector3(0.12, 2.2, 1.3), Vector3(-2.5, 1.15, 0), Color("22303f"))
-	lp.box(Vector3(0.1, 0.9, 1.0), Vector3(-2.55, 1.7, 0), Color("9fd0e8"))
+	lp.box(Vector3(0.1, 0.9, 2.0), Vector3(-2.55, 1.9, 0), Color("9fd0e8")) # La guérite de la cabine de commande.
 	LowPoly.solid_box(self, Vector3(5, 4, 4), at + Vector3(0, 2, 0))
-	var towers := LowPoly.new()
-	var last := Vector3.ZERO
-	for i in 9:
-		var p := ground(Vector3(LIFT.x + 12, 0, -285.0 + i * 36.0))
-		towers.cyl(0.18, 0.32, 8.0, p + Vector3.UP * 4, Color("8b949e"), 7)
-		towers.box(Vector3(3.6, 0.22, 0.34), p + Vector3.UP * 8, Color("6b7480"))
-		for side: float in [-1.4, 1.4]:
-			towers.cyl(0.22, 0.22, 0.12, p + Vector3(side, 8.2, 0), Color("e8b52e"), 8, Vector3(0, 0, PI / 2))
-			if i > 0:
-				towers.rod(last + Vector3(side, 8.35, 0), p + Vector3(side, 8.35, 0), 0.05, Color("30363c"))
-		last = p
-	towers.node(self)
-	for i in 12:
-		var chair := LowPoly.new()
-		chair.box(Vector3(0.05, 1.7, 0.05), Vector3(0, 0.85, -0.2), Color("30363c"))
-		for k in 3:
-			chair.box(Vector3(1.6, 0.05, 0.15), Vector3(0, 0, -0.18 + k * 0.17), Color("b9763f"))
-			chair.box(Vector3(1.6, 0.14, 0.05), Vector3(0, 0.2 + k * 0.2, -0.28), Color("d8463a"))
-		_chairs.append(chair.node(self))
-		Seat.add(_chairs[i], Vector3(0, 0.03, 0.0), 1.5, PI)
-	_move_chairs()
-	if not night:
-		Interactable.create(self, at + Vector3(-2.6, 1.3, 0), "Prendre le télésiège", _ride, 4.5, Vector3(0.5, 2.6, 2.4))
-
-
-## Autant de fois qu'on veut, même quand les vestiaires sont ouverts.
-func _ride() -> void:
-	player.place(Transform3D(Basis.IDENTITY, ground(Vector3(0, 0, -4)) + Vector3.UP * 0.3))
-	player.set_mode(player.standing())
-	_on_slope = true
-	Game.objective("Skier, puis rentrer au vestiaire quand tu veux" if closed else "Descendre la piste")
+	lift = Chairlift.create(self, LIFT.x + 12.0, func(x: float, z: float) -> float: return ground(Vector3(x, 0, z)).y)
 
 
 func _is_free(p: Vector3) -> bool:
-	for spot: Vector3 in [Vector3(LODGE.x, LODGE.z, 11), Vector3(LIFT.x, LIFT.z, 6), Vector3(CHALET.x, CHALET.z, 11), Vector3(30, -312, 9)]:
+	for spot: Vector3 in [Vector3(LODGE.x, LODGE.z, 11), Vector3(LIFT.x, LIFT.z, 6), Vector3(CHALET.x, CHALET.z, 11), Vector3(LIFT.x + 12.0, Chairlift.LOW, 8), Vector3(30, -312, 9)]:
 		if Vector2(p.x - spot.x, p.z - spot.y).length() < spot.z:
 			return false
 	for c in COTTAGES:
@@ -407,7 +376,7 @@ func _stand(kind: int, i: int, who: Dictionary, at: Vector3) -> void:
 			_wound(Vector2i(kind, i), Fall.damage(speed), _where(f), Vector3.ZERO))
 	add_child(f)
 	if kind == SKIER:
-		f.pose(0.0, -0.5)
+		(f as Folk).glide(randf() * 3.0)
 		who.spray = Fx.spray(f, 14)
 		who.spray.position.z = 0.7
 
@@ -539,7 +508,7 @@ func solids(near: Vector3) -> Array:
 	return list
 
 
-## Un joueur barre-t-il le passage à ce passant ? way : où il va.
+## Un joueur ou un véhicule barre-t-il le passage à ce passant ? way : où il va.
 func _blocked(at: Vector3, way: Vector3, reach: float) -> Node3D:
 	for node in get_tree().get_nodes_in_group("players"):
 		if node.mode not in [Player.Mode.WALK, Player.Mode.SKI, Player.Mode.SIT] or Net.is_vanished(peer_of(node)) or (node is Player and (node as Player).flying):
@@ -547,6 +516,14 @@ func _blocked(at: Vector3, way: Vector3, reach: float) -> Node3D:
 		var to: Vector3 = node.global_position - at
 		if absf(to.y) < 1.6 and Vector2(to.x, to.z).length() < reach and Vector3(to.x, 0, to.z).dot(way) > 0.0:
 			return node
+	for v: Vehicle in vehicles.all.values():
+		if v.global_position.distance_to(at) > reach + v.spec.size.z:
+			continue
+		var far := 0.0
+		while far < reach:
+			far = minf(reach, far + 1.0)
+			if v.push_out(at + way.normalized() * far) != Vector3.ZERO:
+				return v
 	return null
 
 
@@ -640,6 +617,7 @@ func snapshot() -> Dictionary:
 		now.npcs.append([key.x, key.y, _life[key], corpse.torso().global_position - Vector3.UP * 0.9 if corpse else Vector3.INF])
 	if hours:
 		now.hour = hours.hour
+	now.lift = lift.clock
 	return now
 
 
@@ -647,6 +625,7 @@ func restore(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
 	if hours and args[0].has("hour"):
 		hours.set_hour(float(args[0].hour))
+	lift.clock = args[0].get("lift", lift.clock)
 	for one: Array in args[0].get("npcs", []):
 		_life[Vector2i(one[0], one[1])] = one[2]
 		if one[2] > 0.0:
@@ -669,6 +648,9 @@ func on_event(sender: int, what: String, args: Array) -> void:
 		_get_up(args[0], args[1])
 	elif what == "npc_back":
 		_come_back(args[0], args[1])
+	elif what == "lift":
+		if absf(angle_difference(lift.clock / Chairlift.lap() * TAU, args[0] / Chairlift.lap() * TAU)) > 0.01:
+			lift.clock = args[0]
 	elif what == "close" and not closed:
 		closed = true
 		Game.objective("Rentrer au vestiaire (grand bâtiment en bois)")
@@ -782,6 +764,36 @@ func _towed(who: Dictionary) -> bool:
 
 
 ## Renversés par un véhicule ou une glissade. Vrai si quelqu'un est tombé.
+## Celui que ce véhicule lancé touche est renversé.
+func run_down(v: Vehicle, push: Vector3) -> void:
+	for kind in COUNTS.size():
+		var list := _list(kind)
+		for i in list.size():
+			var figure: Figure = list[i].node
+			if figure and not figure.down and not _towed(list[i]) and v.push_out(figure.position) != Vector3.ZERO:
+				_knock(figure, push)
+				Net.tell("knock", [kind, i, push])
+
+
+## Un véhicule lent ou garé écarte les passants : personne ne le traverse.
+func _make_way() -> void:
+	for v: Vehicle in vehicles.all.values():
+		if absf(v.speed) >= Vehicles.HARSH:
+			continue
+		for kind in COUNTS.size():
+			for who in _list(kind):
+				var figure: Figure = who.node
+				if figure == null or figure.down or _towed(who):
+					continue
+				var out := v.push_out(figure.position)
+				if out == Vector3.ZERO:
+					continue
+				figure.position = ground(figure.position + out)
+				if kind == SKIER:
+					who.lane += out.x
+					who.z += out.z
+
+
 func run_over(at: Vector3, push: Vector3, reach: float) -> bool:
 	var fallen := false
 	for kind in COUNTS.size():
@@ -837,15 +849,29 @@ func _update_night(p: Vector3) -> void:
 		Game.say("Il y avait quelqu'un, là… Vite, le chalet est éclairé.")
 
 
-func _move_chairs() -> void:
-	for i in _chairs.size():
-		var z := -285.0 + fmod(_elapsed * 3.0 + i * 24.0, 288.0)
-		_chairs[i].position = Vector3(LIFT.x + 10.6, height(LIFT.x + 12, z) + 6.55, z)
+## Le télésiège avance ; l'hôte rappelle de temps en temps où il en est.
+func _turn_lift(dt: float) -> void:
+	lift.move(dt)
+	_lift_told -= dt
+	if Net.is_host() and _lift_told <= 0.0:
+		_lift_told = 10.0
+		Net.event("lift", [lift.clock])
+	if player.mode == Player.Mode.SIT and lift.seats.has(player.bench):
+		var z := player.global_position.z
+		if not _riding and z > -200.0 and z < -100.0:
+			_riding = true
+		elif _riding and Chairlift.docked(z) and z > -100.0:
+			_riding = false
+			Game.say("Te voilà en haut : avance ou saute pour quitter le siège !")
+	else:
+		_riding = false
+		if player.global_position.z > -60.0 and not _on_slope:
+			_on_slope = true
+			Game.objective("Skier, puis rentrer au vestiaire quand tu veux" if closed else "Descendre la piste")
 
 
 func _update_day(dt: float, p: Vector3) -> void:
 	_elapsed += dt
-	_ask_skis()
 	if _on_slope and p.z < SLOPE_END:
 		_on_slope = false
 		runs += 1
@@ -854,7 +880,7 @@ func _update_day(dt: float, p: Vector3) -> void:
 		elif runs >= RUNS_BEFORE_CLOSING:
 			Net.request("close")
 		elif not closed:
-			Game.objective("Reprendre le télésiège (cabane bleue)")
+			Game.objective("Reprendre le télésiège : assieds-toi sur un siège")
 			Game.say("Belle descente ! On remonte ?")
 	if not closed and not _on_slope and _elapsed > 150.0:
 		Net.request("close")
@@ -867,7 +893,8 @@ func _update_day(dt: float, p: Vector3) -> void:
 		_move_walker(GUIDE, c, dt)
 		if c.node and _talk:
 			_talk.position = c.node.position + Vector3.UP
-	_move_chairs()
+	_make_way()
+	_turn_lift(dt)
 
 
 func _move_skier(i: int, dt: float, p: Vector3) -> void:
@@ -885,14 +912,15 @@ func _move_skier(i: int, dt: float, p: Vector3) -> void:
 	if _recoil(SKIER, s, dt):
 		return
 	# Il contourne ceux qui sont sur son chemin, et s'arrête s'il n'a pas pu.
-	var ahead := _blocked(node.position, Vector3.FORWARD, 7.0)
-	if ahead and absf(ahead.global_position.x - node.position.x) < 1.8:
+	var ahead := _blocked(node.position, Vector3.FORWARD, 9.0)
+	if ahead and absf(ahead.global_position.x - node.position.x) < (4.5 if ahead is Vehicle else 1.8):
 		s.lane += (1.0 if node.position.x > ahead.global_position.x else -1.0) * 5.0 * dt
 	if _blocked(node.position, Vector3.FORWARD, 0.8):
 		spray.emitting = false
 		node.position = ground(Vector3(s.lane + sin(s.sway) * 4.0, 0, s.z))
 		return
 	s.z -= s.speed * dt
+	(node as Folk).glide(dt)
 	if s.z < -268.0:
 		s.z = -12.0
 		s.lane = clampf(s.lane, -28.0, 28.0)

@@ -31,6 +31,10 @@ const KINDS := {
 	"Ferrari F40": {"move": Move.ROAD, "car": true, "top": 30.0, "pull": 10.0, "turn": 1.6, "size": Vector3(2.4, 1.4, 5.5), "seats": [Vector3(-0.415, 0.57, 0.33), Vector3(0.415, 0.57, 0.33)], "wheels": [], "loud": true},
 	"Lamborghini Huracan": {"move": Move.ROAD, "car": true, "top": 30.0, "pull": 10.0, "turn": 1.6, "size": Vector3(2.5, 1.45, 5.6), "seats": [Vector3(-0.442, 0.6, -0.35), Vector3(0.442, 0.6, -0.35)], "wheels": [], "loud": true},
 	"Porsche 911": {"move": Move.ROAD, "car": true, "top": 28.0, "pull": 10.0, "turn": 1.7, "size": Vector3(2.4, 1.6, 5.7), "seats": [Vector3(-0.445, 0.73, -0.04), Vector3(0.445, 0.73, -0.04)], "wheels": [], "loud": true},
+	"Vieille Porsche": {"move": Move.ROAD, "car": true, "top": 20.0, "pull": 7.0, "turn": 1.7, "size": Vector3(2.2, 1.6, 5.2), "seats": [Vector3(-0.39, 0.74, -0.02), Vector3(0.39, 0.74, -0.02)], "wheels": [], "loud": true},
+	"Voiture de police": {"move": Move.ROAD, "car": true, "top": 28.0, "pull": 10.0, "turn": 1.6, "size": Vector3(2.4, 1.8, 5.6), "seats": [Vector3(-0.45, 0.74, -0.1), Vector3(0.45, 0.74, -0.1)], "wheels": [], "loud": true},
+	"Renne": {"move": Move.HORSE, "top": 13.0, "pull": 10.0, "turn": 2.3, "size": Vector3(0.8, 1.7, 2.3), "seats": [Vector3(0, 1.36, 0.1)], "wheels": []},
+	"Traîneau": {"move": Move.FLOAT, "top": 26.0, "pull": 10.0, "turn": 1.2, "size": Vector3(2.9, 3.2, 9.4), "seats": [Vector3(0, 1.96, -2.32), Vector3(-0.44, 2.12, -0.87), Vector3(0.44, 2.12, -0.87), Vector3(-0.44, 2.30, 0.54), Vector3(0.44, 2.30, 0.54), Vector3(-0.44, 2.48, 1.92), Vector3(0.44, 2.48, 1.92)], "wheels": []},
 	"Tank": {"move": Move.ROAD, "tracks": true, "top": 12.0, "pull": 7.0, "turn": 1.2, "size": Vector3(2.5, 2.1, 4.6), "seats": [Vector3(0, 1.75, 0.5), Vector3(0, 1.4, 1.95)],
 		"wheels": [[Vector3(-1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(-1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 1.5), 0.3, 0.46],
 			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "loud": true},
@@ -46,9 +50,14 @@ const LAMPS := {
 	"Sous-marin": [Vector3(0.35, 0.8, -2.3), Vector3(0, 1.0, 2.4)], "Tank": [Vector3(0.95, 0.95, -2.3), Vector3(0.95, 0.95, 2.3)],
 	"Ancienne Porsche": [Vector3(0.68, 0.86, -2.45), Vector3(0.7, 0.75, 2.6)], "Ferrari 458 Italia": [Vector3(0.82, 0.76, -2.35), Vector3(0.75, 0.92, 2.75)],
 	"Ferrari F40": [Vector3(0.72, 0.62, -2.5), Vector3(0.7, 0.8, 2.7)], "Lamborghini Huracan": [Vector3(0.86, 0.66, -2.45), Vector3(0.75, 0.82, 2.7)],
-	"Porsche 911": [Vector3(0.78, 0.8, -2.4), Vector3(0.75, 0.82, 2.65)], "Jetski": [Vector3(0, 0.71, -1.36), Vector3(0.3, 0.75, 1.42)], "Motoneige": [Vector3(0, 1.37, -1.36), Vector3(0.3, 1.41, 1.42)],
+	"Porsche 911": [Vector3(0.78, 0.8, -2.4), Vector3(0.75, 0.82, 2.65)], "Vieille Porsche": [Vector3(0.68, 0.86, -2.45), Vector3(0.7, 0.75, 2.6)], "Voiture de police": [Vector3(0.78, 0.8, -2.5), Vector3(0.75, 0.9, 2.65)],
+	"Jetski": [Vector3(0, 0.71, -1.36), Vector3(0.3, 0.75, 1.42)], "Motoneige": [Vector3(0, 1.37, -1.36), Vector3(0.3, 1.41, 1.42)],
 }
 const CABIN := 0.66 ## Taille d'un joueur assis dans une voiture : deux grosses têtes côte à côte.
+const ENTERING := 1.35 ## On monte en voiture un peu plus vite que dans l'animation.
+## Une portière au fil de cette animation, relevée toutes les 0,4 s : de 0 à 1.
+const SWINGS: Array[float] = [0.0, 0.0, 0.0, 0.03, 0.26, 0.64, 0.95, 1.0]
+const SLAM := 0.35 ## Secondes pour la refermer, une fois assis.
 const TURRET := Vector3(0, 1.2, 0.3) ## Axe de la tourelle du tank.
 const BARREL := Vector3(0, 0.32, -0.75) ## Départ du canon, dans la tourelle.
 const MUZZLE := Vector3(0, 0, -2.35)
@@ -65,6 +74,7 @@ var health := 100.0:
 var aim := Vector2.ZERO ## Tourelle : rotation et hauteur du canon.
 var _car: CarBody ## Pour les voitures, dont le modèle est un fichier.
 var beams: Beams ## Ses phares, null s'il n'en a pas.
+var _beasts: Array[Reindeer] = [] ## Ceux qui tirent le traîneau, ou celui que l'on monte.
 var _turret: Node3D
 var _barrel: Node3D
 var _bar: Sprite3D
@@ -78,7 +88,11 @@ var _goal_turn := Vector3.ZERO
 var _goal_speed := 0.0
 var _gait := 0.0
 var _settled := false
+var _boarded: Array[float] = [] ## Depuis quand chacun monte à bord ; INF, il est assis.
 var _noise := 0.0
+var _ajar := 0.0 ## Sa portière, de 0 à 1.
+var _shutting := 0.0
+var _beside := 0.0 ## Secondes pendant lesquelles bouge encore celle du passager.
 var _towed := 0.0 ## Secondes pendant lesquelles un gravity gun le tient encore.
 var _drift := Vector3.ZERO ## Élan reçu en étant lâché.
 
@@ -89,6 +103,8 @@ static func create(number: int, what: String, at: Vector3, turn: Vector3) -> Veh
 	v.kind = what
 	v.spec = KINDS[what]
 	v.riders.resize((v.spec.seats as Array).size())
+	v._boarded.resize(v.riders.size())
+	v._boarded.fill(INF)
 	v.position = at
 	v.rotation = turn
 	v._goal = at
@@ -138,6 +154,13 @@ func _ready() -> void:
 	if spec.has("car"):
 		_car = JetBody.make(kind == JetBody.SLED) if spec.car is String else CarBody.create(kind)
 		_model.add_child(_car)
+	elif kind == "Renne":
+		_beasts = [Reindeer.create()]
+		_model.add_child(_beasts[0])
+	elif kind == "Traîneau":
+		var sleigh := Sleigh.create()
+		_beasts = sleigh.herd
+		_model.add_child(sleigh)
 	else:
 		build(kind, lit, glow)
 		lit.node(_model)
@@ -155,8 +178,12 @@ func _ready() -> void:
 			both[i].append(at)
 			if at.x > 0.0:
 				both[i].append(at * Vector3(-1, 1, 1))
+		if _car and not _car.headlights().is_empty():
+			both[0] = _car.headlights()
 		beams = Beams.create(both[0], both[1])
 		_model.add_child(beams)
+		if _car:
+			beams.flicked.connect(_car.shine)
 	var size: Vector3 = spec.size
 	handle = Interactable.create(self, Vector3(0, size.y / 2 + 0.1, 0), "", func() -> void: Net.request("fit" if takes_kit() else "ride", [id]), 5.0, size + Vector3.ONE * 0.3)
 	_label_handle()
@@ -210,6 +237,18 @@ func bounds() -> AABB:
 	return AABB(Vector3(-size.x / 2.0, 0.0, -size.z / 2.0), size)
 
 
+## De combien écarter quelqu'un debout là pour qu'il ne soit plus dans la carrosserie.
+func push_out(at: Vector3, room := 0.35) -> Vector3:
+	var here := global_transform.affine_inverse() * at
+	var size: Vector3 = spec.size
+	var aside := size.x / 2.0 + room - absf(here.x)
+	var along := size.z / 2.0 + room - absf(here.z)
+	if aside <= 0.0 or along <= 0.0 or here.y < -1.7 or here.y > size.y:
+		return Vector3.ZERO
+	var out := global_basis * (Vector3(aside * (1.0 if here.x >= 0.0 else -1.0), 0, 0) if aside < along else Vector3(0, 0, along * (1.0 if here.z >= 0.0 else -1.0)))
+	return Vector3(out.x, 0, out.z)
+
+
 ## Tenu par un gravity gun : il suit le rayon et n'obéit plus à son conducteur.
 ## goal est son centre, comme la valeur renvoyée.
 func tow(goal: Vector3, dt: float) -> Vector3:
@@ -244,6 +283,13 @@ func empty() -> bool:
 
 func set_rider(seat: int, peer: int) -> void:
 	riders[seat] = peer
+	if spec.get("car") is bool:
+		_boarded[seat] = 0.0 if seat == 0 and peer != 0 and absf(speed) < 1.0 and not Game.fast else INF
+		if seat == 0 and peer == 0 and not Game.fast: # Il redescend : elle s'ouvre et se referme.
+			_ajar = 1.0
+			_shutting = SLAM * 2.0
+		elif seat == 1 and not Game.fast:
+			_beside = 1.0
 	if seat == 0 and _car:
 		aim = Vector2.ZERO
 	_settled = false
@@ -281,8 +327,45 @@ func fit() -> float:
 
 ## Assoit ce personnage à cette place : à sa taille, et les mains sur le volant.
 func welcome(who: Figure, seat: int) -> void:
+	if boarding(seat):
+		var hero := who as Hero
+		hero.enter(CarBody.FILES[kind], _boarded[seat], Transform3D(Basis.from_scale(Vector3.ONE * fit()), spec.seats[seat] + Vector3.DOWN * 0.84 * fit()))
+		who.global_transform = _model.global_transform * hero.footing
+		return
 	who.scale = Vector3.ONE * fit()
 	who.board(_car, Transform3D(Basis.from_scale(who.scale), spec.seats[seat] + Vector3.DOWN * 0.84 * fit()), seat == 0)
+
+
+## Il est encore en train de monter : il ouvre la portière et s'assoit.
+func boarding(seat: int) -> bool:
+	return _boarded[seat] < INF
+
+
+## Il est pressé : le voilà assis.
+func hurry() -> void:
+	for seat in riders.size():
+		if boarding(seat):
+			_boarded[seat] = INF
+			_shutting = SLAM
+
+
+## La portière du conducteur suit son geste, puis claque ; celle du passager s'ouvre et
+## se referme.
+func _doors(dt: float) -> void:
+	if boarding(0):
+		_boarded[0] += dt * ENTERING
+		if _boarded[0] >= Hero.ENTRY:
+			_boarded[0] = INF
+			_shutting = SLAM
+		var step := minf(_boarded[0] / 0.4, SWINGS.size() - 1.001)
+		_ajar = lerpf(SWINGS[int(step)], SWINGS[int(step) + 1], step - int(step))
+		_car.swing("Porte_AV_G", _ajar * CarBody.DOORS[kind])
+	elif _shutting > 0.0:
+		_shutting = maxf(0.0, _shutting - dt)
+		_car.swing("Porte_AV_G", _ajar * _shutting / SLAM * CarBody.DOORS[kind])
+	if _beside > 0.0:
+		_beside = maxf(0.0, _beside - dt)
+		_car.swing("Porte_AV_D", sin(PI * _beside) * CarBody.DOORS[kind])
 
 
 ## Position reçue du conducteur.
@@ -299,6 +382,12 @@ func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
 	if _towed > 0.0:
 		_towed -= dt
 		return
+	if boarding(0):
+		if absf(throttle) < 0.5 or _boarded[0] < 0.6:
+			steer = 0.0
+			throttle = 0.0
+		else:
+			hurry()
 	if _car:
 		aim = Vector2(steer, 0.0) # Le volant, que les autres joueurs voient tourner.
 	var top: float = spec.top
@@ -362,6 +451,8 @@ func _lean(dt: float, steer: float, floored: bool) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	if _car is CarBody and spec.get("car") is bool:
+		_doors(dt)
 	if driver() == Net.me() and Net.me() != 0:
 		return # Le joueur appelle drive().
 	if driver() != 0:
@@ -391,6 +482,11 @@ func _physics_process(dt: float) -> void:
 func _animate(dt: float) -> void:
 	if _car:
 		_car.roll(speed * dt, aim.x, dt)
+		for i in _car.sirens.size(): # Bleu, rouge, tant que quelqu'un conduit.
+			_car.sirens[i].visible = driver() != 0 and (i % 2 == 0) == (Time.get_ticks_msec() % 700 < 350)
+	for beast in _beasts:
+		beast.gait = Reindeer.Gait.STAND if absf(speed) < 0.4 else (Reindeer.Gait.TROT if absf(speed) < 6.0 else Reindeer.Gait.GALLOP)
+		beast.pace = signf(speed) * clampf(absf(speed) / 9.0, 0.7, 1.5)
 	if _barrel:
 		_turret.rotation.y = lerp_angle(_turret.rotation.y, aim.x, minf(1.0, 9.0 * dt))
 		_barrel.rotation.x = lerpf(_barrel.rotation.x, aim.y, minf(1.0, 9.0 * dt))

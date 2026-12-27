@@ -7,6 +7,7 @@ const MAX := 24
 const REACH := 9.0
 const SHELL_SPEED := 90.0
 const RELOAD := 1100 ## Millisecondes entre deux obus.
+const HARSH := 5.0 ## m/s : plus vite, il renverse ; moins vite, il pousse.
 const BLAST := 4.0 ## Rayon de l'explosion.
 
 var level: Level

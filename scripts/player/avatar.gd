@@ -18,10 +18,14 @@ var _calm := 0.0 ## Sa vitesse, lissée.
 var _known := false
 var _figure: Figure
 var _swallowed := 0.0
+var _in: Vehicle ## Le véhicule où il est assis, et sa place.
+var _place := 0
 var _worn: Array[int] = [] ## Sa tenue, pour voir qu'il en a changé.
 var tag := NameTag.new()
 var dust := Dust.new()
 var _leaping := false
+var _bench: Seat ## Son siège, s'il avance.
+var _bench_spot := Vector3.ZERO
 var _tumble := Dash.NONE ## Roulade ou dash en cours, et depuis combien de temps.
 var _tumbled := 0.0
 var _breath: CPUParticles3D
@@ -54,8 +58,14 @@ func _refresh() -> void:
 
 ## Assis dans ce véhicule, à cette place.
 func aboard(what: Vehicle, seat: int) -> void:
+	_in = what
+	_place = seat
 	if not _figure.down:
+		if not what.boarding(seat):
+			_figure.transform = Transform3D.IDENTITY
 		what.welcome(_figure, seat)
+		(_figure as Hero).square()
+		(_figure as Hero).aside = clampf(angle_difference(what.rotation.y, _yaw), -1.1, 1.1)
 
 
 func can_fall() -> bool:
@@ -153,9 +163,13 @@ func _apply(id: int, state: Array) -> void:
 		_tumbled = 0.0
 		if tumbling != Dash.NONE:
 			dust.puff(0.7)
+		if tumbling == Dash.DASH and not invisible:
+			var rush: Vector3 = (state[0] as Vector3) - global_position
+			rush.y = 0.0
+			Boom.create(get_parent(), self, rush if rush.length() > 0.1 else -global_basis.z)
 	(_figure as Hero).hood(int(state[6]) >> 8 & 1 == 1, not _known)
 	var held := int(state[7]) if mode in [Player.Mode.WALK, Player.Mode.SKI] else 0
-	_figure.carry(_item(held % 64), _item(held / 64))
+	_figure.carry(_item(held % 256), _item(held / 256))
 	_figure.aim = _pitch
 	if mode != Player.Mode.RIDE:
 		rotation = Vector3(0, rotation.y, 0)
@@ -190,6 +204,29 @@ func _kick_up() -> void:
 	dust.follow(walking and _speed > (Player.WALK_SPEED + Player.RUN_SPEED) / 2.0, walking and sliding, absf(_motion.y) < Player.JUMP_SPEED * 0.65)
 
 
+## Sur le télésiège, sa position arrive toujours un peu tard : on le garde sur son siège.
+func _hold_seat() -> void:
+	if mode != Player.Mode.SIT:
+		_bench = null
+		return
+	if not is_instance_valid(_bench):
+		var near := 14.0
+		for node in get_tree().get_nodes_in_group("interactable"):
+			if node is Seat and (node as Seat).moving:
+				for spot: Vector3 in (node as Seat).places():
+					var gap: float = (node as Seat).feet_at(spot).distance_to(_goal)
+					if gap < near:
+						near = gap
+						_bench = node
+						_bench_spot = spot
+	if is_instance_valid(_bench):
+		if _bench.global_position.distance_to(_goal) > 22.0:
+			_bench = null
+			return
+		global_position = _bench.feet_at(_bench_spot)
+		rotation.y = _bench.global_rotation.y
+
+
 ## Englouti : on ne voit plus que ce que tient le Père Noël.
 func swallow(seconds: float) -> void:
 	_swallowed = seconds
@@ -204,8 +241,14 @@ func _process(dt: float) -> void:
 	_figure.fade(invisible or Net.is_vanished(peer))
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
+	_hold_seat()
 	if _tumble == Dash.NONE and mode != Player.Mode.SIT and not _figure.down:
 		_figure.lie(dt, sliding, crouching, Figure.along(_motion, _yaw))
+		if mode == Player.Mode.WALK and not sliding:
+			var armed := _figure.holds(Game.PORTALS) or _figure.holds(Game.GRAVITY) or _figure.holds(Game.SNIPER) or _figure.holds(Game.LOTUS)
+			(_figure as Hero).face(dt, rotation.y, _speed > 0.4 or armed)
+		elif mode != Player.Mode.RIDE:
+			(_figure as Hero).square(rotation.y)
 	tag.visible = not crouching # Accroupi, on se cache : le pseudo aussi.
 	_kick_up()
 	if mode != Player.Mode.DOWN:
@@ -216,7 +259,8 @@ func _process(dt: float) -> void:
 		_calm = lerpf(_calm, _speed, minf(1.0, 3.0 * dt))
 		_figure.ski(dt, _speed < _calm - 0.8) # Il ralentit : il freine.
 	elif mode == Player.Mode.RIDE:
-		_figure.pose(1.2, 1.1)
+		if not is_instance_valid(_in) or not _in.boarding(_place):
+			_figure.pose(1.2, 1.1)
 	elif mode == Player.Mode.SIT:
 		_figure.sit()
 	elif _tumble != Dash.NONE:

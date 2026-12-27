@@ -2,7 +2,8 @@ class_name Loot
 extends Node3D
 ## Les objets d'une phase : posés, portés, encore enfermés ou déjà utilisés.
 ## L'hôte décide ; chacun garde la même liste, dans le même ordre.
-## On ramasse en passant à côté, et on lâche tout là où on meurt.
+## On ramasse en passant à côté. Le jeu ne donne, ne retire et ne vide jamais rien de
+## lui-même : tout part d'un geste du joueur, et ce qu'il porte le suit partout.
 
 const LYING := 0 ## Un nombre positif est le joueur qui porte l'objet.
 const USED := -1
@@ -80,11 +81,11 @@ func restore(list: Array) -> void:
 		var before: int = things[i].holder
 		if before == list[i][1] and before != LYING:
 			continue
+		things[i].holder = list[i][1]
 		if before == Net.me() and list[i][1] != before:
 			Game.use_item(things[i].item)
-		elif list[i][1] == Net.me() and before != Net.me():
-			Game.add_item(things[i].item)
-		things[i].holder = list[i][1]
+		elif list[i][1] == Net.me() and Game.items.count(things[i].item) < _count(Net.me(), things[i].item):
+			Game.add_item(things[i].item) # Sauf s'il l'a déjà, gardé de la phase d'avant.
 		(things[i].node as Interactable).position = list[i][2]
 		_refresh(i)
 
@@ -152,18 +153,13 @@ func _fall(dt: float) -> void:
 			_falling[i] = _falling[i].bounce(hit.normal) * 0.3
 
 
-## Les bocaux et les Balls portés, que chacun garde dans la phase suivante : [objet,
-## joueur].
-func jars() -> Array:
-	return things.filter(func(thing: Dictionary) -> bool: return thing.holder > 0 and thing.item in Game.KEPT).map(func(thing: Dictionary) -> Array: return [thing.item, thing.holder])
+func _count(peer: int, item: String) -> int:
+	return carried(peer).filter(func(i: int) -> bool: return things[i].item == item).size()
 
 
-## Fait disparaître tous les exemplaires posés d'un objet.
-func clear_away(item: String) -> void:
-	for i in things.size():
-		if things[i].item == item and things[i].holder == LYING:
-			things[i].holder = USED
-			_refresh(i)
+## Tout ce qui est porté, et que chacun garde dans la phase suivante : [objet, joueur].
+func kept() -> Array:
+	return things.filter(func(thing: Dictionary) -> bool: return thing.holder > 0).map(func(thing: Dictionary) -> Array: return [thing.item, thing.holder])
 
 
 ## Hôte : un objet enfermé apparaît.
@@ -175,12 +171,6 @@ func reveal(index: int) -> void:
 ## Hôte : consomme un objet.
 func spend(index: int) -> void:
 	Net.event("spent", [index])
-
-
-## Hôte : le joueur meurt, ses objets tombent autour de lui.
-func drop(peer: int, at: Vector3) -> void:
-	if not carried(peer).is_empty():
-		Net.event("dropped", [peer, at])
 
 
 ## Hôte. Renvoie vrai si la demande concernait les objets.
@@ -202,9 +192,10 @@ func request(sender: int, what: String, args: Array) -> bool:
 			var hand := level.body_of(sender)
 			if things[args[0]].holder == sender and things[args[0]].item == Game.BALL and not level.downed.has(sender) and hand and hand.global_position.distance_to(args[1]) < 4.0:
 				Net.event("hurled", [args[0], args[1], (args[2] as Vector3).limit_length(Ball.HURL * 1.4)])
-		"skis": # Au départ, chacun reçoit les siens.
-			if (level.snowy or level.ski_shop) and held(sender, Game.SKIS) < 0 and things.size() < MAX_THINGS:
-				Net.event("shod", [sender])
+		"help": # Se servir là où il y en a pour tout le monde : des skis, un deltaplane.
+			var kind: Variant = args[0] if args.size() == 1 else null
+			if kind is String and level.offered.has(kind) and held(sender, kind) < 0 and not level.downed.has(sender) and things.size() < MAX_THINGS:
+				Net.event("helped", [kind, sender])
 		"lose", "gain": # /invsee : voir Peek.
 			var kind: Variant = args[0 if what == "gain" else 1] if args.size() == 2 else null
 			var slot: Variant = args[1 if what == "gain" else 0] if args.size() == 2 else null
@@ -257,17 +248,19 @@ func event(what: String, args: Array) -> bool:
 			if args[1] == Net.me():
 				Game.use_item(item, args[2])
 				Net.peek.lost(item)
-		"shod":
-			if args[0] == Net.me():
-				Game.wear_skis() # Déjà fait, sauf si l'hôte les rend après une chute.
-			add(Game.SKIS, Vector3.ZERO, args[0])
+		"helped":
+			if args[1] == Net.me():
+				Game.pick_up(args[0])
+			add(args[0], Vector3.ZERO, args[1])
+		"kept": # Déjà dans l'inventaire de celui qui le porte.
+			add(args[0], Vector3.ZERO, args[1])
 		"hurled":
 			var thrower: int = things[args[0]].holder
 			_lay(args[0], args[1], thrower)
 			toss(args[0], args[1], args[2], thrower)
 			things[args[0]].hurled = thrower
 			(things[args[0]].shape as Ball).open()
-		"packed": # Un bocal nous suit d'une phase à l'autre.
+		"packed":
 			if args[1] == Net.me():
 				Game.add_item(args[0])
 			add(args[0], Vector3.ZERO, args[1])
@@ -290,12 +283,6 @@ func event(what: String, args: Array) -> bool:
 			var it: Interactable = things[args[0]].node
 			it.position = args[2]
 			create_tween().tween_property(it, "position", args[1], 0.28).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-		"dropped":
-			var fallen := carried(args[0])
-			for k in fallen.size():
-				var turn := TAU * k / fallen.size() + 0.6
-				var spread := 0.0 if fallen.size() == 1 else 0.45
-				_lay(fallen[k], args[1] + Vector3(cos(turn) * spread, 0.16, sin(turn) * spread), args[0])
 		"returned":
 			for index in carried(args[0]):
 				_lay(index, things[index].home, args[0])
@@ -374,6 +361,13 @@ static func prop(item: String) -> Node3D:
 		car.scale = Vector3.ONE * 0.62 / Vehicle.KINDS[item].size.z
 		car.position.y = -0.05
 		hold.add_child(car)
+		return hold
+	if item in ["Renne", "Traîneau"]:
+		var hold := Node3D.new()
+		var toy: Node3D = Reindeer.create() if item == "Renne" else Sleigh.create(0)
+		toy.scale = Vector3.ONE * 0.62 / Vehicle.KINDS[item].size.z
+		toy.position.y = -0.05
+		hold.add_child(toy)
 		return hold
 	if item in [Game.JAR, Game.LIT_JAR]:
 		return Jar.create(item == Game.LIT_JAR)

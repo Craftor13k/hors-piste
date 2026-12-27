@@ -1,21 +1,49 @@
 class_name PaintRoom
 extends Control
-## L'atelier : mon personnage, bras en croix et sans accessoires, un pinceau et une roue de
-## couleurs. Peindre commence sur lui ; glisser à côté le fait tourner.
+## L'atelier : mon personnage, bras en croix, un pinceau, des fleurs et une roue de couleurs.
+## Un rond rouge montre sur lui ce que le pinceau va couvrir. Le pinceau peint la peau ; une
+## fleur se pose sur la peau ou, si on le rhabille, sur ses habits. Glisser à côté le tourne.
 
 signal closed
 
 const WIDE := 380.0 ## Le panneau de gauche.
+## Le rond rouge, dessiné sur le personnage par-dessus sa matière.
+const RING := """shader_type spatial;
+render_mode unshaded, depth_draw_never, cull_back, shadows_disabled;
+uniform vec3 spot;
+uniform vec3 facing;
+uniform float radius = 0.0;
+varying vec3 place;
+
+void vertex() {
+	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float far = distance(place, spot);
+	float thin = max(0.0025, fwidth(far) * 1.5);
+	float ring = smoothstep(thin * 1.6, thin * 0.8, abs(far - radius));
+	vec3 out_way = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	ALBEDO = vec3(1.0, 0.05, 0.08);
+	ALPHA = max(ring, far < radius ? 0.22 : 0.0) * step(0.02, dot(normalize(out_way), facing));
+}"""
 const ACROSS := Vector2(0.014, 0.1) ## Rayon du pinceau, du plus fin au plus large.
 
 var easel: Easel
-var wheel := ColorWheel.create(236)
+var wheel := ColorWheel.create(168)
 var _hero: Hero
 var _view := SubViewport.new()
 var _frame := SubViewportContainer.new()
 var _camera := Camera3D.new()
-var _brush := Node3D.new()
-var _hairs: MeshInstance3D
+var _ring := ShaderMaterial.new()
+var _planting := false ## Des fleurs, à la place du pinceau.
+var _kind := 0
+var _clad: Button
+var _tools: Array[Button] = []
+var _kinds: Button
+var _ground := TriangleMesh.new() ## Tout ce qu'on voit de lui, là où tient une fleur.
+var _owners := PackedVector2Array() ## Pour chacun de ses triangles : le morceau, et l'os.
+var _held := -1 ## La fleur que l'on déplace.
 var _size := HSlider.new()
 var _rub: Button
 var _back: Button
@@ -63,7 +91,6 @@ func setup(make_button: Callable) -> void:
 	lamp.light_energy = 0.55 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.1
 	lamp.rotation_degrees = Vector3(-25, 22, 0)
 	_camera.add_child(lamp)
-	_view.add_child(_brush)
 	var box := VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE)
 	box.offset_left = 32
@@ -71,17 +98,25 @@ func setup(make_button: Callable) -> void:
 	box.offset_right = WIDE - 14
 	box.offset_bottom = -12
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 9)
+	box.add_theme_constant_override("separation", 7)
 	add_child(box)
-	_say(box, "Peindre mon skin", 26, Color("ffc25c"))
+	_say(box, "Mon atelier", 26, Color("ffc25c"))
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 10)
+	box.add_child(tools)
+	for i in 2:
+		var tool: Button = make_button.call(["Pinceau", "Fleurs"][i], 19)
+		tool.custom_minimum_size = Vector2(145, 42)
+		tool.pressed.connect(func() -> void: take(i == 1))
+		tools.add_child(tool)
+		_tools.append(tool)
 	box.add_child(wheel)
 	wheel.color = Color("d3122b")
 	wheel.picked.connect(func(color: Color) -> void:
 		_rub.button_pressed = false
 		if easel:
-			easel.color = color
-		_make_brush())
-	_say(box, "Taille du pinceau", 18)
+			easel.color = color)
+	_say(box, "Taille", 18)
 	_size.min_value = 0.0
 	_size.max_value = 1.0
 	_size.step = 0.01
@@ -89,20 +124,30 @@ func setup(make_button: Callable) -> void:
 	_size.custom_minimum_size = Vector2(300, 26)
 	_size.value_changed.connect(func(_much: float) -> void:
 		if easel:
-			easel.radius = _across()
-		_make_brush())
+			easel.radius = _across())
 	box.add_child(_size)
+	_kinds = make_button.call("", 18)
+	_kinds.custom_minimum_size = Vector2(300, 42)
+	_kinds.pressed.connect(func() -> void:
+		_kind = (_kind + 1) % Bouquet.KINDS.size()
+		_label())
+	box.add_child(_kinds)
+	_clad = GlowButton.create("Avec ses habits", 18, GlowButton.Kind.SWITCH)
+	_clad.custom_minimum_size = Vector2(300, 42)
+	_clad.toggled.connect(func(_on: bool) -> void:
+		if easel:
+			_model())
+	box.add_child(_clad)
 	_rub = GlowButton.create("Gomme", 19, GlowButton.Kind.SWITCH)
-	_rub.custom_minimum_size = Vector2(300, 44)
+	_rub.custom_minimum_size = Vector2(300, 42)
 	_rub.toggled.connect(func(on: bool) -> void:
 		if easel:
-			easel.erasing = on
-		_make_brush())
+			easel.erasing = on)
 	box.add_child(_rub)
-	var acts: Array[Array] = [["Annuler le dernier coup", func() -> void: easel.undo()], ["Tout effacer", func() -> void: easel.wipe()], ["Terminé", close]]
+	var acts: Array[Array] = [["Annuler", _undo], ["Tout effacer", _wipe], ["Terminé", close]]
 	for act: Array in acts:
 		var button: Button = make_button.call(act[0], 19)
-		button.custom_minimum_size = Vector2(300, 44)
+		button.custom_minimum_size = Vector2(300, 42)
 		button.pressed.connect(act[1])
 		box.add_child(button)
 		if act[0] == acts[0][0]:
@@ -122,39 +167,117 @@ func _say(box: Control, text: String, size: int, color := Color.WHITE) -> void:
 
 
 func _across() -> float:
-	return lerpf(ACROSS.x, ACROSS.y, _size.value)
+	return lerpf(ACROSS.x, ACROSS.y, _size.value) if not _planting else lerpf(Bouquet.SIZES.x, Bouquet.SIZES.y, _size.value)
+
+
+## Le pinceau, ou les fleurs. Le pinceau ne peint que la peau : ses habits s'enlèvent.
+func take(flowers: bool) -> void:
+	_planting = flowers
+	if easel:
+		easel.radius = _across()
+	_clad.set_pressed_no_signal(flowers and _clad.button_pressed)
+	_label()
+	if easel:
+		_model()
+
+
+func _label() -> void:
+	for i in 2:
+		_tools[i].modulate = Color.WHITE if (i == 1) == _planting else Color(1, 1, 1, 0.55)
+	_kinds.visible = _planting
+	_clad.visible = _planting
+	_kinds.text = "Fleur : %s" % Bouquet.KINDS[_kind]
 
 
 func open() -> void:
-	var look := Net.look(Net.me())
-	for part: Array in Look.PLACES:
-		look[part[1]] = 0
-	_hero = Hero.create(look)
-	_hero.process_mode = Node.PROCESS_MODE_DISABLED # Bras en croix, comme dans son modèle.
-	_view.add_child(_hero)
-	var skin: Array[Mesh] = []
-	for part in _hero._skins:
-		if str(part.name) in Hero.FLESH:
-			skin.append(part.mesh)
-	easel = Easel.new(skin, _hero._way)
 	var before := Paints.texture(Game.look[Look.PAINT])
-	if before:
-		easel.resume(before.get_image())
-	for part in _hero._skins:
-		if str(part.name) in Hero.FLESH:
-			var coat := _hero._fabric(str(part.name)).duplicate() as ShaderMaterial
-			coat.set_shader_parameter("paint", easel.texture)
-			coat.set_shader_parameter("painted", 1.0)
-			part.set_surface_override_material(0, coat)
-	easel.color = wheel.color
-	easel.radius = _across()
+	_ring.shader = Shader.new()
+	_ring.shader.code = RING
+	_label()
+	_model(before.get_image() if before else null)
+	easel.blooms = Paints.blooms(Game.look[Look.PAINT])
+	_hero._bloom(easel.blooms)
 	easel.erasing = _rub.button_pressed
 	_turn = 0.0
 	_tilt = 0.05
 	_near = 4.2
 	_high = 0.95
-	_make_brush()
 	visible = true
+
+
+## Le personnage, avec ou sans ses habits, et la même peinture.
+func _model(before: Image = null) -> void:
+	if _hero:
+		_hero.queue_free()
+	var look := Net.look(Net.me())
+	if not (_planting and _clad.button_pressed):
+		for part: Array in Look.PLACES:
+			look[part[1]] = 0
+	_hero = Hero.create(look)
+	_hero.process_mode = Node.PROCESS_MODE_DISABLED # Bras en croix, comme dans son modèle.
+	_view.add_child(_hero)
+	if easel == null:
+		var skin: Array[Mesh] = []
+		for part in _hero._skins:
+			if str(part.name) in Hero.FLESH:
+				skin.append(part.mesh)
+		easel = Easel.new(skin, _hero._way)
+		easel.resume(before)
+	easel.color = wheel.color
+	easel.radius = _across()
+	for part in _hero._skins:
+		var coat := part.get_surface_override_material(0).duplicate() as Material
+		if str(part.name) in Hero.FLESH:
+			(coat as ShaderMaterial).set_shader_parameter("paint", easel.texture)
+			(coat as ShaderMaterial).set_shader_parameter("painted", 1.0)
+			(coat as ShaderMaterial).set_shader_parameter("marks", load(Hero.MARKS))
+			(coat as ShaderMaterial).set_shader_parameter("marked", 1.0)
+		coat.next_pass = _ring
+		part.set_surface_override_material(0, coat)
+	_hero._bloom(easel.blooms)
+	_survey()
+
+
+## Relève tous les triangles visibles, et l'os qui porte chacun.
+func _survey() -> void:
+	var corners := PackedVector3Array()
+	_owners.clear()
+	for part in _hero.pieces():
+		var number := Bouquet.PARTS.find(str(part.name))
+		if number < 0:
+			continue
+		for i in part.mesh.get_surface_count():
+			var arrays := part.mesh.surface_get_arrays(i)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var each := bones.size() / verts.size()
+			var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			for t in range(0, order.size(), 3):
+				for k in 3:
+					corners.append(_hero._way * verts[order[t + k]])
+				var from := order[t] * each
+				var best := 0
+				for k in each:
+					if weights[from + k] > weights[from + best]:
+						best = k
+				var bind := bones[from + best]
+				var bone := part.skin.get_bind_bone(bind)
+				if bone < 0:
+					bone = _hero._bones.find_bone(part.skin.get_bind_name(bind))
+				_owners.append(Vector2(number, bone))
+	_ground = TriangleMesh.new()
+	_ground.create_from_faces(corners)
+
+
+func _undo() -> void:
+	easel.undo()
+	_hero._bloom(easel.blooms)
+
+
+func _wipe() -> void:
+	easel.wipe()
+	_hero._bloom(easel.blooms)
 
 
 ## Garde la peinture et referme.
@@ -164,7 +287,7 @@ func close() -> void:
 	visible = false
 	easel.lift()
 	easel.refresh()
-	Game.look[Look.PAINT] = Paints.keep(easel.image)
+	Game.look[Look.PAINT] = Paints.keep(easel.image, easel.blooms)
 	Game.save_settings()
 	_hero.queue_free()
 	_hero = null
@@ -172,22 +295,39 @@ func close() -> void:
 	closed.emit()
 
 
-## Un manche, une virole, et des poils de la couleur choisie.
-func _make_brush() -> void:
-	for old in _brush.get_children():
-		old.queue_free()
-	if easel == null:
+## Pose une fleur, prend celle qui est là pour la déplacer, ou l'enlève à la gomme.
+func plant(skin: Dictionary) -> void:
+	var near := -1
+	var at: Vector3 = _hero._way.affine_inverse() * (skin.position as Vector3)
+	for i in easel.blooms.size():
+		var gap: float = (easel.blooms[i][Bouquet.AT] as Vector3).distance_to(at) * Hero.TALL
+		if gap < easel.blooms[i][Bouquet.SIZE] * 0.6 and (near < 0 or gap < (easel.blooms[near][Bouquet.AT] as Vector3).distance_to(at) * Hero.TALL):
+			near = i
+	if easel.erasing:
+		if near >= 0:
+			easel.remember()
+			easel.blooms.remove_at(near)
+			_hero._bloom(easel.blooms)
 		return
-	var r := easel.radius
-	var stick := LowPoly.new()
-	stick.cyl(r * 0.62, r * 0.62, 0.05, Vector3(0, r * 1.9 + 0.025, 0), Color("c9b06a"), 10)
-	stick.cyl(0.006, minf(r * 0.5, 0.02), 0.34, Vector3(0, r * 1.9 + 0.22, 0), Color("7a4a26"), 8)
-	stick.node(_brush)
-	var hair := LowPoly.new()
-	var tint := Color("f0c0c8") if easel.erasing else easel.color
-	hair.cyl(r * 0.62, r * 0.8, r * 1.1, Vector3(0, r * 1.35, 0), tint.darkened(0.12), 10)
-	hair.cyl(r * 0.8, r * 0.45, r * 0.8, Vector3(0, r * 0.4, 0), tint, 10)
-	_hairs = hair.node(_brush)
+	if near < 0 and easel.blooms.size() >= Bouquet.MOST:
+		return
+	easel.remember()
+	if near < 0:
+		easel.blooms.append(Bouquet.one(0, 0, at, Vector3.UP, randf() * TAU, _across(), _kind, wheel.color))
+		near = easel.blooms.size() - 1
+	_held = near
+	_carry(skin)
+
+
+func _carry(skin: Dictionary) -> void:
+	var flower := easel.blooms[_held]
+	var back := _hero._way.affine_inverse()
+	var owner := _owners[skin.face_index]
+	flower[Bouquet.PART] = int(owner.x)
+	flower[Bouquet.BONE] = int(owner.y)
+	flower[Bouquet.AT] = back * (skin.position as Vector3)
+	flower[Bouquet.OUT] = (back.basis * (skin.normal as Vector3)).normalized()
+	_hero._bloom(easel.blooms)
 
 
 func _on_view(event: InputEvent) -> void:
@@ -201,13 +341,17 @@ func _on_view(event: InputEvent) -> void:
 			if not click.pressed:
 				_painting = false
 				_spinning = false
+				_held = -1
 				easel.lift()
 			else:
 				_at = click.position
 				var skin := _under(_at)
 				if click.button_index == MOUSE_BUTTON_LEFT and not skin.is_empty():
-					_painting = true
-					easel.touch(skin.position, skin.normal)
+					if _planting:
+						plant(skin)
+					else:
+						_painting = true
+						easel.touch(skin.position, skin.normal)
 				else:
 					_spinning = true
 	elif event is InputEventScreenTouch:
@@ -222,6 +366,7 @@ func _on_view(event: InputEvent) -> void:
 		_high = clampf(_high + event.relative.y * 0.0012 * _near, 0.1, 1.8)
 		_fingers[event.index] = event.position
 		_painting = false
+		_held = -1
 		easel.lift()
 	elif event is InputEventMouseMotion:
 		_at = event.position
@@ -239,8 +384,14 @@ func zoom(much: float, at: Vector2) -> void:
 	_high = clampf(_high + lift * (before - _near), 0.1, 1.8)
 
 
+## Où ce point de l'écran touche le personnage : sa peau, ou tout ce qu'on voit de lui
+## quand on pose des fleurs.
 func _under(at: Vector2) -> Dictionary:
-	return easel.hit(_camera.project_ray_origin(at), _camera.project_ray_normal(at)) if easel else {}
+	if easel == null:
+		return {}
+	var from := _camera.project_ray_origin(at)
+	var way := _camera.project_ray_normal(at)
+	return _ground.intersect_ray(from, way) if _planting else easel.hit(from, way)
 
 
 func _process(dt: float) -> void:
@@ -249,23 +400,17 @@ func _process(dt: float) -> void:
 	var way := Basis.from_euler(Vector3(-_tilt, _turn + PI, 0)) * Vector3.BACK
 	_camera.look_at_from_position(Vector3(0, _high, 0) + way * _near, Vector3(0, _high, 0))
 	var skin := _under(_at)
-	_brush.visible = not skin.is_empty() and not _spinning
-	if _brush.visible:
+	var shown := not skin.is_empty() and not _spinning
+	_ring.set_shader_parameter("radius", (easel.radius if _held < 0 else float(easel.blooms[_held][Bouquet.SIZE])) if shown else 0.0)
+	if shown:
+		_ring.set_shader_parameter("spot", skin.position)
+		_ring.set_shader_parameter("facing", skin.normal)
 		if _painting:
-			easel.drag(skin.position, skin.normal, dt)
-		_hold(skin.position, skin.normal)
-	easel.settle(dt)
+			easel.drag(skin.position, skin.normal)
+		elif _held >= 0:
+			_carry(skin)
+	easel.refresh()
 	_back.disabled = not easel.can_undo()
-
-
-## Le pinceau penche vers la main, et ses poils s'écrasent et traînent derrière.
-func _hold(at: Vector3, out: Vector3) -> void:
-	var lean := (out + _camera.basis.x * 0.45 + _camera.basis.y * 0.35 + _camera.basis.z * 0.5).normalized()
-	_brush.transform = Transform3D(Basis(Quaternion(Vector3.UP, lean)), at if not easel.down else easel.tip.lerp(at, 0.6))
-	if _hairs:
-		var drag := _brush.basis.inverse() * easel.bend
-		var flat := easel.press if easel.down else 0.0
-		_hairs.transform = Transform3D(Basis(Vector3(1.0 + 0.35 * flat, 0, 0), Vector3(drag.x / easel.radius * 0.4, 1.0 - 0.25 * flat, drag.z / easel.radius * 0.4), Vector3(0, 0, 1.0 + 0.35 * flat)), Vector3(-drag.x, 0, -drag.z) * 0.7)
 
 
 func _unhandled_input(event: InputEvent) -> void:

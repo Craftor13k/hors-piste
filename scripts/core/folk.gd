@@ -1,6 +1,6 @@
 class_name Folk
 extends Rigged
-## Les habitants de la station et la police : sept modèles du propriétaire du projet,
+## Les habitants de la station, la police et le vrai Père Noël : des modèles du propriétaire du projet,
 ## chacun avec ses propres animations. Ils marchent, courent s'ils savent le faire, et se
 ## relèvent à leur façon ; arrêtés, ils tiennent le dernier instant de cette animation.
 
@@ -8,12 +8,14 @@ const WALKERS: Array[String] = ["femme", "homme", "papi", "fille", "garcon"]
 const SKIERS: Array[String] = ["homme", "femme", "garcon", "fille"]
 const COPS: Array[String] = ["policier", "policiere"]
 const LIMBS: Array[String] = ["pelvis", "head", "thigh.L", "thigh.R", "upper_arm.L", "upper_arm.R", "shin.L", "shin.R", "forearm.L", "forearm.R"]
+const KIND := "pere_noel" ## Le vrai, le gentil.
+const SAINT := [2.45, 0.399] ## Sa taille, et de ses semelles à l'origine de son modèle.
 const RUN := 2.6 ## Au-delà, en m/s, ceux qui savent courir courent.
 const BLEND := 0.22
+const GROWN := 1.22 ## Plus grands que dans leurs fichiers : un adulte dépasse le joueur.
 
 static var _scenes: Dictionary[String, PackedScene] = {}
 static var _strides: Dictionary[String, float] = {} ## Mètres parcourus en un cycle.
-static var _planks: Mesh
 
 var kind := ""
 var _moves: AnimationPlayer
@@ -27,6 +29,8 @@ var _was: Array[Transform3D] = []
 var _fade := 0.0
 var _doing := ""
 var _driven := -10
+var _planks: MeshInstance3D ## Ses skis et ses bâtons, dans le modèle.
+var _skiing := false
 
 
 static func create(who: String, skis := false) -> Folk:
@@ -42,6 +46,8 @@ func _assemble() -> void:
 	_bones = _bring()
 	_moves = _bones.owner.find_child("AnimationPlayer", true, false)
 	_moves.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	if not _moves.has_animation("relever"): # Il se redresse comme il s'accroupit.
+		_moves.get_animation_library("").add_animation("relever", _moves.get_animation("accroupi"))
 	var up := _bones.get_parent()
 	var from := _bones.transform
 	while up != self:
@@ -63,9 +69,18 @@ func _bring() -> Skeleton3D:
 	if not _scenes.has(kind):
 		_scenes[kind] = load("res://assets/%s.glb" % kind)
 	var model := _scenes[kind].instantiate() as Node3D
-	model.rotation.y = PI # Les modèles regardent vers +Z.
+	var size: float = SAINT[0] if kind == KIND else GROWN
+	model.transform = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * size), Vector3.UP * (size * SAINT[1] if kind == KIND else 0.0)) # Les modèles regardent vers +Z.
 	add_child(model)
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		part.extra_cull_margin = 0.5
+		if part.name == &"Skis":
+			part.mesh = LowPoly.repaint(part.mesh)
+			part.set_surface_override_material(0, LowPoly.material())
+			part.visible = false
+			part.visibility_range_end = 70.0 if Game.low_quality else 170.0
+			_planks = part
+			continue
 		part.material_override = LowPoly.cloth("res://assets/%s.jpg" % kind)
 		part.extra_cull_margin = 0.5
 		part.visibility_range_end = 70.0 if Game.low_quality else 170.0
@@ -87,15 +102,33 @@ func _measure(clip: String) -> float:
 	return maxf(0.3, (most - least) * 2.0)
 
 
-## Les skis de la station, un sous chaque pied.
 func _strap() -> void:
-	if _planks == null:
-		_planks = LowPoly.asset("skis")
-	var pair := MeshInstance3D.new()
-	pair.mesh = _planks
-	pair.position = Vector3(0, -0.09, 0)
-	add_child(pair)
-	_loose.append(pair)
+	_planks.visible = true
+	_loose.append(_planks)
+	glide(0.0)
+
+
+## Une de ses animations, en boucle : « conduite », « accroupi »…
+func act(clip: String, dt: float) -> void:
+	if down:
+		return
+	_driven = Engine.get_process_frames()
+	_puppet = false
+	if _clip != clip:
+		_clip = clip
+		_at = 0.0
+	_at += dt
+
+
+## Il descend la piste, avec sa propre animation.
+func glide(dt: float) -> void:
+	if down:
+		return
+	_driven = Engine.get_process_frames()
+	_puppet = false
+	_skiing = true
+	_clip = "ski"
+	_at += dt
 
 
 func head() -> Node3D:
@@ -179,7 +212,10 @@ func _settle(dt: float) -> void:
 			_from_limbs(_low_bones, PELVIS, [LEG_L, LEG_R, LOW, LOW + 1])
 	else:
 		var long := _moves.get_animation(_clip).length
-		_seek(_clip, _step * long if _clip != "relever" else minf(_at, long - 0.01))
+		if kind == KIND and _clip == "relever": # À l'envers : son animation va de debout à accroupi.
+			_seek("accroupi", maxf(0.0, long - _at))
+		else:
+			_seek(_clip, fposmod(_at, long) if _clip not in ["marche", "course", "relever"] else (_step * long if _clip != "relever" else minf(_at, long - 0.01)))
 	if _fade > 0.0 and not _was.is_empty():
 		_fade -= dt / BLEND
 		var much := smoothstep(0.0, 1.0, _fade)

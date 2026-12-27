@@ -219,7 +219,7 @@ func _gui_input(event: InputEvent) -> void:
 		_from = -1
 		if creative_button().has_point(click.position):
 			turn_page()
-		elif click.shift_pressed and held().is_empty() and index < CATALOG:
+		elif click.shift_pressed and held().is_empty():
 			_sweep(index)
 		elif index >= CATALOG:
 			_conjure(item_in(index))
@@ -309,6 +309,30 @@ func _conjure(item: String) -> void:
 	Game.inventory_changed.emit()
 
 
+## De la page créative à cette case : s'ajoute à ce qui est pareil, remplace le reste.
+func _send(item: String, slot: int) -> void:
+	if not Game.fits(item, slot) or (Game.slots[slot] == item and Game.count_in(slot) >= Game.most(item)):
+		return
+	if Game.slots[slot] != item:
+		_destroy(slot)
+	Game.fill(slot, item, Game.count_in(slot) + 1)
+	Game.item_wanted.emit(item)
+	Game.inventory_changed.emit()
+
+
+## Maj + clic sur la page créative : l'objet file dans la barre, sinon dans le sac.
+func _quick_out(item: String) -> void:
+	for place: Array in [range(9), range(9, Game.GEAR)]:
+		for slot: int in place:
+			if Game.slots[slot] == item and Game.count_in(slot) < Game.most(item):
+				_send(item, slot)
+				return
+	for slot in Game.GEAR:
+		if Game.slots[slot].is_empty():
+			_send(item, slot)
+			return
+
+
 ## Supprime toute une case : page créative ouverte seulement.
 func _destroy(slot: int) -> void:
 	var item := Game.slots[slot]
@@ -321,12 +345,14 @@ func _destroy(slot: int) -> void:
 
 ## Maj + clic, ou Maj et le bouton enfoncé en passant dessus.
 func _sweep(index: int) -> void:
-	if index < 0 or index >= CATALOG or index in _swept:
+	if index < 0 or index in _swept:
 		return
 	_swept.append(index)
 	if item_in(index).is_empty():
 		return
-	if index >= POUCH:
+	if index >= CATALOG:
+		_quick_out(item_in(index))
+	elif index >= POUCH:
 		Account.pouch.quick_out(index - POUCH)
 	elif catalog_open():
 		_destroy(index)
@@ -344,7 +370,9 @@ func _sweep(index: int) -> void:
 ## Une touche de case, inventaire ouvert : échange la case visée et celle-là.
 func send_to(slot: int, point := get_local_mouse_position()) -> void:
 	var index := cell_at(point)
-	if index >= POUCH and index < CATALOG:
+	if index >= CATALOG:
+		_send(item_in(index), slot)
+	elif index >= POUCH:
 		Account.pouch.trade(slot, index - POUCH, Account.pouch.slots[index - POUCH].is_empty())
 	elif index >= 0 and index < CATALOG and index != slot:
 		Game.swap_slots(index, slot)
@@ -511,7 +539,7 @@ func _draw_names(font: Font) -> void:
 	var at := Vector2(right - room, badge.end.y + 14 + font.get_ascent(letters))
 	Fonts.halo(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Fonts.LIGHT, 0.7)
 	Fonts.write(self, font, at, name, HORIZONTAL_ALIGNMENT_RIGHT, room, letters, Color("f3eee2"))
-	var help := ["Clique : prendre.", "Maj + clic : supprimer."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors d'une case, ils sont jetés."])
+	var help := ["Maj + clic, ou 1 à 9 : l'envoyer", "dans la barre. Maj + clic dans", "la barre : supprimer."] if catalog_open() else (["Ce sac te suit", "de partie en partie."] if pouch_open() else ["Glisse tes objets.", "Hors d'une case, ils sont jetés."])
 	for i in help.size():
 		Fonts.write(self, font, Vector2(right - room, badge.end.y + 98 + i * 21), help[i], HORIZONTAL_ALIGNMENT_RIGHT, room, 15, Color("b5aeca"))
 

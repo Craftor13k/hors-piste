@@ -4,6 +4,8 @@ extends Node3D
 ## route dans la nuit noire, leur halo, et les feux rouges derrière. Elles brillent vers
 ## -Z. Rien n'est calculé tant qu'elles sont éteintes.
 
+signal flicked(on: bool)
+
 const REACH := 95.0
 const WARM := Color("fff0d2")
 const REAR := Color("ff2a1a")
@@ -16,6 +18,7 @@ var on := false:
 		if value != on:
 			on = value
 			_show()
+			flicked.emit(on)
 var _front: Array[Vector3] = []
 var _back: Array[Vector3] = []
 

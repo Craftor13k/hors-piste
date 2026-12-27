@@ -1,15 +1,17 @@
 class_name Noel
 extends Figure
-## Le Père Noël : un modèle à squelette du propriétaire du projet, préparé par
-## tools/modeles.py. Ses trois animations sont la marche, la course, et celle où il
-## engloutit un joueur. Il répond aux mêmes ordres que les autres silhouettes.
+## Le méchant Père Noël, en réalité le père Fouettard : un modèle à squelette du propriétaire du projet, préparé par
+## tools/modeles.py. Ses animations sont la marche, la course, la conduite du traîneau,
+## et celle où il engloutit un joueur. Il répond aux mêmes ordres que les autres silhouettes.
 
 const MODEL := "res://assets/noel.glb"
 const SIZE := 2.63 ## Le modèle fait 0,84 m : le voilà à 2,20 m.
 const SOLE := 0.429 ## Des semelles à l'origine du modèle.
 const RUN := 2.7 ## Au-delà, en m/s, il court.
 const PACE := {"marche": 0.71, "course": 3.5} ## Vitesse où ses pieds ne glissent pas.
+const PERCH := Vector3(0, -0.62, 0.0) ## De l'assise d'un siège à lui, quand il conduit.
 const BLEND := 0.25
+const TEMPO := 1.25 ## Il a été animé à 30 images par seconde, dans un fichier qui en compte 24.
 const MEAL := 3.43 ## Durée de l'animation où il engloutit.
 const GULP := 1.75 ## Ce qu'il tient a disparu dans sa bouche.
 const PREY := 0.36 ## Taille de sa proie entre ses mains.
@@ -32,7 +34,7 @@ func _init() -> void:
 	add_child(_frame)
 	_player = _frame.find_children("*", "AnimationPlayer", true, false)[0]
 	_bones = _frame.find_children("*", "Skeleton3D", true, false)[0]
-	for clip: String in PACE:
+	for clip: String in PACE.keys() + ["conduite"]:
 		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	if not _player.has_animation("debout"):
 		_player.get_animation_library("").add_animation("debout", _still(_player.get_animation("engloutir")))
@@ -125,7 +127,12 @@ func _play(clip: String, fast: float) -> void:
 	_posed = Vector3.INF
 	if _player.assigned_animation != clip or not _player.is_playing():
 		_player.play(clip, BLEND)
-	_player.speed_scale = fast
+	_player.speed_scale = fast * TEMPO
+
+
+## Les mains sur les rênes de son traîneau.
+func drive() -> void:
+	_play("conduite", 1.0 / TEMPO)
 
 
 func walk(_dt: float, speed: float) -> void:
@@ -199,7 +206,7 @@ func uncuff() -> void:
 func devour(prey: Node3D, from: Transform3D) -> void:
 	eating = MEAL
 	_posed = Vector3.INF
-	_player.speed_scale = 1.0
+	_player.speed_scale = TEMPO
 	_player.play("engloutir", BLEND)
 	_player.seek(0.0)
 	_meal = prey

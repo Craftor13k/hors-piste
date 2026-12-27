@@ -32,7 +32,7 @@ Au premier lancement, choisir un pseudo.
 Cliquer sur son personnage, au menu principal ou dans le menu pause, ouvre le vestiaire. Le faire glisser, à la souris ou au doigt, le fait tourner. Le vestiaire a trois pages :
 
 - **Tenue** : skin normal, jean ou cuir ; bonnet, doudoune, moufles ou gants en cuir, bottes ; lunettes de soleil et brindille pour les admins ; sweat à capuche pour le compte Craftor.
-- **Couleurs** : une roue pour teindre le cuir, le sweat, les gants, les bottes et les fleurs, et l'atelier, où l'on peint sa peau au pinceau.
+- **Couleurs** : une roue pour teindre le cuir, le sweat, les gants et les bottes, et l'atelier. On y peint sa peau au pinceau (un rond rouge montre où ; les yeux et le motif restent), et l'on y pose des fleurs où l'on veut, sur la peau ou sur les habits.
 - **Style** : le style cartoon et la couleur des boutons.
 
 **Voir mon pseudo en troisième personne** est dans **Contrôles**.
@@ -82,6 +82,7 @@ Les touches du clavier et de la souris, la sensibilité et le champ de vision (F
 | Taper | Clic gauche | X |
 | Changer de vue (intérieure, de dos, de face) | ' | Clic stick droit |
 | Inventaire | B | Select |
+| Carte | ² (sous Échap) | |
 | Cases 1 à 9 de la barre | Souris 5, <, E, R, F, C, G, A, Souris 4 ; ou molette, ou chiffres | Croix gauche / droite |
 | Dans l'inventaire : inventaire créatif (en créatif) ou sac de conversion (en survie) | Tab | |
 | Jeter un objet | Dans l'inventaire, le glisser ailleurs que sur une case (ou cliquer dessus, puis à côté) | |
@@ -115,17 +116,23 @@ Le changement se voit tout de suite ; quelques détails du décor attendent l'é
 ### Inventaire
 
 - **Clic gauche** prend ou pose une pile ; **clic droit** en prend la moitié.
-- **Maj + clic** équipe l'objet, sinon l'envoie dans la barre, sinon dans l'inventaire. Garder Maj et le clic enfoncés en passant sur d'autres objets fait de même pour chacun. Quand l'inventaire créatif est ouvert, cela les supprime.
-- **La touche d'une case de la barre**, en visant un objet, échange les deux.
+- **Maj + clic** équipe l'objet, sinon l'envoie dans la barre, sinon dans l'inventaire. Garder Maj et le clic enfoncés en passant sur d'autres objets fait de même pour chacun. Sur un objet de l'inventaire créatif, cela l'envoie dans la barre ; sur les siens, quand cet inventaire est ouvert, cela les supprime.
+- **La touche d'une case de la barre**, en visant un objet, échange les deux ; sur un objet créatif, elle en remplit la case.
 - **Sac de conversion** : ses 27 cases suivent le joueur d'une partie à l'autre.
+
+Le jeu ne donne, ne retire et ne vide jamais rien de lui-même : ce que l'on porte nous suit partout, même après une capture.
+
+### Carte
+
+« ² » ouvre la carte : le lieu vu d'en haut ou, dans un bâtiment, l'étage où l'on est. Chaque joueur y est sa propre tête : un clic donne son pseudo. Un clic dans le vide pose un marqueur, un clic dessus l'enlève ; soi seul les voit. Glisser déplace, la molette zoome. Un joueur invisible ou en vanish n'y paraît pas, sauf pour ceux qui sont eux-mêmes en vanish.
 
 ### Marcher, rouler, s'asseoir
 
 La marche, la course, le saut et le recul des coups suivent les nombres de Minecraft : 4,3 m/s en marchant, 5,6 en courant, 1,3 accroupi, un saut de 1,25 m. Accroupi, on ne tombe pas d'un rebord.
 
-La roulade est plus rapide que le dash, mais seulement au sol. Un seul dash par saut.
+La roulade est rapide, mais seulement au sol et sur quelques mètres. Le dash, en l'air, emporte à treize mètres en franchissant le mur du son. Un seul dash par saut.
 
-**Agir** sur un banc, une table ou le télésiège : on s'y assoit. Avancer, sauter ou Agir relève.
+**Agir** sur un banc, une table ou un siège du télésiège, qui passe au ras du sol dans les gares : on s'y assoit. Avancer, sauter ou Agir relève.
 
 ### Glisser et skier
 
@@ -138,7 +145,7 @@ Les skis se portent à la place des bottes. Sans eux, on marche ; hors de la nei
 - **Jetski** et **Kit neige** : au village. Le kit en main, Agir sur le jetski en fait une motoneige.
 - **Sniper** et **Sniper Lotus** : deux allures, mêmes effets ; introuvables sur la carte, seulement dans l'inventaire créatif. Au sol, ils brillent. Clic gauche tire, clic droit ouvre la lunette, la molette grossit. Une balle retire 75 % de vie, dans la tête tout ; l'armure en arrête une partie. Le Père Noël s'arrête cinq secondes, à chaque balle.
 - **Bocal** : sur une table en terrasse du village, et six au vestiaire. La nuit, clic droit en visant des lucioles les met dedans. Il éclaire dans la main principale ou dans la seconde main, et nous suit dans le chalet, où le Père Noël finit par couper la lumière.
-- **Ball** : sur la table voisine. Clic gauche la lance : son couvercle s'ouvre dans un éclair, puis se referme. Elle se ramasse, et nous suit d'une phase à l'autre.
+- **Ball** : sur la table voisine. Clic gauche la lance : son couvercle s'ouvre dans un éclair, puis se referme. Elle se ramasse.
 
 ### Chutes
 
@@ -148,7 +155,7 @@ Jusqu'à trois mètres environ, une chute ne fait rien ; plus haut, elle retire 
 
 On tape jusqu'à trois mètres devant soi : le viseur devient rouge quand le coup touchera. On peut taper sans attendre, mais la barre sous le viseur repart de zéro à chaque coup : pleine, il retire 10 % de vie ; vide, 2 %. Barre pleine et en courant, il repousse plus loin. Donné en redescendant d'un saut, il est critique : une fois et demie les dégâts, et des étoiles.
 
-Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, avec tous ses objets autour de soi, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Un mort sur dix, joueur ou passant, est coupé en deux. Au bout d'une minute, joueurs et passants reviennent tout seuls, et le corps laissé sur place se coupe en deux ; dans le chalet, un joueur y perd une chance, sauf la dernière. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
+Sous 30 %, l'écran rougit ; au calme, la vie remonte. À 0 %, on tombe là où on est, sans rien perdre de ce que l'on porte, jusqu'à ce qu'un autre joueur maintienne **Agir** pour nous réanimer. Un mort sur dix, joueur ou passant, est coupé en deux. Au bout d'une minute, joueurs et passants reviennent tout seuls, et le corps laissé sur place se coupe en deux ; dans le chalet, un joueur y perd une chance, sauf la dernière. Les joueurs à terre se voient à travers les murs. Si plus personne n'est debout, tout le monde repart de l'entrée avec une chance de moins.
 
 ### Admins
 
@@ -162,7 +169,7 @@ L'inventaire créatif contient des objets introuvables sur la carte. Ils servent
 - **Gravity gun** : déplace un objet, un véhicule, un passant, un joueur, un corps ou le Père Noël là où l'on vise. Clic droit maintenu : rayon bleu. Clic gauche : rayon orange, qui tient jusqu'au clic suivant. La molette éloigne ou rapproche, et un geste vif lance la prise.
 - **Armure** : casque, plastron, pantalon et bottes. Clic droit pour les enfiler ; chaque pièce arrête 10 % des coups.
 - **Pistolet à portails** : clic gauche pose le portail orange, clic droit le bleu. Entrer dans l'un fait sortir par l'autre.
-- **Véhicules** : moto, vélo, cinq voitures à deux places (Ancienne Porsche, Ferrari 458 Italia, Ferrari F40, Lamborghini Huracan, Porsche 911), car, cheval, bateau, dauphin, sous-marin, avion, hélicoptère, tank, jetski, motoneige. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % au plus : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
+- **Véhicules** : moto, vélo, sept voitures à deux places (Ancienne Porsche, Vieille Porsche, Ferrari 458 Italia, Ferrari F40, Lamborghini Huracan, Porsche 911, voiture de police), car, cheval, renne, bateau, dauphin, sous-marin, avion, hélicoptère, traîneau, tank, jetski, motoneige. Clic droit au sol pose celui qu'on tient, clic droit sur un véhicule fait monter, s'accroupir fait descendre, clic gauche dessus l'abîme de 10 % au plus : à zéro, il disparaît et laisse son objet au sol. Au volant du tank, clic gauche tire un obus, qui détruit un véhicule touché de plein fouet, retire 80 % de vie aux joueurs et tue les passants. Dauphin, sous-marin, avion et hélicoptère volent : sauter pour monter, courir pour baisser. Sur téléphone, on tourne en inclinant l'appareil.
 - **Passants** : promeneurs, skieurs et vidéaste ont une vie, comme les joueurs. Un coup chargé retire 10 % ; à zéro, ils tombent et saignent, et on peut les traîner ou les réanimer.
 
 ### Commandes d'admin
@@ -192,24 +199,25 @@ En créatif, sauter deux fois de suite fait voler, et deux fois encore fait reto
 
 ## Déroulé
 
-1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Le jour avance, une heure par minute : doré le matin, bleu à midi, rose le soir. Le vestiaire ouvre après deux descentes, mais le télésiège se reprend autant qu'on veut.
+1. **Station** : ski, foule que l'on peut bousculer, papillons au ras de la neige et oiseaux dans le ciel. Des skis attendent au râtelier du départ. Un jour entier dure douze minutes : doré le matin, bleu à midi, rose le soir, puis la lune et les étoiles. Pour remonter, s'asseoir sur un siège du télésiège. Le vestiaire ouvre après deux descentes, mais la piste se reprend autant qu'on veut.
 2. **Vestiaire** : on retire ses skis, on les pose au râtelier, puis le reste de son équipement. Des bocaux vides attendent sur une table.
 3. **Nuit** : station déserte, des lucioles, un chalet éclairé au loin.
 4. **Chalet** : trois niveaux et onze cachettes, chacune avec son énigme. Deux sorties : la porte d'entrée et ses cinq verrous, ou le garage et la Vieille Porsche à réparer : clé à molette, batterie, bougie, bidon d'essence et clé de voiture. Les objets changent de place à chaque partie. Le Père Noël traque au bruit et à la vue. Passer près d'un objet le ramasse.
-5. **Descente** : une montagne à dévaler, tour à tour en motoneige sur la neige et en deltaplane au-dessus des rochers.
+5. **Fuite** : la Vieille Porsche attend devant le garage. Rouler jusqu'aux jetskis du village, ramasser un kit neige et le monter soi-même pour en faire une motoneige, voler un deltaplane dans la remise, puis remonter la piste et passer le col.
+6. **Descente** : une montagne à dévaler, tour à tour en motoneige sur la neige et en deltaplane au-dessus des rochers.
    - De la motoneige à l'aile : sauter avant les rochers, puis sauter encore pour l'ouvrir.
    - De l'aile à la motoneige : viser une motoneige au sol, puis s'accroupir deux fois pour lâcher l'aile.
-   - À la fin du premier vol, un renne déchire la voile. Une aile neuve est dans le sac : il faut l'enfiler soi-même, à la place du plastron.
+   - La voile a sa barre de vie. Elle s'use en volant, bien plus vite au-dessus de la neige, et chaque renne ou oiseau heurté l'abîme. À la fin du premier vol, un renne la déchire à coup sûr. Rien ne la répare : on ne peut pas tout descendre en volant. En lambeaux, elle lâche, et l'on reprend au dernier décollage.
    - Le Père Noël charge droit derrière nous, en alternance avec les rennes ; des oiseaux arrivent en groupe. Courir allume une fusée.
    - La caméra se tourne à la souris, au doigt ou au stick droit, et reste où on la met.
-6. **Prison** : la police nous attend en bas, et préfère croire le Père Noël. Il faut sortir de la cellule par les conduits, y être à chaque appel ou laisser un mannequin dans le lit, éviter le gardien et les caméras, puis s'évader par la grande grille ou par le toit. Repéré ou absent, des lumières rouges clignotent et le gardien accourt.
+7. **Prison** : la police nous attend en bas, et préfère croire le Père Noël. Il faut sortir de la cellule par les conduits, y être à chaque appel ou laisser un mannequin dans le lit, éviter le gardien et les caméras, puis s'évader par la grande grille ou par le toit. Repéré ou absent, des lumières rouges clignotent et le gardien accourt.
 
 ## Développer
 
 1. Installer [Godot 4.8](https://godotengine.org/download).
 2. Ouvrir `project.godot`, puis appuyer sur F5.
 
-Démarrer sur une phase précise (`pod`, `ski`, `locker`, `night`, `chalet`, `descent`, `prison`) :
+Démarrer sur une phase précise (`pod`, `ski`, `locker`, `night`, `chalet`, `route`, `descent`, `prison`) :
 
     godot --path . -- --phase=chalet
 

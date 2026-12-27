@@ -24,12 +24,12 @@ const SETTINGS := "user://settings.cfg"
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
 const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER, LOTUS,
 	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, BALL,
-	"Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige", "Kit neige",
+	"Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Vieille Porsche", "Voiture de police", "Car", "Cheval", "Renne", "Traîneau", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige", "Kit neige",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
 	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
 ## À poser par terre, eux aussi introuvables sur la carte.
-const VEHICLES: Array[String] = ["Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige"]
+const VEHICLES: Array[String] = ["Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Vieille Porsche", "Voiture de police", "Car", "Cheval", "Renne", "Traîneau", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
 const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
 ## N'existent que dans l'inventaire créatif : aucune phase ne les pose sur la carte.
@@ -43,7 +43,6 @@ const SKIS := "Skis" ## Se portent à la place des bottes.
 const JAR := "Bocal"
 const LIT_JAR := "Bocal de lucioles"
 const BALL := "Ball" ## Lancée, elle s'ouvre. Voir scripts/player/ball.gd.
-const KEPT: Array[String] = [JAR, LIT_JAR, BALL] ## Nous suivent d'une phase à l'autre.
 const GLIDER := "Deltaplane" ## Se porte à la place du plastron.
 const TORN := "Deltaplane déchiré"
 const MAX_HEALTH := 100.0
@@ -129,6 +128,7 @@ var mic := Voice.Mode.OPEN
 var muted := false ## Micro coupé d'une touche ou depuis la pause, quel que soit son mode.
 var last_rumble := 0.0
 var rocket := -1.0 ## Réserve de la fusée du deltaplane, -1 ailleurs.
+var sail := -1.0 ## État de sa voile, -1 ailleurs.
 var _listening := false ## La page suit l'inclinaison du téléphone.
 var tilting := false ## En véhicule : le téléphone sert de volant.
 var sensor := Vector3.ZERO ## Direction du bas, dans le repère de l'écran.
@@ -457,11 +457,15 @@ func equip(slot: int) -> bool:
 	return true
 
 
-## Des skis aux pieds dès le départ, s'il n'y a rien d'autre.
-func wear_skis() -> void:
-	if slots[GEAR + 3].is_empty():
-		slots[GEAR + 3] = SKIS
+## Un objet qui se porte, pris là où il attendait : enfilé si la place est libre,
+## sinon rangé dans le sac.
+func pick_up(item: String) -> void:
+	var piece := GEAR + piece_of(item)
+	if piece >= GEAR and slots[piece].is_empty():
+		fill(piece, item, 1)
 		inventory_changed.emit()
+	else:
+		add_item(item)
 
 
 ## Ce que les autres voient : un bit par pièce d'armure. La cape n'en est pas une.
@@ -560,13 +564,6 @@ func hurt(amount: float) -> void:
 func rest(dt: float) -> void:
 	if health < MAX_HEALTH and Time.get_ticks_msec() - _hurt_at > REST:
 		health = minf(MAX_HEALTH, health + 3.0 * dt)
-
-
-func reset() -> void:
-	slots.fill("")
-	counts.fill(0)
-	chances = MAX_CHANCES
-	inventory_changed.emit()
 
 
 func add_item(item: String) -> void:

@@ -135,10 +135,8 @@ const DYE_WORDS := """
 uniform float dye = 0.0; // De combien la teinture recouvre l'image.
 uniform float boost = 1.0;
 uniform vec3 tint : source_color = vec3(1.0);
-uniform float marked = 0.0; // 1 : marks dit où sont les fleurs (rouge, le pétale ; vert, le cœur) et ce qui se teint (bleu).
+uniform float marked = 0.0; // 1 : le bleu de marks dit ce qui se teint et se peint : tout, sauf les yeux.
 uniform sampler2D marks : filter_linear_mipmap;
-uniform float flowers = 0.0;
-uniform vec3 petal : source_color = vec3(1.0);
 uniform float painted = 0.0;
 uniform sampler2D paint : source_color, filter_linear;
 """
@@ -146,13 +144,13 @@ const DYE_WORK := """
 	vec4 mark = marked > 0.5 ? texture(marks, UV) : vec4(0.0, 0.0, 1.0, 1.0);
 	float gray = max(ALBEDO.r, max(ALBEDO.g, ALBEDO.b)) * boost;
 	ALBEDO = mix(ALBEDO, min(vec3(gray), vec3(1.0)) * tint, dye * mark.b);
-	if (flowers > 0.5) {
-		ALBEDO = mix(ALBEDO, petal * (0.35 + 0.65 * mark.r), smoothstep(0.12, 0.3, mark.r));
-		ALBEDO = mix(ALBEDO, vec3(1.0, 0.62, 0.03) * (0.4 + 0.6 * mark.g), smoothstep(0.2, 0.45, mark.g));
-	}
 	if (painted > 0.5) {
+		// Les mailles et les plis restent visibles : la peinture est plus sombre dans leurs creux.
 		vec4 coat = texture(paint, UV);
-		ALBEDO = mix(ALBEDO, coat.rgb, coat.a);
+		float thread = dot(texture(cloth, UV).rgb, vec3(0.3, 0.6, 0.1));
+		float around = dot(textureLod(cloth, UV, 5.0).rgb, vec3(0.3, 0.6, 0.1));
+		vec3 worn = coat.rgb / max(coat.a, 0.01) * clamp(pow(thread / max(around, 0.02), 1.25), 0.3, 1.35);
+		ALBEDO = mix(ALBEDO, min(worn, vec3(1.0)), smoothstep(0.35, 0.65, coat.a) * step(0.5, mark.b));
 	}
 """
 const DRESSED := "	ALBEDO = dressed > 0.5 ? texture(cloth, UV).rgb : COLOR.rgb;\n"
@@ -176,9 +174,9 @@ void fragment() {
 	seen += vec3(1.0, 0.72, 0.36) * exp(-abs(up - ridge) * 9.0) * 0.45; // L'horizon, au soleil couchant.
 	// Le soleil, et un reflet qui balaie les verres de temps en temps.
 	seen += vec3(1.0, 0.96, 0.86) * pow(max(dot(way, normalize(vec3(0.45, 0.62, 0.55))), 0.0), 60.0) * 2.2;
-	float sweep = fract(TIME * 0.22) * 6.0 - 1.5;
+	float sweep = fract(TIME * 0.6) * 6.0 - 1.5;
 	float across = VERTEX.x * 0.9 + VERTEX.y * 0.5 - (NODE_POSITION_VIEW.x * 0.9 + NODE_POSITION_VIEW.y * 0.5);
-	seen += vec3(0.9, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.035, abs(across * 2.2 - sweep * 0.35))) * 0.75;
+	seen += vec3(0.9, 0.95, 1.0) * (1.0 - smoothstep(0.05, 0.13, abs(across * 2.2 - sweep * 0.35))) * 0.85;
 	float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.0);
 	ALBEDO = mix(seen, vec3(0.85, 0.93, 1.0), edge * 0.6);
 	if (!OUTPUT_IS_SRGB) {

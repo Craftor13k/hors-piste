@@ -49,7 +49,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel", "cars", "moves", "pod", "beams", "folk", "atelier"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "lift", "map", "route", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel", "cars", "moves", "pod", "beams", "folk", "atelier"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -84,10 +84,20 @@ func _until(condition: Callable, max_frames: int) -> bool:
 	return condition.call()
 
 
-func _open(phase: String) -> void:
+func _open(phase: String, equipped := true) -> void:
 	main.busy = false
+	Game.clear_items() # Le jeu, lui, ne vide jamais rien.
+	if main.level and main.level.loot:
+		main.level.loot.things.clear()
 	main.go(phase)
 	await _frames(3)
+	if equipped and phase in ["ski", "locker", "descent"]: # Ce qu'un joueur aurait déjà pris.
+		Net.event("helped", [Game.GLIDER if phase == "descent" else Game.SKIS, 1])
+		if phase == "ski":
+			main.player.set_mode(Player.Mode.SKI)
+		elif phase == "locker":
+			main.level._skis_off = false
+			main.level.removed = 0
 	if phase == "ski": # Le jetski du village encombrerait les tests ; _test_beams vérifie qu'il y est.
 		main.level.vehicles.restore([])
 
@@ -174,7 +184,7 @@ func _test_puzzles() -> void:
 			level._try_front()
 		else:
 			level._try_exit()
-		check(await _in_phase("descent"), "graine %d : on sort par %s" % [seed_value, "la porte" if seed_value % 2 == 0 else "le garage"])
+		check(await _in_phase("route"), "graine %d : on sort par %s" % [seed_value, "la porte" if seed_value % 2 == 0 else "le garage"])
 		places[loot.things[3].home] = true
 		hidden[level.inside.safe] = true
 	check(places.size() > 2 and hidden.size() > 2, "les objets changent de place (%d, %d)" % [places.size(), hidden.size()])
@@ -375,9 +385,8 @@ func _test_story() -> void:
 	main.level._enter_lodge()
 	await _frames(2)
 	check(main.phase == "ski", "vestiaire refusé avant la fermeture")
-	main.level._ride()
+	_top()
 	await _frames(2)
-	check(player.global_position.z > -10, "le télésiège remonte")
 	var twice := func() -> void:
 		player.global_position = main.level.ground(Vector3(0, 0, -265)) + Vector3.UP
 		await _frames(3)
@@ -385,12 +394,10 @@ func _test_story() -> void:
 	await _frames(3)
 	check(main.level.closed, "les vestiaires ouvrent après deux descentes")
 	for i in 4:
-		main.level._ride()
+		_top()
 		await _frames(2)
-		if player.global_position.z < -10.0:
-			break
 		await twice.call()
-	check(main.level.runs == 6 and player.mode == Player.Mode.SKI, "et le télésiège se prend encore, sans limite")
+	check(main.level.runs == 6 and player.mode == Player.Mode.SKI, "et la piste se redescend encore, sans limite")
 	main.level._enter_lodge()
 	await _frames(3)
 	check(main.phase == "locker", "entrée au vestiaire")
@@ -506,7 +513,7 @@ func _test_chalet() -> void:
 	santa.active = true
 	var got := await _until(func() -> bool: return Game.chances == 2, 60 * 8)
 	check(got, "il poursuit et attrape")
-	check(Game.items.is_empty() and level.loot.things.slice(0, 3).all(func(thing: Dictionary) -> bool: return thing.holder == Loot.LYING), "les objets tombent là où on est mort")
+	check(not Game.items.is_empty() and level.loot.things.slice(0, 3).all(func(thing: Dictionary) -> bool: return thing.holder == 1), "attrapé, on garde ce qu'on portait")
 	await _frames(3)
 	check(player.global_position.distance_to(level.spawn().origin) < 1.5, "retour à l'entrée après capture")
 	santa.active = false
@@ -515,7 +522,7 @@ func _test_chalet() -> void:
 	for i in 9:
 		level._try_exit()
 	await _frames(3)
-	check(main.phase == "descent", "l'évasion mène à la descente")
+	check(main.phase == "route", "l'évasion mène au village, de nuit")
 	await _open("chalet")
 	for i in 3:
 		main.level._on_caught(main.player)
@@ -585,7 +592,7 @@ func _drive(level: Node) -> void:
 func _fly(level: Node) -> void:
 	var from: Vector3 = level.pos
 	var end: float = Slope.ZONES[level.zone][2]
-	if from.z < end + 150.0 and level.zone > 1:
+	if from.z < end + 150.0:
 		var there: Vector3 = level.landing()
 		var seat := _nearest_seat(level, there)
 		var side := seat.x - from.x
@@ -664,15 +671,6 @@ func _pilot(level: Node) -> void:
 		level.Stage.LEAP:
 			if not Slope.ZONES[level.zone][0] and not level._torn and free:
 				Input.action_press("jump")
-		level.Stage.FOOT:
-			if Game.slots[Game.GEAR + 1] != Game.GLIDER:
-				Game.equip(Game.slots.find(Game.GLIDER))
-			var to := Vector3.INF
-			for seat: Vector3 in level.parked:
-				if seat.distance_to(level.pos) < to.distance_to(level.pos):
-					to = seat
-			var way: Vector3 = to - level.pos
-			Game.joystick = Vector2(way.x, way.z).limit_length()
 
 
 ## Le vol : fusée, charge du traîneau, rennes, oiseaux, nuages.
@@ -693,7 +691,7 @@ func _test_glide() -> void:
 		level._santa_at.y = level.pos.z + 200.0
 	await quiet.call()
 	await _frames(5)
-	check(level._team.visible and main.hud._rocket.visible and level.stamina == 1.0, "des rennes tirent le traîneau, la réserve s'affiche")
+	check(level._sleigh.herd.size() == 2 and main.hud._rocket.visible and level.stamina == 1.0, "des rennes tirent le traîneau, la réserve s'affiche")
 	Input.action_press("run")
 	var burning := 0
 	var top := 0.0
@@ -750,7 +748,7 @@ func _test_glide() -> void:
 	level._warned = true
 	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 300), "le traîneau rattrape qui n'esquive pas")
 	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 200) and level.pos.z > Slope.ZONES[3][1] - 40.0, "et le vol recommence")
-	# Un renne fait exploser, puis on repart de là.
+	# Un renne déchire la voile. Après une chute, on repart de là.
 	await quiet.call()
 	level.pos.z -= 120.0
 	level.pos.y = Slope.line(level.pos.z) + 15.0
@@ -758,8 +756,11 @@ func _test_glide() -> void:
 	level._add_deer(level.pos + Vector3(0, -5, -14), Vector3(0, 5, 10))
 	var far: float = level.pos.z
 	var booms: int = level.blasts
-	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 40), "percuter un renne fait exploser")
-	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() >= 1 and level.deer.is_empty(), "l'aile disparaît, le pilote est projeté")
+	var whole: float = level.sail
+	check(await _until(func() -> bool: return level.sail < whole - 0.1, 40) and level.stage == level.Stage.GLIDE and level.blasts == booms, "percuter un renne déchire la voile, sans tuer (%.2f)" % level.sail)
+	check(main.hud._sail.visible and absf(main.hud._sail.value - level.sail) < 0.02 and level._rig.get_meta("frays").any(func(strip: Node3D) -> bool: return strip.visible), "la barre de vie de la voile descend, des lambeaux pendent")
+	level.explode("test", level._fly_again)
+	check(level.blasts == booms + 1 and not level._rig.visible and level._flying.size() >= 1, "une chute : l'aile disparaît, le pilote est projeté")
 	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 150) and level._rig.visible, "puis on repart en vol")
 	check(absf(level.pos.z - far) < 40.0 and level.pos.y > Slope.height(level.pos.x, level.pos.z) + 20.0 and level.gap > 40.0, "au même endroit, bien au-dessus du sol, le traîneau loin derrière")
 	# Une bande d'oiseaux fait perdre le contrôle.
@@ -826,33 +827,59 @@ func _test_swaps() -> void:
 	await tap.call("jump")
 	check(level.stage == level.Stage.LEAP, "sans deltaplane sur le dos, rien ne s'ouvre")
 	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 400), "et l'on s'écrase")
-	# Le renne, au bout du premier vol.
+	# Le renne, au bout du premier vol : la voile garde son accroc.
+	Net.event("helped", [Game.GLIDER, 1])
+	level.sail = 1.0
 	level._start_zone(1)
 	level.needles.clear()
-	await tap.call("crouch")
-	await tap.call("crouch")
-	check(level.stage == level.Stage.GLIDE, "au premier vol, on ne peut pas lâcher l'aile")
-	level.pos = Vector3(0, Slope.line(-1216.0) + 12.0, -1216.0)
+	level.pos = Vector3(0, Slope.line(-1080.0) + 12.0, -1080.0)
 	level._santa_at.y = level.pos.z + 200.0
+	var bag: Array = Game.slots.duplicate()
 	Game.joystick = Vector2(0.4, -0.9) # Même en piquant à fond pour lui échapper.
-	check(await _until(func() -> bool: return level._torn, 240), "un renne qu'on ne peut pas éviter déchire la voile")
+	check(await _until(func() -> bool: return level._ripped, 300), "un renne qu'on ne peut pas éviter déchire la voile")
 	Game.joystick = Vector2.ZERO
-	check(Game.slots[body] == Game.TORN and level._rig.get_node("Torn").visible, "le deltaplane porté est déchiré")
-	check(await _until(func() -> bool: return level.stage == level.Stage.FOOT, 240) and level.blasts > 0 and absf(level.pos.z - Slope.ZONES[2][1] + 50.0) < 2.0, "on tombe dans la neige, près des motoneiges")
-	check(Game.slots.find(Game.GLIDER) in range(36), "un deltaplane neuf est dans le sac")
-	level.pos = level.parked[2] + Vector3(1.0, 0, 0)
-	level._nagged = -9.0
-	await _frames(3)
-	check(level.stage == level.Stage.FOOT, "voile déchirée sur le dos, on ne peut pas repartir")
-	await _press(KEY_B)
-	check(main.hud.hotbar.opened, "l'inventaire s'ouvre dans la descente")
-	Game.quick(body)
-	check(Game.slots[body].is_empty(), "on enlève la voile déchirée soi-même")
-	Game.quick(Game.slots.find(Game.GLIDER))
-	check(Game.slots[body] == Game.GLIDER, "et l'on enfile la neuve")
-	await _press(KEY_B)
-	level._nagged = -9.0
-	check(await _until(func() -> bool: return level.stage == level.Stage.SLED, 20) and level.zone == 2, "alors on monte sur la motoneige")
+	check(level.stage == level.Stage.GLIDE and level.sail < 0.85 and level.sail > 0.6 and Game.slots == bag, "elle tient encore, et personne ne touche à l'inventaire (%.2f)" % level.sail)
+	# Elle s'use en volant, bien plus au-dessus de la neige.
+	var worn := {}
+	for part: int in [3, 4]:
+		level._start_zone(3)
+		level.needles.clear()
+		level.sail = 1.0
+		level.zone = part
+		level.pos = Vector3(0, Slope.line(Slope.ZONES[part][1] - 200.0) + 20.0, Slope.ZONES[part][1] - 200.0)
+		level._santa_at.y = level.pos.z + 200.0
+		level._flock_in = 999.0
+		var from: float = level.pos.z
+		await _frames(60)
+		worn[part] = (1.0 - level.sail) / (from - level.pos.z)
+	check(worn[3] > 0.0 and worn[4] > worn[3] * 3.0, "elle s'use en volant, et %.1f fois plus vite au-dessus de la neige" % (worn[4] / worn[3]))
+	var rock := 0.0
+	var snow := 0.0
+	for span in Slope.ZONES.slice(1):
+		if span[0]:
+			rock += span[1] - span[2]
+		else:
+			snow += span[1] - span[2]
+	var spare: float = 1.0 - rock * level.WEAR - level.RIP
+	check(spare > 2.0 * level.GORE and spare < snow * level.WEAR * level.ROUGH, "de la marge pour deux accrocs de plus (%.2f), pas pour tout descendre en volant" % spare)
+	# En lambeaux, elle lâche ; on reprend au décollage avec juste de quoi finir.
+	level.sail = 0.1
+	level._start_zone(3)
+	level.needles.clear()
+	level.sail = 0.001
+	check(await _until(func() -> bool: return level._torn, 60) and level._rig.get_node("Torn").visible, "usée jusqu'au bout, elle lâche")
+	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 500) and level.zone == 3 and level.sail > 0.4 and level.sail < 0.6 and Game.slots == bag, "on reprend au décollage, avec de quoi finir (%.2f)" % level.sail)
+	level.sail = 1.0
+	# Sans deltaplane, on en trouve un dans la neige.
+	while level.loot.held(1, Game.GLIDER) >= 0:
+		Net.event("spent", [level.loot.held(1, Game.GLIDER)])
+	level._start_zone(2)
+	level.trees.clear()
+	level.rocks.clear()
+	level._ball_in = 999.0
+	level._safe = 99.0
+	level.pos = level._planted[1].position + Vector3(0, 0, 30)
+	check(not Game.items.has(Game.GLIDER) and await _until(func() -> bool: return Game.slots[body] == Game.GLIDER, 120), "sans deltaplane, on en ramasse un planté dans la neige")
 	# Lâcher l'aile au-dessus d'une motoneige.
 	level._start_zone(3)
 	level.needles.clear()
@@ -880,7 +907,11 @@ func _test_swaps() -> void:
 	check(await _until(func() -> bool: return level.stage == level.Stage.GLIDE, 200) and level.pos.z > Slope.ZONES[3][2] + 200.0, "on reprend le vol avec de quoi viser")
 	level.pos.z = Slope.ZONES[3][2] - 108.0
 	level.pos.y = Slope.line(level.pos.z) + 25.0
-	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "impossible de continuer en volant au-dessus de la neige")
+	check(await _until(func() -> bool: return level.zone == 4, 60) and level.stage == level.Stage.GLIDE, "on peut continuer au-dessus de la neige, au prix de la voile")
+	level.zone = 6
+	level.pos.z = Slope.ZONES[6][1] - 108.0
+	level.pos.y = Slope.line(level.pos.z) + 25.0
+	check(await _until(func() -> bool: return level.stage == level.Stage.WRECK, 60), "mais la vallée se gagne en motoneige")
 	level._wreck = 99.0
 
 
@@ -920,6 +951,8 @@ func _test_descent() -> void:
 	check(down, "la vallée est atteinte en %d s (%d chutes)" % [counts.frames / 60, level.blasts])
 	check(seen == [0, 1, 2, 3, 4, 5, 6], "par toutes les zones %s" % [seen])
 	check(level.arrest.at_line == 0 and level.arrest._us.size() == 1, "la police attend")
+	await _frames(3)
+	check(Game.sail < 0.0, "la barre de la voile s'efface pendant la scène")
 	check(await _until(func() -> bool: return level.arrest.at_line == 2, 60 * 12) and level.arrest._cuffed == [level.arrest._santa], "elle menotte d'abord le Père Noël")
 	check(await _until(func() -> bool: return level.arrest.at_line == 5, 60 * 20) and level.arrest._cuffed == level.arrest._us, "puis nous, à sa place")
 	check(await _until(func() -> bool: return main.phase == "prison", 60 * 20), "et l'on finit en prison")
@@ -995,7 +1028,7 @@ func _test_sleds() -> void:
 			rams.append(args))
 	await clear.call()
 	level.pos = Vector3(-20, Slope.snow(-20, -30), -30)
-	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false, true])
+	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false, true, 1.0])
 	level.speed = 14.0
 	level._drift = 0.0
 	level._ram(0.016)
@@ -1011,7 +1044,7 @@ func _test_sleds() -> void:
 	check(level.stage == level.Stage.WRECK, "la motoneige percutée explose")
 	level._on_shared(99, "boom", [rig.position])
 	check(not rig.visible and level._flying.size() >= 1, "l'explosion de l'autre se voit")
-	level._on_state(99, [level.pos, Vector3.ZERO, level.Stage.GLIDE, Vector3.ZERO, true, false])
+	level._on_state(99, [level.pos, Vector3.ZERO, level.Stage.GLIDE, Vector3.ZERO, true, false, 0.5])
 	check(rig.get_node("Glider").visible and not rig.get_node("Sled").visible, "on voit l'autre en deltaplane")
 	var count: int = level.balls.size()
 	level._on_shared(99, "ball", [Vector3(NAN, 0, 0), Vector3.ZERO, 1.0])
@@ -1214,6 +1247,11 @@ func _screenshots(folder: String) -> void:
 		await _punch_shots(folder)
 	elif only.begins_with("nature"):
 		await _nature_shots(folder, only == "nature_nuit")
+	elif only == "route":
+		await _route_shots(folder)
+	elif only == "carte":
+		await _open("ski")
+		await _map_shots(folder)
 	elif only == "ciel":
 		await _sky_shots(folder)
 	elif only == "personnages":
@@ -2397,12 +2435,13 @@ func _descent_shots(folder: String) -> void:
 		level._flock_in = 99.0
 		await _shot(folder, part[0], part[2])
 	level._start_zone(1)
-	hold.call(-1216.0, 12.0)
+	hold.call(-1080.0, 12.0)
 	level._santa_at.y = level.pos.z + 200.0
-	await _shot(folder, "3_dechire", 1.6)
-	Game.joystick = Vector2.ZERO
-	await _until(func() -> bool: return level.stage == level.Stage.FOOT, 400)
-	await _shot(folder, "3_pied", 1.2)
+	await _until(func() -> bool: return level._ripped, 400)
+	await _shot(folder, "3_dechire", 0.9)
+	level.sail = 0.0
+	await _shot(folder, "3_lambeaux", 1.2)
+	level.sail = 1.0
 	level._start_zone(3)
 	hold.call(-2330.0, 14.0)
 	level._santa_at.y = level.pos.z + 200.0
@@ -2943,7 +2982,7 @@ func _test_doors() -> void:
 	main.level.santa.active = false
 	main.level.remaining.clear()
 	var gate: Vector3 = main.level.exit_door.global_position
-	check(await _walk_into(Vector3(gate.x - 1.8, 0.05, gate.z), gate, 150, func() -> bool: return main.phase == "descent"), "garage : on sort en marchant")
+	check(await _walk_into(Vector3(gate.x - 1.8, 0.05, gate.z), gate, 150, func() -> bool: return main.phase == "route"), "garage : on sort en marchant")
 	await _open("ski")
 	main.level.closed = true
 	var lodge: Vector3 = main.level.ground(main.level.LODGE)
@@ -3247,13 +3286,13 @@ func _test_net(hosting: bool, online: bool) -> void:
 		_take_all()
 	check(await _until(func() -> bool: return mine.call(guest), 600), "les objets disparaissent chez les deux")
 	check(Game.items.size() == (0 if hosting else IN_CHALET), "un objet n'appartient qu'à un joueur")
-	# Capture de l'invité, décidée par l'hôte : ses objets tombent.
+	# Capture de l'invité, décidée par l'hôte : il garde ses objets.
 	await get_tree().create_timer(0.5).timeout
 	if hosting:
 		level._on_caught(_other())
 		level.santa.active = false
 	check(await _until(func() -> bool: return level.downed.has(guest), 600), "la capture est partagée")
-	check(await _until(func() -> bool: return mine.call(Loot.LYING), 300) and Game.items.is_empty(), "ses objets tombent chez les deux")
+	check(mine.call(guest), "ses objets restent à lui chez les deux")
 	await get_tree().create_timer(1.5).timeout
 	var corpse: Corpse = level.downed[guest]
 	var lying := corpse.torso().global_position
@@ -3285,7 +3324,11 @@ func _test_net(hosting: bool, online: bool) -> void:
 	check(await _until(func() -> bool: return level.remaining.is_empty(), 900), "les serrures s'ouvrent chez les deux")
 	if not hosting:
 		level._try_exit()
-	check(await _in_phase("descent"), "évasion à deux")
+	check(await _in_phase("route"), "évasion à deux")
+	check(await _until(func() -> bool: return main.level.vehicles.all.size() == main.level.FLEET + 1, 900), "la voiture et les jetskis attendent chez les deux")
+	await get_tree().create_timer(1.0).timeout
+	Net.ready_for("descent")
+	check(await _in_phase("descent"), "le col se passe ensemble")
 	# Sans pilote, une motoneige finit dans un sapin : on les retient au départ, le
 	# temps que le plus lent ait chargé.
 	var slope: Node = main.level
@@ -4146,7 +4189,7 @@ func _test_ranks() -> void:
 	# Le classement.
 	main._title()
 	var order := hud._menu.get_children().filter(func(node: Control) -> bool: return node.visible and node is Button)
-	check(order[-1] == hud._ranks and hud._ranks.text == "Classement", "tout en bas du menu principal")
+	check(order[-1] == hud._pod and order[-2] == hud._ranks and hud._ranks.text == "Classement", "en bas du menu principal, juste avant le retour au POD")
 	var told: Array = [0]
 	var count := func() -> void: told[0] += 1
 	Fonts.title().changed.connect(count)
@@ -4441,14 +4484,18 @@ func _test_loot() -> void:
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
 	await _frames(5)
 	level.death(1, Vector3.UP)
-	check(Game.items.is_empty() and loot.things.all(func(thing: Dictionary) -> bool: return thing.holder == Loot.LYING), "à la mort, tout tombe")
-	check(loot.things.all(func(thing: Dictionary) -> bool: return Vector2(thing.node.position.x - here.x, thing.node.position.z - here.z).length() < 0.6 and absf(thing.node.position.y - here.y) < 0.4), "là où on est mort, à l'étage")
+	check(Game.items.size() == IN_CHALET and loot.carried(1).size() == IN_CHALET, "à la mort, on garde tout")
 	await _frames(20)
-	check(Game.items.is_empty() and player.mode == Player.Mode.WALK, "réveillé à l'entrée, sans objets")
+	check(Game.items.size() == IN_CHALET and player.mode == Player.Mode.WALK, "réveillé à l'entrée, avec ses objets")
+	# Posés autour d'un endroit, on les reprend en passant à côté.
+	var lay := func(at: Vector3) -> void:
+		for i in loot.things.size():
+			loot._lay(i, at + Vector3(cos(i) * 0.45, 0.16, sin(i) * 0.45), 1)
+	lay.call(here)
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3(0, 0.05, 0.6)))
 	check(await _until(func() -> bool: return Game.items.size() == IN_CHALET, 60), "passer à côté les récupère")
 	check(loot.things.size() == IN_CHALET, "aucun objet dupliqué")
-	Net.event("dropped", [1, here + Vector3(0, 0, -2.0 * Maze.CELL)])
+	lay.call(here + Vector3(0, 0, -2.0 * Maze.CELL))
 	await _frames(40)
 	check(Game.items.is_empty(), "trop loin, ou derrière un mur : rien")
 	Game.slots.fill("x")
@@ -5149,6 +5196,17 @@ func _test_creative() -> void:
 	_click(bar.cell(4).get_center(), true, true)
 	_click(bar.cell(4).get_center(), false)
 	check(Game.items.is_empty() and level.loot.held(1, Game.ITEMS[3]) < 0, "Maj + clic, page créative ouverte : supprimé")
+	# Comme dans son sac : Maj + clic l'envoie dans la barre, une touche de case l'y met.
+	var spot := bar.catalog_box(3).get_center()
+	for down: bool in [true, false]:
+		_click(spot, down, true)
+	check(Game.slots[0] == Game.ITEMS[3] and bar.held().is_empty() and level.loot.held(1, Game.ITEMS[3]) >= 0, "Maj + clic sur un objet créatif l'envoie dans la barre")
+	bar.send_to(0, bar.catalog_box(1).get_center())
+	bar.send_to(6, spot)
+	check(Game.slots[0] == Game.ITEMS[1] and Game.slots[6] == Game.ITEMS[3] and Game.items.size() == 2 and level.loot.held(1, Game.ITEMS[1]) >= 0, "une touche de case remplace ce qu'elle contient par l'objet visé")
+	for slot: int in [0, 6]:
+		_click(bar.cell(slot).get_center(), true, true)
+		_click(bar.cell(slot).get_center(), false)
 	for i in 27:
 		for down: bool in [true, false]:
 			_click(bar.catalog_box(i).get_center(), down)
@@ -5454,13 +5512,13 @@ func _test_cars() -> void:
 		check(gap < 0.08, "%s : ses mains tiennent le volant (%.2f m)" % [kind, gap])
 		player._close = true
 		await _frames(3)
-		check(player.camera.current and hero.visible and car._inside.visible and v.to_local(player.camera.global_position).y < v.spec.size.y - 0.1, "%s : vue du siège, sous le toit" % kind)
+		check(player.camera.current and hero.visible and car._inside[0].visible and v.to_local(player.camera.global_position).y < v.spec.size.y - 0.1, "%s : vue du siège, sous le toit" % kind)
 		check(hero._bones.get_bone_pose_scale(hero._ids[Figure.HEAD]).x < 0.01, "%s : sans voir sa propre tête" % kind)
 		player._close = false
 		_release()
 		player.get_off()
 		await _frames(3)
-		check(hero.scale.is_equal_approx(Vector3.ONE) and hero._bones.get_bone_pose_scale(hero._ids[Figure.HEAD]).x > 0.99 and not car._inside.visible, "%s : descendu, il retrouve sa taille" % kind)
+		check(hero.scale.is_equal_approx(Vector3.ONE) and hero._bones.get_bone_pose_scale(hero._ids[Figure.HEAD]).x > 0.99 and not car._inside[0].visible, "%s : descendu, il retrouve sa taille" % kind)
 		# Un autre conduit : je vois ses roues tourner.
 		garage._drop(99)
 		v.set_rider(0, 99)
@@ -5472,7 +5530,7 @@ func _test_cars() -> void:
 
 
 func _test_vehicles() -> void:
-	check(Game.VEHICLES.size() == 17 and "Voiture" not in Game.ITEMS and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "dix-sept véhicules, tous dans la page créative")
+	check(Game.VEHICLES.size() == 21 and "Voiture" not in Game.ITEMS and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "vingt et un véhicules, tous dans la page créative")
 	await _open("ski")
 	var level: Node = main.level
 	var player: Player = main.player
@@ -5480,7 +5538,7 @@ func _test_vehicles() -> void:
 	Net.creative[1] = true
 	for kind in Game.VEHICLES:
 		Game.clear_items()
-		Game.wear_skis()
+		Game.pick_up(Game.SKIS)
 		Game.add_item(kind)
 		Game.selected = 0
 		# Pas à x = 0 : un rayon qui suit exactement l'arête du terrain la traverse.
@@ -5711,6 +5769,42 @@ func _test_passers() -> void:
 		who.home = Vector3(-200, 0, 0)
 		who.goal = who.home
 		level._bring(kind, who, who.home)
+	# Un véhicule ne se traverse pas : garé, on le contourne ; lent, il pousse ; lancé, il
+	# renverse, même du coin.
+	Net.event("parked", [901, Game.VEHICLES.find("Porsche 911"), level.ground(Vector3(0, 0, -200)), 0.0])
+	var car: Vehicle = level.vehicles.all[901]
+	await _frames(20)
+	var skier: Dictionary = level._skiers[0]
+	skier.lane = car.position.x + 0.4
+	skier.z = car.position.z + 12.0
+	skier.sway = 0.0
+	skier.speed = 8.0
+	level._bring(level.SKIER, skier, level.ground(Vector3(skier.lane, 0, skier.z)))
+	var inside := false
+	for i in 300:
+		await get_tree().physics_frame
+		inside = inside or car.push_out(skier.node.position, 0.0) != Vector3.ZERO
+		if skier.node.position.z < car.position.z - 6.0:
+			break
+	check(not inside and skier.node.position.z < car.position.z - 5.0, "un skieur contourne une voiture garée (%s %s %s)" % [inside, skier.node.position - car.position, skier.speed])
+	var stroller: Dictionary = level._crowd[0]
+	level._bring(level.WALKER, stroller, level.ground(car.position + Vector3(4.0, 0, 0)))
+	stroller.home = car.position + Vector3(-4.0, 0, 0)
+	stroller.goal = stroller.home
+	inside = false
+	for i in 300:
+		await get_tree().physics_frame
+		inside = inside or car.push_out(stroller.node.position, 0.0) != Vector3.ZERO
+	check(not inside, "un promeneur ne la traverse pas")
+	stroller.home = Vector3(-200, 0, 0)
+	stroller.goal = stroller.home
+	level._bring(level.WALKER, stroller, level.ground(car.position + car.global_basis * Vector3(1.1, 0, -2.6)))
+	car.speed = 12.0
+	level.run_down(car, Vector3(0, 4, -9))
+	check(stroller.node.down, "le coin d'une voiture lancée le renverse")
+	level.vehicles.event("scrapped", [901])
+	level._bring(level.WALKER, stroller, stroller.home)
+	level._bring(level.SKIER, skier, level.ground(Vector3(-200, 0, 0)))
 	# Trop loin, ou triché : refusé.
 	level._punched.clear()
 	Net.request("npc_hit", [0, 1, Vector3(-200, 0, 0), Vector3.ZERO])
@@ -5835,23 +5929,25 @@ func _test_strides() -> void:
 	# Au sol une roulade, en l'air un dash, une fois par saut.
 	player.place(start)
 	await _frames(35)
-	var travel := func() -> float:
-		var from := player.global_position
+	var travel := func(from: Vector3) -> float:
 		await _until(func() -> bool: return player.dash.kind == Dash.NONE, 60)
 		return Vector2(player.global_position.x - from.x, player.global_position.z - from.z).length()
+	var here := player.global_position
 	await _press(KEY_TAB)
 	check(player.dash.kind == Dash.ROLL, "Tab, au sol : une roulade")
-	var rolled: float = await travel.call()
+	var rolled: float = await travel.call(here)
 	player.tumble()
 	check(player.dash.kind == Dash.NONE, "il faut souffler entre deux roulades")
 	player.place(start)
 	await _frames(40)
 	player.jump()
 	await _frames(12)
+	here = player.global_position
 	await _press(KEY_TAB)
 	check(player.dash.kind == Dash.DASH, "Tab, en l'air : un dash")
-	var dashed: float = await travel.call()
-	check(rolled > dashed + 1.0 and dashed > 1.5 and Dash.ROLL_SPEED > Dash.DASH_SPEED, "la roulade va plus loin et plus vite (%.1f m contre %.1f)" % [rolled, dashed])
+	var dashed: float = await travel.call(here)
+	check(dashed > 11.5 and dashed < 14.5 and rolled > 3.5 and rolled < 5.5 and Dash.ROLL_SPEED > Dash.DASH_SPEED, "le dash va cinq fois plus loin, la roulade est plus vive et plus courte (%.1f m contre %.1f)" % [rolled, dashed])
+	check(Vector2(player.velocity.x, player.velocity.z).length() < 6.0, "il ne garde pas cet élan")
 	player.tumble()
 	check(player.dash.kind == Dash.NONE, "un seul dash par saut")
 	await _until(func() -> bool: return player.is_on_floor(), 90)
@@ -5860,7 +5956,7 @@ func _test_strides() -> void:
 	var foe := _fake_player(start.origin + Vector3(-1.5, 0, 0))
 	for how: Array in [[Player.Mode.WALK, false], [Player.Mode.WALK, true], [Player.Mode.SKI, false]]:
 		if how[0] == Player.Mode.SKI:
-			Game.wear_skis()
+			Game.pick_up(Game.SKIS)
 		player.set_mode(how[0])
 		player.place(start)
 		player.ski_speed = 0.0
@@ -5893,6 +5989,68 @@ func _test_strides() -> void:
 	check(player.velocity.z > -4.0 and not player._sprinting, "un coup donné en courant freine")
 	await _frames(25)
 	check(walker.position.z < before.z - 1.0, "et repousse le passant (%.1f m)" % (before.z - walker.position.z))
+
+
+## En haut de la piste, comme si l'on descendait du télésiège.
+func _top() -> void:
+	main.player.place(Transform3D(Basis.IDENTITY, main.level.ground(Vector3(0, 0, -4)) + Vector3.UP * 0.3))
+	main.player.set_mode(main.player.standing())
+
+
+## Le télésiège : on s'y assoit pour de vrai, il monte trois fois plus vite, et l'on en saute.
+func _test_lift() -> void:
+	await _open("ski")
+	var player: Player = main.player
+	var level: Node = main.level
+	var lift: Chairlift = level.lift
+	check(not level.get_children().any(func(node: Node) -> bool: return node is Interactable and (node as Interactable).prompt.contains("télésiège")), "la cabane bleue ne téléporte plus")
+	# En gare, au ras de la neige ; sur la ligne, bien au-dessus.
+	var lowest := INF
+	var highest := 0.0
+	var fastest := 0.0
+	var last := lift.place(0.0).origin
+	for i in int(Chairlift.lap() * 10.0):
+		var at := lift.place(i * 0.1).origin
+		var over: float = at.y - level.ground(at).y
+		lowest = minf(lowest, over)
+		highest = maxf(highest, over)
+		if i > 0:
+			fastest = maxf(fastest, Vector2(at.x - last.x, at.z - last.z).length() / 0.1)
+		last = at
+	check(lowest > 0.4 and lowest < 0.6 and highest > 6.0, "les sièges descendent jusqu'au sol (%.2f m, puis %.1f m)" % [lowest, highest])
+	check(absf(fastest - 9.0) < 0.3, "ils vont trois fois plus vite (%.1f m/s)" % fastest)
+	# On attend un siège en gare, à skis, et l'on s'y assoit.
+	var chair: Seat
+	lift.clock = 0.0
+	lift.move(Chairlift.lap() - 0.0)
+	for seat in lift.seats:
+		if seat.global_position.z < Chairlift.LOW + 6.0 and seat.global_position.x < lift._x and (chair == null or seat.global_position.z < chair.global_position.z):
+			chair = seat
+	check(chair != null, "il y a un siège en gare")
+	var beside: Vector3 = level.ground(chair.global_position + Vector3(-1.4, 0, 2.0))
+	player.place(Transform3D(Basis.IDENTITY, beside + Vector3.UP * 0.1))
+	player.set_mode(Player.Mode.SKI)
+	_aim_at(player, chair.global_position)
+	await _frames(3)
+	_aim_at(player, chair.global_position)
+	await _frames(2)
+	_mouse(MOUSE_BUTTON_RIGHT)
+	await _frames(2)
+	check(player.mode == Player.Mode.SIT and player.bench == chair, "clic droit : assis sur le siège")
+	var other := _fake_player(chair.feet_at(chair.places()[0]))
+	other._apply(99, _state(chair.feet_at(chair.places()[0]), Player.Mode.SIT))
+	await _frames(5)
+	check(other.global_position.distance_to(chair.feet_at(other._bench_spot)) < 0.4, "un autre joueur reste sur son siège")
+	other.free()
+	Engine.time_scale = 4.0
+	var top := await _until(func() -> bool: return player.global_position.z > -20.0, 60 * 40)
+	Engine.time_scale = 1.0
+	check(top and player.mode == Player.Mode.SIT, "il nous mène en haut")
+	await _until(func() -> bool: return player.global_position.z > -15.0, 300)
+	player.jump()
+	await _until(func() -> bool: return player.is_on_floor(), 120)
+	check(player.mode == Player.Mode.SKI and player.global_position.z > -30.0 and Game.health >= 99.0, "on en saute, à ski, sans se faire mal")
+	check(level._on_slope, "et la descente recommence")
 
 
 ## S'asseoir : clic droit sur un banc, on y reste, les autres le voient.
@@ -5990,7 +6148,7 @@ func _test_hours() -> void:
 	check(hours.hour < Hours.DAWN + 0.5, "la descente commence le matin")
 	var start := hours.hour
 	hours._process(30.0)
-	check(is_equal_approx(hours.hour, start + 0.5), "l'heure avance")
+	check(is_equal_approx(hours.hour, start + 1.0) and is_equal_approx(Hours.PACE * 24.0, 12.0 * 60.0), "vingt-quatre heures durent douze minutes")
 	var dawn := Hours.palette(7.0)
 	var noon := Hours.palette(12.0)
 	var dusk := Hours.palette(19.0)
@@ -6009,8 +6167,10 @@ func _test_hours() -> void:
 	hours.set_hour(NAN)
 	check(hours.hour == Hours.DAWN, "une heure illisible est ignorée")
 	hours.set_hour(Hours.DUSK)
-	hours._process(100.0)
-	check(hours.hour == Hours.DUSK, "le soir dure jusqu'à la nuit")
+	hours._process(Hours.PACE * 4.0)
+	check(is_equal_approx(hours.hour, 23.0) and hours._night.visible and Hours.gloom(23.0) == 1.0 and Hours.palette(23.0).top.get_luminance() < 0.1, "après le soir vient la nuit, avec ses étoiles")
+	hours._process(Hours.PACE * 9.0)
+	check(is_equal_approx(hours.hour, 8.0) and not hours._night.visible and Hours.palette(31.0).top.is_equal_approx(dawn.top), "puis le matin suivant")
 
 
 ## Le ciel et la neige à trois heures, dans un nuage, puis de nuit.
@@ -6021,8 +6181,8 @@ func _sky_shots(folder: String) -> void:
 	main.hud._root.visible = false
 	var player: Player = main.player
 	player.set_mode(Player.Mode.WALK)
-	for i in 3:
-		main.level.hours.set_hour([7.1, 12.0, 18.6][i])
+	for i in 5:
+		main.level.hours.set_hour([7.1, 12.0, 18.6, 19.9, 23.0][i])
 		var sun := Hours.way(main.level.hours.hour)
 		for look: String in ["face", "dos"]:
 			var yaw := atan2(-sun.x, -sun.z) + (0.3 if look == "face" else PI)
@@ -6032,6 +6192,14 @@ func _sky_shots(folder: String) -> void:
 			player.camera.rotation.x = 0.2
 			await _shot(folder, "c_%d_%s" % [i, look])
 	main.level.hours.set_hour(9.0)
+	player.set_mode(Player.Mode.WALK)
+	var lift: Chairlift = main.level.lift
+	for view: Array in [["c_gare", Vector3(28, 2.4, -268), Vector3(36, 1.5, -280)], ["c_ligne", Vector3(28, 3.0, -255), Vector3(36, 9, -225)], ["c_haut", Vector3(28, 2.4, -24), Vector3(36, 1.5, -10)]]:
+		player.place(Transform3D(Basis.IDENTITY, main.level.ground(view[1])))
+		player.look_at(Vector3(view[2].x, player.global_position.y, view[2].z))
+		player._pitch = 0.05
+		player.camera.rotation.x = 0.05
+		await _shot(folder, view[0])
 	player._pitch = -0.4
 	player.camera.rotation.x = -0.4
 	await _shot(folder, "c_neige")
@@ -6165,12 +6333,16 @@ func _mouse(button: MouseButton, node: Node = null) -> void:
 
 ## Les skis se portent à la place des bottes ; sans eux, on marche.
 func _test_skis() -> void:
-	await _open("ski")
+	await _open("ski", false)
 	var level: Node = main.level
 	var player: Player = main.player
 	var loot: Loot = level.loot
 	var feet := Game.GEAR + 3
-	check(await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120) and Game.slots[feet] == Game.SKIS and player.mode == Player.Mode.SKI, "au départ, des skis à la place des bottes")
+	check(Game.items.is_empty() and player.mode == Player.Mode.WALK, "on arrive les mains vides, à pied")
+	var racks := get_tree().get_nodes_in_group("interactable").filter(func(it: Interactable) -> bool: return it.prompt == "Prendre des skis")
+	racks[0].use()
+	await _frames(3)
+	check(await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120) and Game.slots[feet] == Game.SKIS and player.mode == Player.Mode.SKI, "au râtelier du départ, on se sert : des skis à la place des bottes")
 	check(Game.items == [Game.SKIS] and loot.carried(1).size() == 1, "une seule paire")
 	check(Game.fits(Game.SKIS, feet) and not Game.fits(Game.SKIS, Game.GEAR) and Game.fits(Game.SKIS, 4) and Game.fits(Game.SKIS, Game.OFFHAND), "ils vont aux pieds ou dans le sac, pas sur la tête")
 	Game.swap_slots(feet, 5)
@@ -6186,17 +6358,18 @@ func _test_skis() -> void:
 	Game.item_thrown.emit(feet)
 	await _frames(3)
 	check(player.mode == Player.Mode.WALK and loot.held(1, Game.SKIS) < 0 and Game.slots[feet].is_empty(), "jetés, on se retrouve à pied")
-	level._ride()
+	_top()
 	await _frames(2)
-	check(player.mode == Player.Mode.WALK, "le télésiège nous laisse à pied, sans skis")
-	Net.request("skis")
+	await _frames(60)
+	check(loot.held(1, Game.SKIS) < 0, "personne ne m'en rend")
+	level._take_skis()
 	await _frames(2)
-	check(player.mode == Player.Mode.SKI and loot.held(1, Game.SKIS) >= 0, "l'hôte peut en redonner")
-	Net.request("skis")
-	check(loot.carried(1).size() == 1, "mais jamais deux paires")
+	check(player.mode == Player.Mode.SKI and loot.held(1, Game.SKIS) >= 0, "mais le râtelier du départ en a pour tous")
+	level._take_skis()
+	check(loot.carried(1).size() == 1, "jamais deux paires")
 	level._wake_all(3)
-	await _until(func() -> bool: return loot.held(1, Game.SKIS) >= 0, 120)
-	check(player.mode == Player.Mode.SKI and Game.items.count(Game.SKIS) == 1 and loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == Game.SKIS and thing.holder == Loot.LYING).is_empty(), "tout le monde à terre : on repart d'en haut, skis aux pieds")
+	await _frames(5)
+	check(player.mode == Player.Mode.SKI and Game.items.count(Game.SKIS) == 1, "tout le monde à terre : on repart d'en haut, avec ce qu'on avait")
 	var other := _fake_player(player.global_position + Vector3(2, 0, 0))
 	await _frames(2)
 	check(other._figure._loose.all(func(ski: Node3D) -> bool: return ski.visible), "on voit les skis des autres")
@@ -6286,7 +6459,7 @@ func _test_gates() -> void:
 	check(["safe", "levers", "attic", "chest"].all(func(what: String) -> bool: return level.opened.has(what)), "en créatif, un geste ouvre le coffre-fort, les leviers, le grenier et le coffre")
 	check(level.remaining.size() + level.barred.size() == level.LOCKS.size(), "la porte du garage a encore ses planches, son fusible et sa serrure")
 	level._try_exit()
-	check(await _in_phase("descent"), "elle s'ouvre quand même")
+	check(await _in_phase("route"), "elle s'ouvre quand même")
 	await _open("chalet")
 	main.level.santa.active = false
 	var front: Interactable = main.level.front_door
@@ -6296,7 +6469,7 @@ func _test_gates() -> void:
 	check(main.phase == "chalet", "en survie, la porte d'entrée reste verrouillée")
 	Net.creative[1] = true
 	front.use()
-	check(await _in_phase("descent"), "en créatif, elle s'ouvre malgré ses cinq verrous")
+	check(await _in_phase("route"), "en créatif, elle s'ouvre malgré ses cinq verrous")
 	Net.creative.clear()
 
 
@@ -8446,7 +8619,7 @@ func _pod_shots(folder: String) -> void:
 func _paint_shots(folder: String) -> void:
 	main._title()
 	Game.look.assign(Look.DEFAULT)
-	Game.look[Look.FLOWERS] = 1
+	Game.look[Look.HOODIE] = 0x102030
 	Game.look[Look.SKIN] = Look.HIDE
 	Game.look[Look.LUNETTES] = 1
 	main.hud.show_wardrobe()
@@ -8482,7 +8655,18 @@ func _paint_shots(folder: String) -> void:
 		press = press.duplicate()
 		press.pressed = false
 		room._on_view(press)
-	await _shot(folder, "p_coule", 1.5)
+	room.take(true)
+	room._clad.button_pressed = true
+	room.take(true)
+	await _frames(5)
+	for k in 6: # Des fleurs, sur la doudoune et le visage.
+		room._kind = k % 4
+		room.wheel.color = [Color("ff6fae"), Color("ffd23c"), Color("e0202c"), Color("7ad0ff"), Color.WHITE, Color("ff9a2c")][k]
+		var spot := room._under(middle + [Vector2(-70, 0), Vector2(20, 20), Vector2(70, -10), Vector2(-30, 70), Vector2(70, -130), Vector2(-80, -120)][k])
+		if not spot.is_empty():
+			room.plant(spot)
+			room._held = -1
+	await _shot(folder, "p_fleurs", 0.6)
 	room.close()
 	await _shot(folder, "p_porte", 0.8)
 
@@ -8515,7 +8699,7 @@ func _test_ball() -> void:
 	player.place(Transform3D(Basis.IDENTITY, level.ground(Vector3(0.3, 0, -290)) + Vector3.UP * 0.05))
 	await _frames(20)
 	check(player.holding() == Game.BALL and not player._boxes(), "je la tiens en main")
-	check(loot.jars() == [[Game.BALL, 1]], "elle me suit d'une phase à l'autre")
+	check(loot.kept().has([Game.BALL, 1]), "elle me suit d'une phase à l'autre")
 	player._pitch = -0.3
 	player._hurl()
 	await _frames(4)
@@ -8774,25 +8958,46 @@ func _test_atelier() -> void:
 	check(Voice.gape(0.001) == 0.0 and Voice.gape(0.03) > 0.1 and Voice.gape(0.03) < 0.5 and Voice.gape(0.4) == 1.0, "chuchoter entrouvre la bouche, crier l'ouvre en grand")
 	dressed.queue_free()
 	other.queue_free()
-	# Le pinceau : il peint, s'épuise, et laisse une trace qu'on peut annuler.
+	# Le pinceau : tout ce qu'il couvre est de la même couleur, sans transparence.
 	var easel := _easel()
 	var skin := easel.hit(Vector3(0, 1.0, -3), Vector3(0, 0, 1))
 	check(not skin.is_empty(), "le pinceau touche la peau")
 	easel.color = Color.RED
 	easel.touch(skin.position, skin.normal)
-	var full := easel.juice
 	for i in 30:
 		var next := easel.hit(Vector3(sin(i * 0.2) * 0.1, 1.0 - i * 0.003, -3), Vector3(0, 0, 1))
 		if not next.is_empty():
-			easel.drag(next.position, next.normal, 0.016)
+			easel.drag(next.position, next.normal)
 	easel.lift()
-	easel.settle(0.02)
-	check(not easel.image.is_invisible() and easel.juice < full, "il peint, et sa peinture s'épuise")
-	var id := Paints.keep(easel.image)
+	easel.refresh()
+	var shades := {}
+	for y in Easel.SIDE:
+		for x in Easel.SIDE:
+			shades[easel.image.get_pixel(x, y).to_html()] = true
+	check(shades.keys().size() == 2 and shades.has("ff0000ff"), "il peint à 100 %%, sans nuance (%s)" % [shades.keys().slice(0, 4)])
+	# Une fleur se pose, voyage avec la peinture, et suit l'habit qui la porte.
+	var bunch: Array[Array] = [Bouquet.one(8, 3, Vector3(0.1, 0.2, 0.3), Vector3.UP, 1.0, 0.1, 2, Color("ff8800")), Bouquet.one(0, 5, Vector3(0, 0.4, 0), Vector3.BACK, 0.0, 0.05, 0, Color.WHITE)]
+	var id := Paints.keep(easel.image, bunch)
 	check(id > 0 and Paints.texture(id) != null and Paints.number(PackedByteArray([1, 2])) != Paints.number(PackedByteArray([1, 3])), "la peinture a son numéro")
+	var bytes := Paints._mine
+	var again := Bouquet.unpack(bytes.slice(Paints._ends(bytes)))
+	check(Paints._open(bytes) != null and again.size() == 2 and again[0][Bouquet.PART] == 8 and again[0][Bouquet.KIND] == 2 and (again[0][Bouquet.AT] as Vector3).distance_to(Vector3(0.1, 0.2, 0.3)) < 0.001 and again[0][Bouquet.COLOR] == Color("ff8800"), "les fleurs voyagent avec elle")
+	bytes[Paints._ends(bytes) + 4] = 200
+	check(Bouquet.unpack(bytes.slice(Paints._ends(bytes))).size() == 1, "une fleur bancale est laissée de côté")
+	var florid := Look.DEFAULT.duplicate()
+	florid[Look.PAINT] = id
+	var bearer := Hero.create(florid)
+	add_child(bearer)
+	var on_coat: MeshInstance3D = bearer._bunches[0]
+	check(bearer._bunches.size() == 2 and on_coat.visible, "les fleurs sont sur lui")
+	florid[Look.DOUDOUNE] = 0
+	bearer.dye(florid)
+	check(not bearer._bunches[0].visible and bearer._bunches[1].visible, "sans sa doudoune, celle qu'elle portait disparaît")
+	bearer.queue_free()
 	easel.undo()
 	easel.refresh()
 	check(easel.image.is_invisible() and Paints.keep(easel.image) == 0, "on peut annuler")
+	check(Look.clean([0, 1, 1, 1, 0, 0, 1, 1, 2, 3, 4, 1, 5, 77])[Look.PAINT] == 77, "une tenue de la version 24 garde sa peinture")
 	# Le style cartoon et la couleur des boutons.
 	var wheel := ColorWheel.create(200)
 	add_child(wheel)
@@ -8821,3 +9026,166 @@ func _easel() -> Easel:
 	var made := Easel.new(skin, hero._way)
 	hero.queue_free()
 	return made
+
+
+## La carte : le terrain vu d'en haut, les têtes des joueurs, les marqueurs.
+func _test_map() -> void:
+	check(Controls.DEFAULTS.map == [KEY_QUOTELEFT] and Controls.LABELS.has("map"), "« ² » ouvre la carte, et la touche se change")
+	await _open("ski")
+	var player: Player = main.player
+	var map: MapView = main.hud.map
+	MapView.marks.clear()
+	await _press(KEY_QUOTELEFT)
+	await _frames(3)
+	check(map.opened and map.visible and Game.ui_open, "la touche l'ouvre")
+	check(map.to_map(player.global_position).distance_to(map.frame().get_center()) < 3.0 and map.faces.keys() == [1], "elle s'ouvre sur moi : ma tête est au milieu")
+	var other := _fake_player(player.global_position + Vector3(20, 0, -10))
+	Net.online = true
+	Net._awaiting.append(99)
+	Net._looks[99] = Look.DEFAULT
+	await _frames(3)
+	check(map.faces.has(99) and (map.faces[99].position + Vector2.ONE * MapView.HEAD * 0.5).distance_to(map.to_map(other.global_position)) < 2.0, "la tête de l'autre est à sa place")
+	map.faces[99].mouse_entered.emit()
+	check((map.faces[99].material as ShaderMaterial).get_shader_parameter("hot") == 1.0, "survolée, elle a un contour blanc")
+	map.faces[99].mouse_exited.emit()
+	check((map.faces[99].material as ShaderMaterial).get_shader_parameter("hot") == 0.0, "qui s'en va avec la souris")
+	check(map.named.is_empty(), "sans clic, pas de nom")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	map.faces[99].gui_input.emit(click)
+	check(map.named == [99], "un clic montre son nom")
+	var at := map.frame().get_center() + Vector2(-120, 60)
+	var there := map.to_world(at)
+	for down: bool in [true, false]:
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = down
+		press.position = at
+		map._gui_input(press)
+	check(map._my_marks().size() == 1 and map._my_marks()[0][0].distance_to(there) < 0.01, "un clic pose un marqueur")
+	map._zoom(0.5, at)
+	check(map.to_world(at).distance_to(there) < 0.01 and map.span < 80.0, "la molette zoome sous la souris")
+	map.press(at + Vector2(0, -MapView.PIN))
+	check(map._my_marks().is_empty(), "un clic dessus l'enlève")
+	other.invisible = true
+	await _frames(2)
+	check(not map.faces.has(99), "un joueur invisible n'y est pas")
+	Net.vanished[1] = true
+	await _frames(2)
+	check(map.faces.has(99), "sauf pour un joueur en vanish")
+	other.invisible = false
+	Net.vanished.erase(1)
+	Net.vanished[99] = true
+	await _frames(2)
+	check(not map.faces.has(99), "un joueur en vanish non plus")
+	Net.vanished.clear()
+	await _press(KEY_QUOTELEFT)
+	check(not map.opened and not Game.ui_open and map.faces.is_empty(), "la même touche la ferme")
+	other.free()
+	Net._awaiting.clear()
+	Net._looks.erase(99)
+	Net.online = false
+	await _open("chalet")
+	main.level.santa.active = false
+	await _press(KEY_QUOTELEFT)
+	await _frames(3)
+	check(map.opened and map._camera.position.y < main.player.global_position.y + 3.0, "dedans, on voit l'étage où l'on est, sous le plafond")
+	check(main.level.santa.find_children("*", "MeshInstance3D", true, false).all(func(part: MeshInstance3D) -> bool: return part.layers & map._camera.cull_mask == 0 and part.layers & main.player.camera.cull_mask != 0), "le père Fouettard n'y est pas, mais on le voit toujours en vrai")
+	await _press(KEY_ESCAPE)
+	check(not map.opened and not main.hud.menu_open(), "Échap la ferme, sans mettre en pause")
+	await _open("descent")
+	await _press(KEY_QUOTELEFT)
+	await _frames(3)
+	check(map.opened and map.faces.has(1), "dans la descente aussi")
+	map.close()
+
+
+func _map_shots(folder: String) -> void:
+	var map: MapView = main.hud.map
+	var other := _fake_player(main.player.global_position + Vector3(14, 0, -22))
+	Net.online = true
+	Net._awaiting.append(99)
+	Net._looks[99] = Look.DEFAULT
+	map.open()
+	map.press(map.frame().get_center() + Vector2(-160, 40))
+	map.press(map.frame().get_center() + Vector2(130, 90))
+	map.name_of(99)
+	map.span = 90.0
+	await _shot(folder, "k_piste", 0.8)
+	map.faces[99].mouse_entered.emit()
+	map.center = Vector2(0, -330)
+	map.span = 260.0
+	await _shot(folder, "k_village", 0.8)
+	map.close()
+	other.free()
+	Net._awaiting.clear()
+	Net.online = false
+	for place: String in ["chalet", "prison", "descent"]:
+		await _open(place)
+		map.open()
+		await _shot(folder, "k_" + place, 1.2)
+		map.close()
+
+
+## La fuite : la voiture, les jetskis, la motoneige que l'on monte, le deltaplane volé.
+func _test_route() -> void:
+	await _open("route")
+	var level: Node = main.level
+	var player: Player = main.player
+	var garage: Vehicles = level.vehicles
+	await _frames(5)
+	check(level.night and garage.all[1].kind == "Vieille Porsche" and garage.all[1].global_position.distance_to(player.global_position) < 6.0, "la Vieille Porsche attend devant le garage")
+	check(garage.all.values().filter(func(v: Vehicle) -> bool: return v.kind == "Jetski").size() == level.FLEET, "les jetskis attendent dans le village")
+	check(Game.items.is_empty() and level._step == 0, "on arrive sans rien : à nous de tout prendre")
+	garage.all[1].handle.use()
+	await _frames(3)
+	check(player.vehicle == garage.all[1], "on monte dans la voiture")
+	var from: Vector3 = garage.all[1].global_position
+	Input.action_press("forward")
+	await _frames(150)
+	_release()
+	check(garage.all[1].global_position.z - from.z > 15.0, "elle roule vers le village (%.0f m)" % (garage.all[1].global_position.z - from.z))
+	Net.request("leave")
+	await _frames(3)
+	var kits: Array = level.loot.things.filter(func(thing: Dictionary) -> bool: return thing.item == JetBody.KIT)
+	check(kits.size() == level.FLEET, "un kit neige par jetski")
+	var jet: Vehicle = garage.all[3]
+	player.place(Transform3D(Basis.IDENTITY, kits[1].node.global_position + Vector3(0.3, 0.1, 0)))
+	check(await _until(func() -> bool: return Game.items == [JetBody.KIT], 60) and level._step == 1, "on ramasse un kit")
+	Game.selected = Game.slots.find(JetBody.KIT)
+	await _frames(3)
+	jet.handle.use()
+	check(await _until(func() -> bool: return garage.all[3].kind == "Motoneige", 200) and Game.items.is_empty(), "monté sur un jetski, il en fait une motoneige")
+	await _frames(3)
+	check(level._step == 2, "puis il faut un deltaplane")
+	var sled: Vehicle = garage.all[3]
+	sled.global_transform = Transform3D(Basis(Vector3.UP, PI), level.ground(Vector3(0, 0, -40)) + Vector3.UP * 0.3)
+	player.place(Transform3D(Basis.IDENTITY, sled.global_position + Vector3(2, 0.2, 0)))
+	await _frames(3)
+	sled.handle.use()
+	await _frames(3)
+	check(player.vehicle == sled, "on l'enfourche")
+	Input.action_press("forward")
+	await _frames(260)
+	check(player.global_position.z > level.PASS and main.phase == "route", "sans deltaplane, le col ne se passe pas")
+	var thieves := get_tree().get_nodes_in_group("interactable").filter(func(it: Interactable) -> bool: return it.prompt == "Voler un deltaplane")
+	thieves[0].use()
+	await _frames(3)
+	check(Game.slots[Game.GEAR + 1] == Game.GLIDER, "volé dans la remise, il est sur le dos")
+	check(await _until(func() -> bool: return main.phase == "descent", 400), "alors on bascule dans la descente")
+	_release()
+	await _frames(5)
+	check(Game.slots[Game.GEAR + 1] == Game.GLIDER and main.level.loot.held(1, Game.GLIDER) >= 0, "avec ce que l'on portait")
+
+
+func _route_shots(folder: String) -> void:
+	await _open("route")
+	var player: Player = main.player
+	for view: Array in [["r_garage", Vector3(24, 0, -386), Vector3(15, 1, -394)], ["r_jetskis", Vector3(12, 0, -312), Vector3(22, 0.8, -322)], ["r_remise", Vector3(22, 0, -326), Vector3(30, 1.4, -327)], ["r_col", Vector3(3, 0, -22), Vector3(0, 65, 0)]]:
+		var at: Vector3 = main.level.ground(view[1])
+		player.place(Transform3D(Basis.IDENTITY, at))
+		player.look_at(Vector3(view[2].x, player.global_position.y, view[2].z))
+		player._pitch = 0.0
+		player.camera.rotation.x = 0.0
+		await _shot(folder, view[0], 0.6)

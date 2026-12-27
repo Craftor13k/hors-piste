@@ -516,11 +516,11 @@ func _deer(cell: Vector2i) -> Vector3:
 	straw.box(Vector3(1.6, 0.08, 1.4), Vector3(0, 0.04, 0.7), Color("d8b45a"))
 	straw.box(Vector3(1.3, 0.35, 0.4), Vector3(0, 0.3, 0.2), Color("7a553a"))
 	straw.node(self).transform = xf
-	var lp := LowPoly.new()
-	var glow := LowPoly.new()
-	Scenery.reindeer(lp, glow)
-	var deer := _leaf("deer", xf * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0, 0, 0.95)), lp)
-	glow.node(deer, Vector3.ZERO, "glow")
+	var deer := _leaf("deer", xf * Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0, 0, 0.95)), LowPoly.new())
+	var beast := Reindeer.create(false)
+	beast.gait = Reindeer.Gait.STAND
+	beast.scale = Vector3.ONE * 0.72
+	deer.add_child(beast)
 	_gate("deer", xf * Vector3(0, 0.9, 0.9), Vector3(1.9, 1.8, 1.1), xf.basis.get_euler().y)
 	return xf * Vector3(0, 0.62, 0.45)
 
@@ -756,14 +756,14 @@ func ask(sender: int, what: String, args: Array) -> void:
 				if args[0] == "garage" and not Game.fast:
 					await get_tree().create_timer(1.6, false).timeout
 				if is_inside_tree():
-					Net.travel("descent")
+					Net.travel("route")
 
 
 func on_event(sender: int, what: String, args: Array) -> void:
 	super(sender, what, args)
 	match what:
 		"wipe":
-			Game.say("Tu te réveilles dans l'entrée. Tes objets sont restés là où tu es tombé.")
+			Game.say("Tu te réveilles dans l'entrée, avec tout ce que tu portais.")
 		"spotted":
 			Game.say("Il t'a vu. COURS !" if args[0] == Net.me() else "Il poursuit %s !" % Net.title(args[0]))
 		"power":

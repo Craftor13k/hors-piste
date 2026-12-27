@@ -24,6 +24,7 @@ const LABELS := {
 	"hood": "Mettre / enlever la capuche",
 	"second_bag": "Inventaire créatif / sac de conversion",
 	"players": "Liste des joueurs",
+	"map": "Carte",
 	"chat": "Chat",
 	"near_chat": "Chat de proximité",
 	"talk": "Parler (maintenir)",
@@ -57,6 +58,7 @@ const BASE := {
 	"hood": [KEY_EQUAL], # Avec Maj, la touche de gauche donne « _ ».
 	"second_bag": [KEY_TAB],
 	"players": [KEY_P],
+	"map": [KEY_QUOTELEFT], # La touche « ² », sous Échap.
 	"chat": [KEY_T],
 	"near_chat": [KEY_Y],
 	"talk": [], # Le micro s'ouvre tout seul.
@@ -91,7 +93,7 @@ const FRENCH := {
 	-MOUSE_BUTTON_WHEEL_UP: "Molette haut", -MOUSE_BUTTON_WHEEL_DOWN: "Molette bas",
 	-MOUSE_BUTTON_XBUTTON1: "Souris 4", -MOUSE_BUTTON_XBUTTON2: "Souris 5",
 	KEY_SHIFT | RIGHT_SIDE: "Maj droite", KEY_CTRL | RIGHT_SIDE: "Ctrl droite", KEY_ALT | RIGHT_SIDE: "Alt Gr",
-	KEY_SECTION: "<", KEY_MINUS: "-", KEY_EQUAL: "=", KEY_KP_SUBTRACT: "Pavé -",
+	KEY_SECTION: "<", KEY_MINUS: "-", KEY_EQUAL: "=", KEY_KP_SUBTRACT: "Pavé -", KEY_QUOTELEFT: "²",
 }
 
 ## Ne sert que dans l'inventaire : sa touche peut servir à autre chose dehors.

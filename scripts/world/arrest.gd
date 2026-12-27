@@ -128,7 +128,8 @@ func begin(_x: float) -> void:
 	sleigh.visible = true
 	sleigh.rotation = Vector3(0, 0.3, 0)
 	sleigh.position = position + Vector3(-11.5, 0, 15.5)
-	sleigh.get_child(0).visible = false
+	level._sleigh._coach.visible = false
+	level._sleigh.gait(Reindeer.Gait.STAND)
 	at_line = -1
 	_next()
 
