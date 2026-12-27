@@ -7,6 +7,7 @@ var _buttons: Dictionary[String, Button] = {}
 var _help := Label.new()
 var _sliders: Dictionary[String, HSlider] = {}
 var _grid: GridContainer
+var _named: Button ## Mon pseudo au-dessus de ma tête.
 var _mic: Button
 var _details: Button
 var _again: Button ## Relancer le jeu, pour changer de moteur de rendu.
@@ -51,6 +52,13 @@ func setup(make_button: Callable) -> void:
 		Game.save_settings()
 		_show_mic())
 	add_child(_mic)
+	_named = GlowButton.create("Voir mon pseudo en troisième personne", 17, GlowButton.Kind.SWITCH)
+	_named.custom_minimum_size = Vector2(520, 40)
+	_named.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	_named.toggled.connect(func(on: bool) -> void:
+		Game.own_name = on
+		Game.save_settings())
+	add_child(_named)
 	var grid := GridContainer.new()
 	_grid = grid
 	grid.columns = 3
@@ -135,6 +143,7 @@ func _wait_for(action: String) -> void:
 	_grid.visible = not Game.touch
 	_show_mic()
 	_show_details()
+	_named.set_pressed_no_signal(Game.own_name)
 	for property in _sliders:
 		_sliders[property].value = Game.get(property)
 	if Game.touch:

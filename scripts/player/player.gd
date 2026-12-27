@@ -43,6 +43,7 @@ var mode := Mode.WALK
 var camera := Camera3D.new() ## Les yeux : c'est elle qui vise, dans toutes les vues.
 var outer := Camera3D.new() ## Vue à la troisième personne.
 var figure: Figure
+var _tag := NameTag.new() ## Mon pseudo, si je veux le voir.
 var _worn: Array[int] = [] ## Ce que porte figure, pour le comparer à ma tenue.
 var dragging: Corpse
 var reviving: Corpse
@@ -74,7 +75,6 @@ var vehicle: Vehicle
 var seat := 0
 var _on_foot := Mode.WALK ## Mode à reprendre en descendant.
 var _close := false ## En véhicule : vue depuis le siège.
-var _still_look := 0.0 ## Secondes depuis le dernier regard.
 var _heading := 0.0 ## Direction du véhicule à l'image précédente.
 var cold := false ## Active la buée.
 var target: Interactable
@@ -150,12 +150,10 @@ func _ready() -> void:
 	outer.top_level = true
 	outer.near = 0.07
 	outer.far = 1500
-	var skis := LowPoly.new()
-	for side: float in [-0.2, 0.2]:
-		skis.box(Vector3(0.12, 0.04, 2.1), Vector3(side, 0.06, -0.95), Color("1fc7b6"))
-		skis.box(Vector3(0.03, 0.045, 2.0), Vector3(side, 0.062, -0.95), Color("0e6e7a"))
-		skis.box(Vector3(0.12, 0.04, 0.3), Vector3(side, 0.13, -2.12), Color("ff7a1a"), Vector3(0.5, 0, 0))
-	_skis = skis.node(self)
+	_skis = MeshInstance3D.new()
+	_skis.mesh = LowPoly.asset("skis")
+	_skis.position = Vector3(0, 0.03, -0.75)
+	add_child(_skis)
 	_skis.visible = false
 	_spray = Fx.spray(self, 40)
 	add_child(dust)
@@ -163,6 +161,22 @@ func _ready() -> void:
 	_dress()
 	_worn = Net.look(Net.me())
 	_make_arm()
+	_tag.position.y = 2.25
+	_tag.visible = false
+	add_child(_tag)
+	_name_me()
+	Net.roster_changed.connect(_name_me)
+
+
+func _name_me() -> void:
+	_tag.say(Net.title(Net.me()), Look.coat(Net.look(Net.me())).lightened(0.3), Net.is_admin(Net.me()), Net.tier(Net.me()))
+
+
+## Met ou enlève la capuche de mon sweat.
+func toggle_hood() -> void:
+	if (figure as Hero).can_hood() and mode not in [Mode.DOWN, Mode.DEAD]:
+		Game.hooded = not Game.hooded
+		(figure as Hero).hood(Game.hooded)
 
 
 func _make_arm() -> void:
@@ -177,11 +191,9 @@ func _make_arm() -> void:
 func change_clothes() -> void:
 	if figure.down:
 		return # Il l'aura en se relevant.
-	var skis := mode == Mode.SKI
-	figure.queue_free()
-	_dress()
-	figure.show_skis(skis)
 	_worn = Net.look(Net.me())
+	(figure as Hero).dye(_worn)
+	_tag.say(Net.title(Net.me()), Look.coat(_worn).lightened(0.3), Net.is_admin(Net.me()), Net.tier(Net.me()))
 	_arm.queue_free()
 	_make_arm()
 
@@ -189,6 +201,7 @@ func change_clothes() -> void:
 func _dress() -> void:
 	figure = Figure.dressed(Net.look(Net.me()), true)
 	figure.show_skis(false)
+	(figure as Hero).hood(Game.hooded, true)
 	figure.visible = false
 	figure.anchor = func(where: Vector3) -> void:
 		global_position = _floor(where)
@@ -658,7 +671,6 @@ func ride(what: Vehicle, place_index: int) -> void:
 	_heading = what.rotation.y
 	rotation.y = _heading
 	_pitch = -0.1
-	_still_look = 0.0
 	Game.start_tilt(true)
 	var off := "Quitter" if Game.touch else Controls.name_of("crouch")
 	var text := "%s : descendre du véhicule." % off
@@ -666,6 +678,8 @@ func ride(what: Vehicle, place_index: int) -> void:
 		text = "Incline le téléphone pour tourner, joystick pour avancer.\n" + text
 	if seat == 0 and what.flies():
 		text += "\n%s et %s : hauteur." % (["Monter", "Baisser"] if Game.touch else [Controls.name_of("jump"), Controls.name_of("run")])
+	if seat == 0 and what.beams:
+		text += "\n%s : phares." % ("Phares" if Game.touch else Controls.name_of("lights"))
 	if seat == 0 and what.armed():
 		text += "\n%s : tirer." % ("Tirer" if Game.touch else Controls.name_of("hit"))
 	Game.say(text)
@@ -730,12 +744,6 @@ func _ride(dt: float) -> void:
 	velocity = vehicle.velocity
 	rotation.y += angle_difference(_heading, vehicle.rotation.y)
 	_heading = vehicle.rotation.y
-	# Sans toucher au regard, la caméra revient derrière le véhicule.
-	_still_look += dt
-	if _still_look > 1.2 and absf(vehicle.speed) > 2.0:
-		rotation.y = lerp_angle(rotation.y, _heading, minf(1.0, 2.5 * dt))
-		_pitch = lerpf(_pitch, -0.12, minf(1.0, 2.0 * dt))
-		camera.rotation.x = _pitch
 	camera.position.y = 1.68 * vehicle.fit() if vehicle.spec.has("car") else 1.55
 	_widen = absf(vehicle.speed) * 0.5
 	_shaker.rumble(minf(1.0, absf(vehicle.speed) / 28.0) * (1.0 if vehicle.spec.has("loud") else 0.45))
@@ -1037,6 +1045,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if now - _last_forward < DOUBLE_TAP and mode == Mode.WALK:
 			_dart = true
 		_last_forward = now
+	if event.is_action_pressed("hood") and not event.is_echo():
+		toggle_hood()
 	if event is InputEventMouseMotion and Game.aiming():
 		_glance((event as InputEventMouseMotion).relative)
 	elif mode == Mode.RIDE:
@@ -1044,6 +1054,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_off()
 		elif event.is_action_pressed("hit") and (Game.touch or Game.aiming()):
 			_fire()
+		elif event.is_action_pressed("lights") and not event.is_echo():
+			if seat == 0 and vehicle and vehicle.beams:
+				Net.request("beam", [vehicle.id, not vehicle.beams.on])
 		elif event.is_action_pressed("view"):
 			_close = not _close
 	elif event.is_action_pressed("interact"):
@@ -1198,8 +1211,6 @@ func _glance(move: Vector2) -> void:
 func _look(delta: Vector2) -> void:
 	if mode == Mode.FROZEN:
 		return
-	if delta != Vector2.ZERO:
-		_still_look = 0.0
 	if scoped:
 		delta *= 1.3 / power
 	elif Game.held("zoom"):
@@ -1273,7 +1284,7 @@ func _physics_process(dt: float) -> void:
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
 		var facing := bench.global_rotation.y if mode == Mode.SIT and is_instance_valid(bench) else rotation.y
-		var state := [global_position, facing, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5) | (dash.kind << 6), _carried()]
+		var state := [global_position, facing, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5) | (dash.kind << 6) | (int(Game.hooded and (figure as Hero).can_hood()) << 8), _carried()]
 		if vehicle and seat == 0:
 			state.append([vehicle.id, vehicle.global_position, vehicle.rotation, vehicle.speed, vehicle.aim])
 		Net.send_state(state)
@@ -1346,7 +1357,7 @@ func _place_outer(dt: float) -> void:
 			figure.headless(driving and not third)
 			vehicle.from_inside(not third)
 		if mode == Mode.SKI:
-			figure.pose(0.0, -0.5)
+			figure.ski(dt, ski_speed > 2.0 and Game.held("back"))
 		elif mode == Mode.RIDE:
 			figure.pose(1.2, 1.1)
 		elif mode == Mode.SIT:
@@ -1362,6 +1373,8 @@ func _place_outer(dt: float) -> void:
 			figure.global_basis = Basis(Vector3.UP, bench.global_rotation.y)
 		elif dash.kind == Dash.NONE:
 			figure.lie(dt, skid.on, crouching, Figure.along(get_real_velocity(), global_rotation.y))
+	(figure as Hero).mouth = Net.voice.mouth(Net.me())
+	_tag.visible = Game.own_name and third and not crouching and mode not in [Mode.DOWN, Mode.DEAD]
 	figure.fade(unseen())
 	figure.carry(holding_in(Game.selected), holding_in(Game.OFFHAND))
 	figure.aim = _pitch
@@ -1690,6 +1703,8 @@ func _find_target() -> void:
 				best = it
 	target = best
 	var text := "Lâcher le corps" if dragging else (best.prompt if best else "")
+	if best and best.get_parent() is Vehicle and (best.get_parent() as Vehicle).takes_kit():
+		text = "Installer le kit neige"
 	if not text_sit.is_empty():
 		text = text_sit
 	if _swarm() >= 0:

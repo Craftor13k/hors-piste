@@ -152,7 +152,7 @@ static func extra(node: Node3D) -> void:
 
 
 static func _show(node: Node3D) -> void:
-	var on := Game.quality != Mode.LOW
+	var on := Game.quality != Mode.LOW and (Game.cartoon or not node is Ink)
 	node.visible = on
 	node.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 	if node is SunShafts:

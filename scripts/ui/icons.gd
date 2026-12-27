@@ -95,6 +95,12 @@ static func paint(on: Control, item: String, box: Rect2) -> void:
 					on.draw_circle(c + spot, 2.4, Fireflies.GLOW)
 		_ when Things.has(item):
 			Things.icon(on, item, c)
+		JetBody.KIT:
+			on.draw_line(c + Vector2(-9, 2), c + Vector2(12, 2), Color("14171d"), 15.0, true)
+			for x: float in [-9.0, -2.0, 5.0, 12.0]:
+				on.draw_circle(c + Vector2(x, 2), 3.6, Color("2f7df0"))
+			on.draw_polyline([c + Vector2(-22, 9), c + Vector2(-18, 14), c + Vector2(2, 14)], Color("2f7df0"), 4.0, true)
+			on.draw_line(c + Vector2(-10, 13), c + Vector2(-3, -10), Color("9aa2ad"), 3.0, true)
 		_ when Game.VEHICLES.has(item):
 			_vehicle(on, item, c)
 		_:
@@ -114,6 +120,16 @@ static func _vehicle(on: Control, item: String, c: Vector2) -> void:
 			on.draw_polyline([c + Vector2(14, 10), c + Vector2(8, -8), c + Vector2(13, -12)], Color("9aa2ad"), 3.0, true)
 			on.draw_line(c + Vector2(-13, -6), c + Vector2(-3, -6), Color("e7d8bd"), 4.0, true)
 			rims.call([-14.0, 14.0], 7.5)
+		"Jetski", "Motoneige":
+			var up := 0.0 if item == "Jetski" else -5.0
+			on.draw_colored_polygon([c + Vector2(-23, 3 + up), c + Vector2(-10, -4 + up), c + Vector2(20, -2 + up), c + Vector2(20, 5 + up), c + Vector2(14, 10 + up), c + Vector2(-12, 10 + up)], Color("2f7df0"))
+			on.draw_line(c + Vector2(-20, 6 + up), c + Vector2(19, 6 + up), Color("20242c"), 4.0, true)
+			on.draw_line(c + Vector2(0, -6 + up), c + Vector2(17, -7 + up), Color("20242c"), 5.0, true)
+			on.draw_polyline([c + Vector2(-7, -4 + up), c + Vector2(-4, -12 + up), c + Vector2(1, -12 + up)], Color("9aa2ad"), 3.0, true)
+			if item == "Motoneige":
+				on.draw_line(c + Vector2(2, 11), c + Vector2(17, 11), Color("14171d"), 9.0, true)
+				on.draw_line(c + Vector2(-22, 14), c + Vector2(-5, 14), Color("2f7df0"), 3.5, true)
+				on.draw_line(c + Vector2(-13, 13), c + Vector2(-9, 5), Color("9aa2ad"), 2.5, true)
 		"Tank":
 			on.draw_line(c + Vector2(-2, -8), c + Vector2(22, -10), Color("39424e"), 4.0, true)
 			on.draw_rect(Rect2(c + Vector2(-10, -13), Vector2(17, 10)), Color("6f7f4a"))

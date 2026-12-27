@@ -11,7 +11,7 @@ const SCRIPT: Array[Array] = [
 	[4.2, "« … Je vois. Retirez-lui les menottes. »", "secret"],
 	[4.4, "« Et passez-les plutôt à ceux-là. »", "nous"],
 	[6.4, "« Vous dites peut-être vrai. Mais je préfère croire le Père Noël :\nmoi, je veux continuer d'avoir des cadeaux. »", "chef"],
-	[5.6, "« Emmenez-les. En prison. »", "depart"],
+	[11.0, "« Emmenez-les. En prison. »", "depart"],
 ]
 ## Plans de caméra, dans le repère de la scène : [de, vers, ce qu'on regarde].
 const SHOTS := {
@@ -20,9 +20,16 @@ const SHOTS := {
 	"secret": [Vector3(-3.6, 1.8, 6.2), Vector3(-4.3, 1.75, 6.9), Vector3(-6.3, 1.6, 9)],
 	"nous": [Vector3(3.4, 2.0, 6.5), Vector3(2.4, 1.9, 7.2), Vector3(0, 1.2, 12)],
 	"chef": [Vector3(0.9, 1.75, 11.4), Vector3(0.7, 1.7, 11.0), Vector3(-0.1, 1.55, 8)],
-	"depart": [Vector3(5.0, 2.4, 6.0), Vector3(5.0, 3.6, 7.0), Vector3(8, 1.2, -12)],
+	"depart": [Vector3(4.4, 1.9, -4.6), Vector3(4.9, 1.6, -5.6), Vector3(9, 1.1, 2)],
 }
-const NAVY := Color("1c2947")
+## Dans une voiture, capot vers -Z : les deux policiers devant, puis nous sur la banquette.
+const PLACES := [Vector3(-0.48, 0.86, -0.12), Vector3(0.48, 0.86, -0.12), Vector3(-0.62, 0.86, 0.95), Vector3(0.62, 0.86, 0.95), Vector3(0, 0.86, 0.95)]
+const DOORS: Array[String] = ["Porte_AV_G", "Porte_AV_D", "Porte_AR_G", "Porte_AR_D", "Porte_AR_G"]
+const BEHIND := 3 ## Prisonniers par voiture.
+const HEADLAMPS: Array[Vector3] = [Vector3(-0.85, 0.85, -3.1), Vector3(0.85, 0.85, -3.1)]
+const TAIL: Array[Vector3] = [Vector3(-0.85, 0.95, 3.1), Vector3(0.85, 0.95, 3.1)]
+const SHUT := 6.2 ## Les portières se referment…
+const LEAVE := 7.0 ## … et l'on s'en va.
 
 var level: Node3D
 var at_line := -1 ## Réplique en cours dans SCRIPT, -1 avant et après.
@@ -31,8 +38,10 @@ var _cops: Array[Figure] = []
 var _chief: Figure
 var _santa: Figure
 var _us: Array[Figure] = []
-var _van: Node3D
-var _lamps: Array[MeshInstance3D] = []
+var _van: CarBody ## Celle qui m'emmène, si je suis des trois premiers.
+var _fleet: Array[CarBody] = []
+var _aboard: Array[Figure] = [] ## Ceux qui sont déjà assis.
+var _fast := 0.0
 var _lights: Array[OmniLight3D] = []
 var _cuffed: Array[Figure] = []
 var _clock := 0.0
@@ -46,17 +55,17 @@ func _ready() -> void:
 	for i in 40:
 		road.box(Vector3(0.2, 0.12, 3.0), Vector3(6, -0.02, -4.0 - i * 8.0), Color("d9dee8"))
 	road.node(self)
-	_car(Vector3(-4.6, 0, 0), PI / 2 + 0.12)
-	_car(Vector3(3.6, 0, 0.4), PI / 2 - 0.15)
-	_van = _car(Vector3(8.5, 0, -5), 0.0)
-	for spot: Vector3 in [Vector3(-6.0, 0, -1.7), Vector3(-3.2, 0, -1.8), Vector3(2.6, 0, -1.5), Vector3(5.2, 0, -1.6)]:
-		var cop := Figure.police()
+	_van = _car(Vector3(9.4, 0, 2), 0.0)
+	_car(Vector3(0.6, 0, 0.2), PI / 2 - 0.15)
+	_car(Vector3(-8.0, 0, 0), PI / 2 + 0.12)
+	for spot: Vector3 in [Vector3(-7.0, 0, -2.2), Vector3(-4.2, 0, -2.2), Vector3(0.6, 0, -2.2), Vector3(3.2, 0, -2.0)]:
+		var cop := Folk.create(Folk.COPS[_cops.size() % 2])
 		add_child(cop)
 		cop.position = spot
 		cop.rotation.y = PI
 		cop.grip(_pistol())
 		_cops.append(cop)
-	_chief = Figure.police(true)
+	_chief = Folk.create("policier")
 	add_child(_chief)
 	_chief.position = Vector3(-0.5, 0, -1.2)
 	_chief.rotation.y = PI
@@ -64,49 +73,22 @@ func _ready() -> void:
 
 
 ## Une voiture de police, son capot vers -Z.
-func _car(at: Vector3, yaw: float) -> Node3D:
-	var body := Node3D.new()
-	add_child(body)
-	body.position = at
-	body.rotation.y = yaw
-	var lp := LowPoly.new()
-	_shape_car(lp)
-	lp.node(body)
-	for k in 2:
-		var lamp := LowPoly.new()
-		lamp.box(Vector3(0.5, 0.16, 0.26), Vector3(-0.3 + k * 0.6, 1.62, 0.25), Color("3f7dff") if k == 0 else Color("ff3b30"))
-		_lamps.append(lamp.node(body, Vector3.ZERO, "glow"))
-	var front := LowPoly.new()
-	for side: float in [-0.6, 0.6]:
-		front.box(Vector3(0.34, 0.16, 0.05), Vector3(side, 0.62, -2.14), Color("fff3c4"))
-	front.node(body, Vector3.ZERO, "glow")
+func _car(at: Vector3, yaw: float) -> CarBody:
+	var car := CarBody.create(CarBody.POLICE)
+	add_child(car)
+	car.position = at
+	car.rotation.y = yaw
+	var beams := Beams.create(HEADLAMPS, TAIL)
+	car.add_child(beams)
+	beams.on = true
 	var light := OmniLight3D.new()
-	light.position = Vector3(0, 2.4, 0.2)
+	light.position = Vector3(0, 2.8, 0.2)
 	light.omni_range = 16
 	light.light_energy = 3.0
-	body.add_child(light)
+	car.add_child(light)
 	_lights.append(light)
-	return body
-
-
-static func _shape_car(lp: LowPoly) -> void:
-	var white := Color("eef2f8")
-	var dark := Color("1b1f29")
-	var glass := Color("33445f")
-	lp.box(Vector3(1.86, 0.5, 4.3), Vector3(0, 0.56, 0), NAVY)
-	lp.box(Vector3(1.88, 0.34, 2.1), Vector3(0, 0.62, 0.2), white)
-	lp.box(Vector3(1.7, 0.16, 1.2), Vector3(0, 0.86, -1.45), NAVY.lightened(0.08), Vector3(0.05, 0, 0))
-	lp.box(Vector3(1.66, 0.62, 2.0), Vector3(0, 1.12, 0.35), glass)
-	lp.box(Vector3(1.6, 0.1, 1.7), Vector3(0, 1.47, 0.35), white)
-	for side: float in [-0.8, 0.8]:
-		for z: float in [-0.62, 0.35, 1.32]:
-			lp.box(Vector3(0.1, 0.62, 0.1), Vector3(side, 1.12, z), NAVY)
-		for z: float in [-1.35, 1.35]:
-			lp.cyl(0.36, 0.36, 0.26, Vector3(side * 1.08, 0.36, z), dark, 10, Vector3(0, 0, PI / 2))
-			lp.cyl(0.17, 0.17, 0.28, Vector3(side * 1.08, 0.36, z), Color("9aa2ad"), 8, Vector3(0, 0, PI / 2))
-	lp.box(Vector3(1.9, 0.18, 0.2), Vector3(0, 0.42, -2.12), dark)
-	lp.box(Vector3(1.9, 0.18, 0.2), Vector3(0, 0.42, 2.12), dark)
-	lp.box(Vector3(1.2, 0.08, 0.3), Vector3(0, 1.54, 0.25), dark)
+	_fleet.append(car)
+	return car
 
 
 static func _pistol() -> MeshInstance3D:
@@ -124,8 +106,9 @@ func _process(dt: float) -> void:
 	var view := get_viewport().get_camera_3d()
 	visible = view != null and view.global_position.z < Slope.FLAT + 400.0
 	var blue := fmod(_clock, 0.7) < 0.35
-	for i in _lamps.size():
-		_lamps[i].visible = (i % 2 == 0) == blue
+	for car in _fleet:
+		for i in car.sirens.size():
+			car.sirens[i].visible = (i % 2 == 0) == blue
 	for light in _lights:
 		light.light_color = Color("4a7dff") if blue else Color("ff4538")
 
@@ -182,7 +165,7 @@ func step(dt: float, camera: Camera3D) -> void:
 	camera.global_position = to_global((shot[0] as Vector3).lerp(shot[1], part))
 	var look: Vector3 = shot[2]
 	if line[2] == "depart":
-		look = look.lerp(_van.position + Vector3.UP, 0.8)
+		look = _van.position + Vector3.UP * 1.1
 	camera.look_at(to_global(look))
 	camera.fov = 55.0
 
@@ -190,6 +173,8 @@ func step(dt: float, camera: Camera3D) -> void:
 func _play(dt: float) -> void:
 	var aiming := at_line <= 1
 	for i in _cops.size():
+		if at_line == 6 and i < _escorts() * 2:
+			continue # Ils nous emmènent : voir _take_away.
 		var cop := _cops[i]
 		var goal := cop.position
 		var toward := Vector3(0, 0, 12)
@@ -226,15 +211,59 @@ func _play(dt: float) -> void:
 		var one := _us[i]
 		if at_line < 6:
 			one.pose(0.0, 2.9 if at_line < 4 else 0.0) # Les mains en l'air.
-		else:
-			one.visible = _time < 0.1
+	if at_line == 6:
+		_take_away(dt)
+		return
 	for one in _cuffed:
 		one.cuff()
-	if at_line == 6:
-		for i in _cops.size():
-			_cops[i].visible = i % 2 == 0
-		_van.position.x = move_toward(_van.position.x, 6.0, 1.5 * dt)
-		_van.position.z -= clampf(_time * 7.0, 0.0, 22.0) * dt
+
+
+## Combien de voitures il faut pour nous emmener.
+func _escorts() -> int:
+	return mini(ceili(_us.size() / float(BEHIND)), 2)
+
+
+## Chacun rejoint sa portière et s'assied : deux policiers à l'avant, nous à l'arrière.
+func _take_away(dt: float) -> void:
+	var used := _escorts()
+	for k in used:
+		var car := _fleet[k]
+		var riders: Array[Figure] = [_cops[k * 2], _cops[k * 2 + 1]]
+		for i in range(k * BEHIND, _us.size() if k == used - 1 else (k + 1) * BEHIND):
+			riders.append(_us[i])
+		var ajar := smoothstep(0.6, 1.5, _time) * (1.0 - smoothstep(SHUT, SHUT + 0.6, _time))
+		for door in DOORS:
+			car.open(door, ajar)
+		for i in riders.size():
+			var one := riders[i]
+			var place := mini(i, PLACES.size() - 1)
+			if one not in _aboard:
+				var side := signf((PLACES[place] as Vector3).x) if place < 4 else -1.0
+				var door := car.transform * Vector3(side * 1.75, 0, PLACES[place].z + 0.35)
+				if _time < SHUT - 0.3 and _stroll(one, door, car.position, dt):
+					continue
+				if _time < 1.5 + 0.35 * place: # Un à la fois, par des portières ouvertes.
+					one.walk(dt, 0.0)
+					continue
+				_aboard.append(one)
+				one.reparent(car)
+				one.visible = i < PLACES.size() # Au-delà, il n'y a plus de place où les montrer.
+			_sit(one, car, place)
+		if _time > LEAVE:
+			_fast = minf(_fast + 5.0 * dt / used, 24.0)
+			car.rotation.y = move_toward(car.rotation.y, 0.0, _fast * dt / 5.0) # Vers la route.
+			var ahead := -car.basis.z
+			car.position += ahead * _fast * dt
+			car.roll(_fast * dt, 0.0, dt)
+
+
+func _sit(one: Figure, car: CarBody, place: int) -> void:
+	var small := 0.64 if one is Hero else 1.0
+	one.scale = Vector3.ONE * small
+	one.rotation = Vector3.ZERO
+	one.position = PLACES[place] + Vector3.DOWN * (0.84 * small if one is Hero else (one as Folk).seat_height())
+	one.board(car, Transform3D(Basis.from_scale(one.scale), one.position), place == 0)
+	one.pose(1.35, 0.9 if place == 0 else 0.35)
 
 
 ## Marche jusque-là, puis se tourne. Faux une fois arrivé.

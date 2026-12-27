@@ -34,6 +34,19 @@ const KINDS := {
 	"Tank": {"move": Move.ROAD, "tracks": true, "top": 12.0, "pull": 7.0, "turn": 1.2, "size": Vector3(2.5, 2.1, 4.6), "seats": [Vector3(0, 1.75, 0.5), Vector3(0, 1.4, 1.95)],
 		"wheels": [[Vector3(-1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(-1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 1.5), 0.3, 0.46],
 			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "loud": true},
+	"Jetski": {"move": Move.ROAD, "car": "jet", "top": 11.0, "pull": 5.0, "turn": 1.5, "size": Vector3(1.2, 1.3, 3.0), "seats": [Vector3(0, 0.91, 0.3), Vector3(0, 0.95, 0.92)], "wheels": [], "loud": true},
+	"Motoneige": {"move": Move.ROAD, "car": "jet", "top": 27.0, "pull": 11.0, "turn": 1.8, "size": Vector3(1.7, 2.0, 3.2), "seats": [Vector3(0, 1.57, 0.3), Vector3(0, 1.61, 0.92)], "wheels": [], "loud": true},
+}
+## Où sont les phares, et les feux arrière : à droite, puis en miroir si le premier nombre
+## n'est pas nul. Un cheval et un dauphin n'en ont pas.
+const LAMPS := {
+	"Moto": [Vector3(0, 0.88, -0.76), Vector3(0, 0.84, 1.05)], "Vélo": [Vector3(0, 1.0, -0.76), Vector3(0, 0.62, 0.9)],
+	"Car": [Vector3(0.85, 0.85, -4.2), Vector3(0.9, 0.9, 4.2)], "Bateau": [Vector3(0.3, 0.95, -2.3), Vector3(0.6, 0.8, 2.4)],
+	"Avion": [Vector3(0, 0.95, -2.8), Vector3(0, 1.1, 3.1)], "Hélicoptère": [Vector3(0, 0.6, -1.9), Vector3(0, 1.5, 3.4)],
+	"Sous-marin": [Vector3(0.35, 0.8, -2.3), Vector3(0, 1.0, 2.4)], "Tank": [Vector3(0.95, 0.95, -2.3), Vector3(0.95, 0.95, 2.3)],
+	"Ancienne Porsche": [Vector3(0.68, 0.86, -2.45), Vector3(0.7, 0.75, 2.6)], "Ferrari 458 Italia": [Vector3(0.82, 0.76, -2.35), Vector3(0.75, 0.92, 2.75)],
+	"Ferrari F40": [Vector3(0.72, 0.62, -2.5), Vector3(0.7, 0.8, 2.7)], "Lamborghini Huracan": [Vector3(0.86, 0.66, -2.45), Vector3(0.75, 0.82, 2.7)],
+	"Porsche 911": [Vector3(0.78, 0.8, -2.4), Vector3(0.75, 0.82, 2.65)], "Jetski": [Vector3(0, 0.71, -1.36), Vector3(0.3, 0.75, 1.42)], "Motoneige": [Vector3(0, 1.37, -1.36), Vector3(0.3, 1.41, 1.42)],
 }
 const CABIN := 0.66 ## Taille d'un joueur assis dans une voiture : deux grosses têtes côte à côte.
 const TURRET := Vector3(0, 1.2, 0.3) ## Axe de la tourelle du tank.
@@ -51,6 +64,7 @@ var health := 100.0:
 		_show_health()
 var aim := Vector2.ZERO ## Tourelle : rotation et hauteur du canon.
 var _car: CarBody ## Pour les voitures, dont le modèle est un fichier.
+var beams: Beams ## Ses phares, null s'il n'en a pas.
 var _turret: Node3D
 var _barrel: Node3D
 var _bar: Sprite3D
@@ -122,7 +136,7 @@ func _ready() -> void:
 	var lit := LowPoly.new()
 	var glow := LowPoly.new()
 	if spec.has("car"):
-		_car = CarBody.create(kind)
+		_car = JetBody.make(kind == JetBody.SLED) if spec.car is String else CarBody.create(kind)
 		_model.add_child(_car)
 	else:
 		build(kind, lit, glow)
@@ -134,8 +148,17 @@ func _ready() -> void:
 		_wheel(lp, Vector3.ZERO, wheel[1], wheel[2])
 		_turning.append([lp.node(_model, wheel[0]), wheel[1]])
 	_moving_parts()
+	if LAMPS.has(kind):
+		var both := [[], []].map(func(_i: Array) -> Array[Vector3]: return [] as Array[Vector3])
+		for i in 2:
+			var at: Vector3 = LAMPS[kind][i]
+			both[i].append(at)
+			if at.x > 0.0:
+				both[i].append(at * Vector3(-1, 1, 1))
+		beams = Beams.create(both[0], both[1])
+		_model.add_child(beams)
 	var size: Vector3 = spec.size
-	handle = Interactable.create(self, Vector3(0, size.y / 2 + 0.1, 0), "", func() -> void: Net.request("ride", [id]), 5.0, size + Vector3.ONE * 0.3)
+	handle = Interactable.create(self, Vector3(0, size.y / 2 + 0.1, 0), "", func() -> void: Net.request("fit" if takes_kit() else "ride", [id]), 5.0, size + Vector3.ONE * 0.3)
 	_label_handle()
 	if health < 100.0:
 		_show_health()
@@ -231,6 +254,11 @@ func set_rider(seat: int, peer: int) -> void:
 	_label_handle()
 
 
+## J'ai le kit neige en main, devant un jetski que personne ne monte.
+func takes_kit() -> bool:
+	return kind == JetBody.JET and empty() and JetBody.KIT in [Game.slots[Game.selected], Game.slots[Game.OFFHAND]]
+
+
 func _label_handle() -> void:
 	handle.prompt = ("Monter : %s" if riders.has(0) else "Complet : %s") % kind
 
@@ -248,7 +276,7 @@ func from_inside(on: bool) -> void:
 
 ## La taille de ceux qui sont à bord : tête et bonnet tiennent sous le toit.
 func fit() -> float:
-	return CABIN if spec.has("car") else 1.0
+	return CABIN if spec.get("car") is bool else (0.9 if spec.has("car") else 1.0)
 
 
 ## Assoit ce personnage à cette place : à sa taille, et les mains sur le volant.
@@ -327,7 +355,7 @@ func _lean(dt: float, steer: float, floored: bool) -> void:
 	elif flies():
 		nose = clampf(velocity.y / maxf(8.0, absf(speed)), -0.6, 0.6) - (speed * 0.012 if kind == "Hélicoptère" else 0.0)
 	rotation.x = lerpf(rotation.x, nose, minf(1.0, 8.0 * dt))
-	var bank := 0.55 if spec.move == Move.PLANE else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else (0.05 if _car else 0.12))
+	var bank := 0.55 if spec.move == Move.PLANE else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else (0.16 if _car is JetBody else (0.05 if _car else 0.12)))
 	if spec.move == Move.PLANE and floored:
 		bank = 0.0
 	rotation.z = lerpf(rotation.z, -steer * bank * clampf(absf(speed) / 6.0, 0.0, 1.0), minf(1.0, 5.0 * dt))

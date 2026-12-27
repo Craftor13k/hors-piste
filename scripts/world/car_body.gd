@@ -5,8 +5,14 @@ extends Node3D
 ## sert aussi.
 
 const OLD := "Ancienne Porsche"
-const FILES := {OLD: "porsche_ancienne", "Ferrari 458 Italia": "ferrari_458", "Ferrari F40": "ferrari_f40", "Lamborghini Huracan": "huracan", "Porsche 911": "porsche_911"}
-const PAINTS := {OLD: Color("d8231c"), "Ferrari 458 Italia": Color("d8342c"), "Ferrari F40": Color("c8202a"), "Lamborghini Huracan": Color("f2c414"), "Porsche 911": Color("26406e")}
+const WRECK := "Vieille Porsche" ## Celle que l'on répare dans le garage du chalet.
+const POLICE := "Voiture de police"
+const FILES := {WRECK: "porsche_vieille", POLICE: "voiture_police", OLD: "porsche_ancienne", "Ferrari 458 Italia": "ferrari_458", "Ferrari F40": "ferrari_f40", "Lamborghini Huracan": "huracan", "Porsche 911": "porsche_911"}
+const PAINTS := {WRECK: Color("a03a26"), POLICE: Color("1c2947"), OLD: Color("d8231c"), "Ferrari 458 Italia": Color("d8342c"), "Ferrari F40": Color("c8202a"), "Lamborghini Huracan": Color("f2c414"), "Porsche 911": Color("26406e")}
+const PAINTWORK: Array[String] = ["Carrosserie", "Vielle Porsche"] ## Ce qui porte l'image, le reste est uni.
+## Ce qui s'ouvre : l'axe de sa charnière, et son angle grand ouvert.
+const HINGES := {"Capot_avant": [Vector3.RIGHT, 0.98], "Capot_moteur": [Vector3.RIGHT, -1.1], "Trappe_essence": [Vector3.BACK, -1.4],
+	"Porte_AV_G": [Vector3.UP, -1.01], "Porte_AV_D": [Vector3.UP, 1.01], "Porte_AR_G": [Vector3.UP, -0.96], "Porte_AR_D": [Vector3.UP, 0.96]}
 const LOCK := 0.5 ## Angle des roues avant, volant à fond, en radians…
 const WHEEL := 1.9 ## … et du volant.
 const GRIP := 0.6 ## Au-delà, les mains glissent sur le volant.
@@ -15,6 +21,8 @@ const GLASS := Color(0.41, 0.52, 0.6, 0.2)
 static var _shapes: Dictionary[String, Mesh] = {}
 static var _glass: StandardMaterial3D
 
+var sirens: Array[MeshInstance3D] = [] ## Le bleu, puis le rouge.
+var _named: Dictionary[String, MeshInstance3D] = {}
 var steer := 0.0 ## De -1, à gauche, à 1, à droite.
 var _wheels: Array[Array] = [] ## [nœud, rayon, vrai si elle pivote]
 var _roll := 0.0
@@ -34,28 +42,37 @@ static func create(what: String) -> CarBody:
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		var name := str(part.name)
 		part.visibility_range_end = 90.0 if Game.low_quality else 200.0
-		if name == "Vitres":
+		car._named[name] = part
+		if name == "Vitres" or name.ends_with("_vitre"):
 			part.material_override = glass()
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			continue
 		var from := part.mesh
 		part.mesh = _plain(file + name, from)
 		part.set_surface_override_material(0, LowPoly.material())
-		if name == "Corps":
-			for i in from.get_surface_count():
-				if from.surface_get_material(i).resource_name.begins_with("Carrosserie"):
-					var shell := MeshInstance3D.new()
-					shell.mesh = _paintwork(file, from, i)
-					shell.material_override = LowPoly.cloth("res://assets/%s.jpg" % file)
-					shell.visibility_range_end = part.visibility_range_end
-					part.add_child(shell)
+		for i in from.get_surface_count():
+			var stuff := from.surface_get_material(i).resource_name
+			if stuff.begins_with("Rampe_LED"): # Les gyrophares, que l'on allume et éteint.
+				var lamp := MeshInstance3D.new()
+				lamp.mesh = _paintwork(file + stuff, from, i)
+				lamp.material_override = _led(stuff.ends_with("Bleue"))
+				lamp.scale = Vector3.ONE * 1.004
+				part.add_child(lamp)
+				car.sirens.append(lamp)
+			if PAINTWORK.any(func(word: String) -> bool: return stuff.begins_with(word)):
+				var shell := MeshInstance3D.new()
+				shell.mesh = _paintwork(file + name, from, i)
+				shell.material_override = LowPoly.cloth("res://assets/%s.jpg" % file)
+				shell.visibility_range_end = part.visibility_range_end
+				part.add_child(shell)
+				if name == "Corps":
 					car._inside = MeshInstance3D.new()
 					car._inside.mesh = _lining(file, from, i)
 					car._inside.material_override = LowPoly.material()
 					car._inside.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					car._inside.visible = false
 					part.add_child(car._inside)
-		elif name == "Volant":
+		if name == "Volant":
 			car._hoop = part
 			car._rest = part.basis
 			car._size = part.mesh.get_aabb().size
@@ -66,7 +83,7 @@ static func create(what: String) -> CarBody:
 
 static func _plain(key: String, from: Mesh) -> Mesh:
 	if not _shapes.has(key):
-		_shapes[key] = LowPoly.repaint(from, "Carrosserie")
+		_shapes[key] = LowPoly.repaint(from, "Vielle Porsche" if key.begins_with(FILES[WRECK]) else "Carrosserie")
 	return _shapes[key]
 
 
@@ -109,6 +126,31 @@ static func _lining(file: String, from: Mesh, surface: int) -> Mesh:
 		one.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		_shapes[key] = one
 	return _shapes[key]
+
+
+static func _led(blue: bool) -> StandardMaterial3D:
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color("4a86ff") if blue else Color("ff3b30")
+	return glow
+
+
+## Un morceau de la voiture, null si elle n'en a pas de ce nom.
+func part(name: String) -> MeshInstance3D:
+	return _named.get(name)
+
+
+## Où se pose une pièce : un repère du modèle.
+func pose(name: String) -> Transform3D:
+	return (find_child(name, true, false) as Node3D).transform
+
+
+## Ouvre un capot, une trappe ou une portière : 0 fermé, 1 grand ouvert.
+func open(name: String, much: float) -> void:
+	var hinge: Array = HINGES[name]
+	for piece: String in [name, name + "_vitre"]:
+		if _named.has(piece):
+			_named[piece].basis = Basis(hinge[0], hinge[1] * much)
 
 
 ## Je suis dedans, et je regarde par mes yeux.

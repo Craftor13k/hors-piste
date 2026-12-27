@@ -216,9 +216,9 @@ static func ski_rack(lp: LowPoly) -> void:
 	lp.box(Vector3(2.6, 0.08, 0.4), Vector3(0, 0.2, 0), WOOD.darkened(0.1))
 	for side: float in [-1.25, 1.25]:
 		lp.box(Vector3(0.1, 1.1, 0.4), Vector3(side, 0.55, 0), DARK)
-	var colors := [Color("e2483d"), Color("3f8fd2"), Color("f0b62e"), Color("58a65c"), Color("a45bb8")]
-	for i in 9:
-		lp.box(Vector3(0.09, 1.75, 0.03), Vector3(-1.05 + i * 0.26, 0.95, 0.1), colors[i % 5], Vector3(-0.12, 0, (LowPoly.rand(i) - 0.5) * 0.08))
+	for i in 4: # Debout, les spatules en haut.
+		var up := Basis(Vector3.BACK, (LowPoly.rand(i) - 0.5) * 0.06) * Basis(Vector3.RIGHT, PI / 2 - 0.12)
+		lp.graft("skis", Transform3D(up, Vector3(-0.9 + i * 0.6, 0.9, 0.12)), 0.16)
 
 
 static func stall(lp: LowPoly, cloth: Color) -> void:

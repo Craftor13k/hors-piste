@@ -639,6 +639,11 @@ func _wrap(part: MeshInstance3D, material: Material, wide: bool) -> MeshInstance
 	return shell
 
 
+## Sur des skis, en pleine descente. Voir Hero.
+func ski(_dt: float, _braking: bool) -> void:
+	pose(0.0, -0.5)
+
+
 ## Assis dans une voiture ; at : ma place dans son repère. Voir Hero.
 func board(_car: CarBody, _at: Transform3D, _driving: bool) -> void:
 	pass

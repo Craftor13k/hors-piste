@@ -6,6 +6,7 @@ extends Node3D
 ##   godot --path . -- --smoke          charge chaque phase puis quitte
 
 const PHASES := {
+	"pod": preload("res://scripts/world/space_pod.gd"),
 	"ski": preload("res://scripts/world/resort.gd"),
 	"locker": preload("res://scripts/world/locker_room.gd"),
 	"night": preload("res://scripts/world/resort.gd"),
@@ -48,6 +49,10 @@ func _ready() -> void:
 	add_child(jukebox)
 	hud.play_pressed.connect(_on_play)
 	hud.quit_pressed.connect(_on_quit)
+	hud.pod_pressed.connect(func() -> void:
+		if not busy:
+			Net.leave()
+			go("pod"))
 
 	hud.join_pressed.connect(_on_join)
 	hud.leave_pressed.connect(_on_leave_lobby)
@@ -81,10 +86,26 @@ func _ready() -> void:
 			hud.hide_menu()
 			go(arg.trim_prefix("--phase="))
 			return
-	_title()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--code="):
+			_title()
 			_on_code(arg.trim_prefix("--code="))
+			return
+	if Game.fast:
+		_title()
+	else:
+		go("pod")
+
+
+## Une aventure choisie dans le POD : on arrive à son menu.
+func _land(_name: String) -> void:
+	if busy:
+		return
+	busy = true
+	await hud.fade(1.0)
+	_title()
+	await hud.fade(0.0)
+	busy = false
 
 
 func _title() -> void:
@@ -401,7 +422,10 @@ func _menu_scene() -> void:
 
 ## Au menu, ou pendant une partie : les autres le voient aussitôt.
 func _change_look() -> void:
-	_dress_hero()
+	if is_instance_valid(hero) and hero is Hero:
+		(hero as Hero).dye(Net.look(Net.me()))
+	else:
+		_dress_hero()
 	if player:
 		player.change_clothes()
 	Net.tell_look()
@@ -468,7 +492,7 @@ func go(next: String, _seed := 0) -> void:
 		_pending = [next, _seed]
 		return
 	busy = true
-	hud.hide_menu(next != "descent")
+	hud.hide_menu(next != "descent" and not (next == "pod" and Game.on_web)) # Au lancement, un navigateur refuserait la souris.
 	await hud.fade(1.0)
 	hud.set_status("")
 	Game.say("")
@@ -514,6 +538,8 @@ func _load(next: String) -> void:
 		var start := level.spawn()
 		start.origin += start.basis * level.spawn_offset(Net.slot(Net.me()))
 		player.place(start)
+	if level is SpacePod:
+		(level as SpacePod).adventure.connect(_land)
 	level.begin()
 	_meet()
 	Net.attach(level)

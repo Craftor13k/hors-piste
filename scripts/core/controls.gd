@@ -20,6 +20,8 @@ const LABELS := {
 	"view": "Changer de vue",
 	"inventory": "Inventaire",
 	"swap": "Échanger les mains",
+	"lights": "Phares du véhicule",
+	"hood": "Mettre / enlever la capuche",
 	"second_bag": "Inventaire créatif / sac de conversion",
 	"players": "Liste des joueurs",
 	"chat": "Chat",
@@ -33,7 +35,7 @@ const LABELS := {
 }
 ## Ajouté au code de Maj, Ctrl ou Alt pour désigner seulement la touche de droite.
 const RIGHT_SIDE := 1 << 30
-const VERSION := 7 ## Version des touches par défaut, voir _without_old().
+const VERSION := 8 ## Version des touches par défaut, voir _without_old().
 static var DEFAULTS := _defaults()
 const BASE := {
 	"forward": [KEY_W, KEY_UP],
@@ -51,6 +53,8 @@ const BASE := {
 	"view": [KEY_APOSTROPHE],
 	"inventory": [KEY_B],
 	"swap": [KEY_Z],
+	"lights": [KEY_MINUS, KEY_KP_SUBTRACT],
+	"hood": [KEY_EQUAL], # Avec Maj, la touche de gauche donne « _ ».
 	"second_bag": [KEY_TAB],
 	"players": [KEY_P],
 	"chat": [KEY_T],
@@ -87,7 +91,7 @@ const FRENCH := {
 	-MOUSE_BUTTON_WHEEL_UP: "Molette haut", -MOUSE_BUTTON_WHEEL_DOWN: "Molette bas",
 	-MOUSE_BUTTON_XBUTTON1: "Souris 4", -MOUSE_BUTTON_XBUTTON2: "Souris 5",
 	KEY_SHIFT | RIGHT_SIDE: "Maj droite", KEY_CTRL | RIGHT_SIDE: "Ctrl droite", KEY_ALT | RIGHT_SIDE: "Alt Gr",
-	KEY_SECTION: "<",
+	KEY_SECTION: "<", KEY_MINUS: "-", KEY_EQUAL: "=", KEY_KP_SUBTRACT: "Pavé -",
 }
 
 ## Ne sert que dans l'inventaire : sa touche peut servir à autre chose dehors.
@@ -115,6 +119,10 @@ static func _defaults(french := azerty()) -> Dictionary:
 		all.slot_4.erase(KEY_4)
 		all.players = [KEY_7] # La touche « è ».
 		all.slot_7.erase(KEY_7)
+		all.lights = [KEY_6, KEY_KP_SUBTRACT] # La touche « - »…
+		all.slot_6.erase(KEY_6)
+		all.hood = [KEY_8] # … et la touche « _ ».
+		all.slot_8.erase(KEY_8)
 		all.forward = [KEY_Z, KEY_UP]
 		all.swap = [KEY_W]
 	return all
@@ -138,6 +146,10 @@ static func _without_old(action: String, saved: Array, version: int) -> Array:
 		# Depuis la 0.10, « è » montre les joueurs : ce n'est plus un secours de la case 7.
 		if action == "slot_7" and KEY_7 in DEFAULTS.players:
 			return saved.filter(func(code: int) -> bool: return code != KEY_7 or code == saved[0])
+		# Depuis la 24, « - » allume les phares et « _ » met la capuche.
+		for change: Array in [["slot_6", KEY_6, "lights"], ["slot_8", KEY_8, "hood"]]:
+			if action == change[0] and change[1] in DEFAULTS[change[2]]:
+				return saved.filter(func(code: int) -> bool: return code != change[1] or code == saved[0])
 		return saved
 	var i := int(action.right(1)) if action.begins_with("slot_") else 0
 	if saved[0] in ([KEY_0 + i, KEY_KP_0 + i] if i > 0 else OLD.get(action, [])):
@@ -163,7 +175,7 @@ static func name_of(action: String) -> String:
 	if code >= KEY_KP_0 and code <= KEY_KP_9:
 		return "Pavé %d" % (code - KEY_KP_0)
 	if code >= KEY_0 and code <= KEY_9:
-		return {KEY_4: "'", KEY_7: "è"}.get(code, str(code - KEY_0)) if azerty() else str(code - KEY_0)
+		return {KEY_4: "'", KEY_6: "-", KEY_7: "è", KEY_8: "_"}.get(code, str(code - KEY_0)) if azerty() else str(code - KEY_0)
 	if FRENCH.has(code):
 		return FRENCH[code]
 	if code < 0:

@@ -14,6 +14,7 @@ var _motion := Vector3.ZERO ## Vers où il va, pour l'allonger dans ce sens.
 var _yaw := 0.0
 var _pitch := 0.0
 var _speed := 0.0
+var _calm := 0.0 ## Sa vitesse, lissée.
 var _known := false
 var _figure: Figure
 var _swallowed := 0.0
@@ -47,10 +48,8 @@ func _dress() -> void:
 func _refresh() -> void:
 	tag.say(Net.title(peer), Look.coat(Net.look(peer)).lightened(0.3), Net.is_admin(peer), Net.tier(peer))
 	if _worn != Net.look(peer) and not _figure.down:
-		_figure.queue_free()
-		_dress()
-		add_child(_figure)
-		_breath = Fx.breath(_figure.head(), Vector3(0, -0.06, -0.24))
+		_worn = Net.look(peer).duplicate()
+		(_figure as Hero).dye(_worn)
 
 
 ## Assis dans ce véhicule, à cette place.
@@ -121,6 +120,9 @@ func _ready() -> void:
 	_refresh()
 	Net.roster_changed.connect(_refresh)
 	Net.state_received.connect(_apply)
+	Net.paints.arrived.connect(func(id: int) -> void:
+		if _worn[Look.PAINT] == id:
+			(_figure as Hero).dye(_worn))
 	Net.peer_left.connect(func(id: int) -> void:
 		if id == peer:
 			remove_from_group("players")
@@ -151,6 +153,7 @@ func _apply(id: int, state: Array) -> void:
 		_tumbled = 0.0
 		if tumbling != Dash.NONE:
 			dust.puff(0.7)
+	(_figure as Hero).hood(int(state[6]) >> 8 & 1 == 1, not _known)
 	var held := int(state[7]) if mode in [Player.Mode.WALK, Player.Mode.SKI] else 0
 	_figure.carry(_item(held % 64), _item(held / 64))
 	_figure.aim = _pitch
@@ -197,6 +200,7 @@ func _process(dt: float) -> void:
 	if not _known:
 		return
 	visible = _swallowed <= 0.0 and mode not in [Player.Mode.HIDDEN, Player.Mode.DEAD] and (not invisible or Net.is_creative(Net.me())) and not Net.is_hidden(peer)
+	(_figure as Hero).mouth = Net.voice.mouth(peer)
 	_figure.fade(invisible or Net.is_vanished(peer))
 	global_position = global_position.lerp(_goal, minf(1.0, 14.0 * dt))
 	rotation.y = lerp_angle(rotation.y, _yaw, minf(1.0, 14.0 * dt))
@@ -209,7 +213,8 @@ func _process(dt: float) -> void:
 	if mode != Player.Mode.RIDE:
 		_figure.leave()
 	if mode == Player.Mode.SKI:
-		_figure.pose(0.0, -0.5)
+		_calm = lerpf(_calm, _speed, minf(1.0, 3.0 * dt))
+		_figure.ski(dt, _speed < _calm - 0.8) # Il ralentit : il freine.
 	elif mode == Player.Mode.RIDE:
 		_figure.pose(1.2, 1.1)
 	elif mode == Player.Mode.SIT:

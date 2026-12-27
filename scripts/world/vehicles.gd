@@ -28,7 +28,7 @@ func _ready() -> void:
 
 ## Hôte. Renvoie vrai si la demande concernait les véhicules.
 func request(sender: int, what: String, args: Array) -> bool:
-	if what not in ["park", "ride", "leave", "strike", "fire"]:
+	if what not in ["park", "ride", "leave", "strike", "fire", "beam", "fit"]:
 		return false
 	var body := level.body_of(sender)
 	if what == "leave":
@@ -64,7 +64,16 @@ func request(sender: int, what: String, args: Array) -> bool:
 	var v: Vehicle = all.get(args[0]) if args.size() >= 1 and args[0] is int else null
 	if v == null or body.global_position.distance_to(v.global_position) > REACH:
 		return true
-	if what == "ride":
+	if what == "beam": # Les phares, par celui qui conduit.
+		if args.size() == 2 and args[1] is bool and v.driver() == sender and v.beams:
+			Net.event("beamed", [v.id, args[1]])
+	elif what == "fit": # Le kit neige, sur un jetski que personne ne monte.
+		var kit := level.loot.held(sender, JetBody.KIT)
+		if v.kind == JetBody.JET and v.empty() and (kit >= 0 or Net.is_creative(sender)):
+			if kit >= 0 and not Net.is_creative(sender):
+				Net.event("spent", [kit])
+			Net.event("fitted", [v.id])
+	elif what == "ride":
 		var free := v.riders.find(0)
 		if free >= 0 and seat_of(sender).is_empty():
 			Net.event("ridden", [v.id, sender, free])
@@ -143,6 +152,12 @@ func event(what: String, args: Array) -> bool:
 					v.global_position = args[2]
 					v.rotation = args[3]
 				_drop(args[1])
+		"beamed":
+			if all.has(args[0]) and all[args[0]].beams:
+				all[args[0]].beams.on = args[1]
+		"fitted":
+			if all.has(args[0]):
+				_fit(all[args[0]])
 		"struck":
 			if all.has(args[0]):
 				all[args[0]].health = args[1]
@@ -203,6 +218,20 @@ func _add(id: int, kind: String, at: Vector3, turn: Vector3) -> Vehicle:
 	return v
 
 
+## Le jetski devient une motoneige, au même endroit.
+func _fit(old: Vehicle) -> void:
+	var at := old.global_position + Vector3.UP * 0.05
+	var turn := old.rotation
+	var hurt := old.health
+	var lit := old.beams.on
+	var number := old.id
+	old.queue_free()
+	var v := _add(number, JetBody.SLED, at, turn)
+	v.health = hurt
+	v.beams.on = lit
+	Fx.burst(level, at + Vector3.UP * 0.5)
+
+
 ## [véhicule, place] de ce joueur, [] s'il est à pied.
 func seat_of(peer: int) -> Array:
 	for v: Vehicle in all.values():
@@ -222,7 +251,7 @@ func _drop(peer: int) -> void:
 
 
 func snapshot() -> Array:
-	return all.values().map(func(v: Vehicle) -> Array: return [v.id, Game.VEHICLES.find(v.kind), v.global_position, v.rotation, v.riders.duplicate(), v.health])
+	return all.values().map(func(v: Vehicle) -> Array: return [v.id, Game.VEHICLES.find(v.kind), v.global_position, v.rotation, v.riders.duplicate(), v.health, v.beams != null and v.beams.on])
 
 
 func restore(list: Array) -> void:
@@ -233,7 +262,12 @@ func restore(list: Array) -> void:
 			all.erase(id)
 	for one: Array in list:
 		var v: Vehicle = all[one[0]] if all.has(one[0]) else _add(one[0], Game.VEHICLES[one[1]], one[2], one[3])
+		if v.kind != Game.VEHICLES[one[1]]:
+			_fit(v)
+			v = all[one[0]]
 		v.health = one[5]
+		if v.beams:
+			v.beams.on = one[6]
 		for seat in v.riders.size():
 			if v.riders[seat] != one[4][seat]:
 				v.set_rider(seat, one[4][seat])

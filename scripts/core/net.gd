@@ -25,7 +25,7 @@ const PORT := 24565
 const DISCOVERY_PORT := 24566
 const LINKS := 4095 ## Wi-Fi : le plus que Godot accepte. Le jeu, lui, ne limite rien.
 const PROBE_PORT := 24567 ## L'hôte y écoute ceux qui cherchent une partie.
-const VERSION := "hors-piste-23"
+const VERSION := "hors-piste-24"
 const JOIN_TIMEOUT := 10.0
 const MOVE_TIMEOUT := 15.0 ## Temps laissé pour retrouver le nouvel hôte en Wi-Fi.
 const CHAT_LENGTH := 160
@@ -97,6 +97,7 @@ var _names: Dictionary[int, String] = {} ## Wi-Fi : pseudos annoncés par les jo
 var _admins: Dictionary[int, bool] = {} ## Wi-Fi : admins vérifiés auprès du serveur, par l'hôte.
 var _tiers: Dictionary[int, int] = {} ## Wi-Fi : leur rang, vérifié de même.
 var _chat_times: Dictionary[int, int] = {}
+var paints := Paints.new() ## Les peintures des skins des autres.
 var parcels := Parcels.new() ## Gros envois d'un joueur à un autre.
 var peek := Peek.new() ## /invsee.
 var voice := Voice.new()
@@ -108,6 +109,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	parcels.name = "Parcels" # Le même chemin chez tous, pour les appels à distance.
 	add_child(parcels)
+	paints.name = "Paints"
+	add_child(paints)
 	peek.name = "Peek"
 	add_child(peek)
 	voice.name = "Voice"
@@ -239,7 +242,12 @@ func _name(peer: int) -> String:
 
 
 func look(peer: int) -> Array[int]:
-	return Look.allowed(Game.look if peer == me() else Look.clean(_looks.get(peer)), is_admin(peer))
+	return Look.allowed(Game.look if peer == me() else Look.clean(_looks.get(peer)), is_admin(peer), is_owner(peer))
+
+
+## Le compte du propriétaire du jeu : c'est le serveur qui connaît ses droits et son nom.
+func is_owner(peer: int) -> bool:
+	return is_admin(peer) and _name(peer) == Look.OWNER
 
 
 ## Un pseudo peut changer en pleine partie : les autres doivent le savoir.
@@ -398,6 +406,7 @@ func _send_proof() -> void:
 func _profile(new_look: Array, name: String, shy: bool) -> void:
 	var sender := _sender()
 	_looks[sender] = Look.clean(new_look)
+	paints.want(sender, _looks[sender][Look.PAINT])
 	_names[sender] = clean_text(name).left(16)
 	if shy and not _shy.has(sender) and not vanished.has(sender):
 		_shy[sender] = Time.get_ticks_msec() + SHY_TIME

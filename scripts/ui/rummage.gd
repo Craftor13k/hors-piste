@@ -199,7 +199,7 @@ func _draw() -> void:
 			continue
 		var spot := cell(i)
 		var over := not Game.touch and spot.has_point(get_local_mouse_position())
-		draw_rect(spot, Color(0.2, 0.2, 0.3, 0.9) if over else Color(0.11, 0.1, 0.16, 0.9))
+		draw_rect(spot, Hotbar.AIMED if over else Color(0.11, 0.1, 0.16, 0.9))
 		draw_rect(spot, Color.WHITE if over else Color("8d86a3", 0.65), false, 1.5)
 		var slot := i % count
 		if i != _held and not item_in(i).is_empty():

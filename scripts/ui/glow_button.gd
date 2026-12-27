@@ -7,7 +7,7 @@ extends Button
 
 enum Kind { ITEM, MAIN, BOX, SWITCH }
 
-const RED := Color("ff5252")
+const FIRST := Color("ff5252")
 const PALE := Color("f3eee2")
 const NAVY := Color("101a38")
 const CUT := 11.0 ## Coin coupé des plaques.
@@ -15,6 +15,7 @@ const GLOW := 130.0 ## Rayon de la lueur.
 const RAIL := Vector2(58, 24) ## Glissière de l'interrupteur.
 const SHAKE := 7.0 ## Pixels, au plus fort du tremblement.
 
+static var RED := FIRST ## La couleur choisie dans la personnalisation.
 static var by_key := false ## Au clavier ou à la manette, le bouton choisi s'illumine.
 static var _halo: GradientTexture2D
 
@@ -49,6 +50,15 @@ static func create(label: String, letters: int, what: Kind) -> GlowButton:
 			button._flash = 1.0
 			button._shake = 1.0)
 	return button
+
+
+## Une plaque au repos : bleu nuit, ou teintée par la couleur choisie.
+static func plate() -> Color:
+	return NAVY if RED.is_equal_approx(FIRST) else NAVY.lerp(RED.darkened(0.45), 0.6)
+
+
+func _ready() -> void:
+	Game.styled.connect(queue_redraw)
 
 
 ## Dans une liste qui défile, le doigt posé sur un bouton doit pouvoir la faire glisser.
@@ -109,11 +119,11 @@ func _draw() -> void:
 func _draw_box(warm: float, slide: float) -> void:
 	# Mis, un interrupteur reste allumé comme un bouton survolé.
 	warm = maxf(warm, 0.55 * _on)
-	var plate := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, size.y - CUT), Vector2(size.x - CUT, size.y), Vector2(0, size.y)])
-	draw_colored_polygon(plate, Color(NAVY.lerp(Color("22325f"), warm), 0.86 * slide))
-	_shine(plate, Color(RED, 0.75 * warm))
-	draw_colored_polygon(plate, Color(1, 1, 1, 0.45 * _flash))
-	var edge := plate.duplicate()
+	var shape := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, size.y - CUT), Vector2(size.x - CUT, size.y), Vector2(0, size.y)])
+	draw_colored_polygon(shape, Color(plate().lerp(plate().lerp(RED, 0.25) if RED != FIRST else Color("22325f"), warm), 0.86 * slide))
+	_shine(shape, Color(RED, 0.75 * warm))
+	draw_colored_polygon(shape, Color(1, 1, 1, 0.45 * _flash))
+	var edge := shape.duplicate()
 	edge.append(Vector2.ZERO)
 	draw_polyline(edge, Color(PALE.lerp(RED, warm), (0.35 + 0.65 * warm) * slide), 1.5, true)
 	draw_rect(Rect2(0, size.y * (1.0 - warm) / 2.0, 4, size.y * warm), RED)

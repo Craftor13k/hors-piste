@@ -11,6 +11,7 @@ extends Control
 ## le rang en haut à gauche, le pseudo et le grade en haut à droite.
 
 const CELL := 58.0
+const AIMED := Color(1, 1, 1, 0.25) ## Le fond de la case sous la souris, dans tous les rangements.
 const GAP := 6.0
 const SPACE := 18.0 ## Entre l'armure et la seconde main, et entre elle et la barre.
 const PER_ROW := 15 ## Objets par rangée de l'inventaire créatif.
@@ -108,11 +109,13 @@ func pouch_open() -> bool:
 	return opened and second and not Net.is_creative(Net.me())
 
 
-## Les objets créatifs.
+## Les objets créatifs : toujours quatre rangées, sous les boutons. Plus il y en a, plus
+## leurs cases rétrécissent.
 func catalog_box(index: int) -> Rect2:
-	var rows := ceili(Game.ITEMS.size() / float(PER_ROW))
+	var across := maxi(PER_ROW, ceili(Game.ITEMS.size() / 4.0))
+	var step := PER_ROW * (CELL + GAP) / across
 	var left := (size.x - PER_ROW * (CELL + GAP) + GAP) / 2.0
-	return Rect2(Vector2(left + (index % PER_ROW) * (CELL + GAP), _row(0).y - SPACE - (rows - index / PER_ROW) * (CELL + GAP) + GAP), Vector2.ONE * CELL)
+	return Rect2(Vector2(left + (index % across) * step, _row(0).y - SPACE - (4 - index / across) * step + GAP), Vector2.ONE * (step - GAP))
 
 
 func cell_at(point: Vector2) -> int:
@@ -131,7 +134,7 @@ func cell_at(point: Vector2) -> int:
 
 
 func usable() -> bool:
-	return alone or (player != null and is_instance_valid(player))
+	return alone or (player != null and is_instance_valid(player) and not (player.level and player.level.bare))
 
 
 func item_in(index: int) -> String:
@@ -395,7 +398,8 @@ func _draw() -> void:
 			continue
 		var box := cell(i)
 		var chosen := i == Game.selected
-		draw_rect(box, Color(0.11, 0.1, 0.16, 0.74) if opened else Color(0.07, 0.11, 0.23, 0.72))
+		var aimed := opened and not Game.touch and box.has_point(get_local_mouse_position())
+		draw_rect(box, AIMED if aimed else (Color(0.11, 0.1, 0.16, 0.74) if opened else Color(0.07, 0.11, 0.23, 0.72)))
 		var line := Color("8d86a3", 0.65) if opened else Color("8fb4f0", 0.55)
 		draw_rect(box, Color.WHITE if chosen else line, false, 3.0 if chosen else 1.5)
 		_pile(font, Game.slots[i], Game.count_in(i), box)
@@ -529,7 +533,7 @@ func _draw_pouch(font: Font) -> void:
 
 func _box(box: Rect2) -> void:
 	var over := not Game.touch and box.has_point(get_local_mouse_position())
-	draw_rect(box, Color(0.07, 0.11, 0.23, 0.85) if not over else Color(0.16, 0.26, 0.5, 0.9))
+	draw_rect(box, AIMED if over else Color(0.07, 0.11, 0.23, 0.85))
 	draw_rect(box, Color.WHITE if over else Color("8fb4f0", 0.55), false, 1.5)
 
 

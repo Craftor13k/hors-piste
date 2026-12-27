@@ -129,8 +129,69 @@ void light() {
 ## Mode Minimum : la même matière, sans les traits de crayon.
 const PENCIL := "mix(pencil(at, length(fwidth(place)) * 0.7), 0.4, smoothstep(45.0, 120.0, -VERTEX.z))"
 
+## Le personnage : la même matière, avec sa teinture, ses fleurs et sa peinture. Seul le
+## joueur la porte, pour ne pas la faire payer à tout le décor.
+const DYE_WORDS := """
+uniform float dye = 0.0; // De combien la teinture recouvre l'image.
+uniform float boost = 1.0;
+uniform vec3 tint : source_color = vec3(1.0);
+uniform float marked = 0.0; // 1 : marks dit où sont les fleurs (rouge, le pétale ; vert, le cœur) et ce qui se teint (bleu).
+uniform sampler2D marks : filter_linear_mipmap;
+uniform float flowers = 0.0;
+uniform vec3 petal : source_color = vec3(1.0);
+uniform float painted = 0.0;
+uniform sampler2D paint : source_color, filter_linear;
+"""
+const DYE_WORK := """
+	vec4 mark = marked > 0.5 ? texture(marks, UV) : vec4(0.0, 0.0, 1.0, 1.0);
+	float gray = max(ALBEDO.r, max(ALBEDO.g, ALBEDO.b)) * boost;
+	ALBEDO = mix(ALBEDO, min(vec3(gray), vec3(1.0)) * tint, dye * mark.b);
+	if (flowers > 0.5) {
+		ALBEDO = mix(ALBEDO, petal * (0.35 + 0.65 * mark.r), smoothstep(0.12, 0.3, mark.r));
+		ALBEDO = mix(ALBEDO, vec3(1.0, 0.62, 0.03) * (0.4 + 0.6 * mark.g), smoothstep(0.2, 0.45, mark.g));
+	}
+	if (painted > 0.5) {
+		vec4 coat = texture(paint, UV);
+		ALBEDO = mix(ALBEDO, coat.rgb, coat.a);
+	}
+"""
+const DRESSED := "	ALBEDO = dressed > 0.5 ? texture(cloth, UV).rgb : COLOR.rgb;\n"
+
+## Sans le style cartoon : la lumière baisse en douceur, sans palier ni trait.
+const STEPS := "		DIFFUSE_LIGHT += LIGHT_COLOR / PI * reach * mix(shade, tone, bright);\n"
+const SMOOTH := "		DIFFUSE_LIGHT += LIGHT_COLOR / PI * reach * clamp(facing, 0.0, 1.0) * mix(0.08, 1.0, smoothstep(0.0, 1.0, shown)) * 0.95;\n"
+
+## Des verres miroir : un ciel de montagne inventé s'y reflète, avec un éclat qui passe.
+const MIRROR := """shader_type spatial;
+render_mode unshaded;
+
+void fragment() {
+	vec3 n = normalize(NORMAL);
+	vec3 way = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, n), 0.0)).xyz;
+	float up = way.y;
+	vec3 sky = mix(vec3(0.62, 0.80, 0.98), vec3(0.05, 0.16, 0.42), smoothstep(0.0, 0.75, up));
+	float ridge = 0.05 * sin(atan(way.x, way.z) * 9.0) + 0.035 * sin(atan(way.x, way.z) * 23.0 + 1.0);
+	vec3 low = mix(vec3(0.10, 0.12, 0.18), vec3(0.55, 0.60, 0.70), smoothstep(-0.1, -0.7, up));
+	vec3 seen = mix(low, sky, smoothstep(ridge - 0.02, ridge + 0.02, up));
+	seen += vec3(1.0, 0.72, 0.36) * exp(-abs(up - ridge) * 9.0) * 0.45; // L'horizon, au soleil couchant.
+	// Le soleil, et un reflet qui balaie les verres de temps en temps.
+	seen += vec3(1.0, 0.96, 0.86) * pow(max(dot(way, normalize(vec3(0.45, 0.62, 0.55))), 0.0), 60.0) * 2.2;
+	float sweep = fract(TIME * 0.22) * 6.0 - 1.5;
+	float across = VERTEX.x * 0.9 + VERTEX.y * 0.5 - (NODE_POSITION_VIEW.x * 0.9 + NODE_POSITION_VIEW.y * 0.5);
+	seen += vec3(0.9, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.035, abs(across * 2.2 - sweep * 0.35))) * 0.75;
+	float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = mix(seen, vec3(0.85, 0.93, 1.0), edge * 0.6);
+	if (!OUTPUT_IS_SRGB) {
+		ALBEDO = pow(ALBEDO, vec3(1.7));
+	}
+}"""
+
+static var _assets: Dictionary[String, ArrayMesh] = {}
 static var _snow_relief: ImageTexture
 static var _lit: Shader
+static var _suit: Shader
+static var _suits: Dictionary[String, ShaderMaterial] = {}
+static var _mirror: ShaderMaterial
 static var _materials: Dictionary[String, Material] = {}
 static var _unit_faces: Dictionary[String, PackedVector3Array] = {}
 
@@ -217,13 +278,61 @@ static func repaint(from: Mesh, skip := "-") -> ArrayMesh:
 	return all.commit()
 
 
-## Le mode de détails a changé.
+## Un petit modèle aux couleurs unies, prêt à poser. Un par fichier.
+static func asset(file: String) -> Mesh:
+	if not _assets.has(file):
+		var whole := SurfaceTool.new()
+		whole.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var model := (load("res://assets/%s.glb" % file) as PackedScene).instantiate()
+		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			whole.append_from(repaint(part.mesh), 0, part.transform)
+		model.free()
+		_assets[file] = whole.commit()
+		_assets[file].surface_set_material(0, material())
+	return _assets[file]
+
+
+## Le mode de détails ou le style a changé.
 static func refresh() -> void:
-	if _lit == null:
-		return
 	var code := LIT.replace(PENCIL, "0.4") if Game.quality == Quality.Mode.LOW else LIT
-	if _lit.code != code:
+	if not Game.cartoon:
+		code = code.replace(PENCIL, "0.4").replace(STEPS, SMOOTH)
+	if _lit and _lit.code != code:
 		_lit.code = code
+	if _suit:
+		code = code.replace("varying float spark;", DYE_WORDS + "varying float spark;").replace(DRESSED, DRESSED + DYE_WORK)
+		if _suit.code != code:
+			_suit.code = code
+
+
+## La matière du joueur. wanted : ses réglages (voir DYE_WORDS), cloth et marks en chemins.
+static func suit(wanted: Dictionary) -> ShaderMaterial:
+	if _suit == null:
+		_suit = Shader.new()
+		refresh()
+	var key := str(wanted)
+	if _suits.has(key):
+		return _suits[key]
+	if _suits.size() > 80: # Une roue des couleurs en demande une à chaque geste.
+		_suits.clear()
+	var m := ShaderMaterial.new()
+	m.shader = _suit
+	for name: String in wanted:
+		var value: Variant = wanted[name]
+		m.set_shader_parameter(name, load(value) if value is String else value)
+	m.set_shader_parameter("dressed", 1.0 if wanted.has("cloth") else 0.0)
+	m.set_shader_parameter("marked", 1.0 if wanted.has("marks") else 0.0)
+	m.set_shader_parameter("painted", 1.0 if wanted.has("paint") else 0.0)
+	_suits[key] = m
+	return m
+
+
+static func mirror() -> ShaderMaterial:
+	if _mirror == null:
+		_mirror = ShaderMaterial.new()
+		_mirror.shader = Shader.new()
+		_mirror.shader.code = MIRROR
+	return _mirror
 
 
 ## La même faite par le moteur, pour ce qui doit être transparent ou non éclairé.
@@ -246,12 +355,29 @@ func at(pos: Vector3, yaw := 0.0, size := 1.0) -> LowPoly:
 	return self
 
 
+## Ajoute un petit modèle (voir asset). inward : rapproche ses deux côtés d'autant,
+## comme deux skis que l'on porte ensemble.
+func graft(file: String, where := Transform3D.IDENTITY, inward := 0.0) -> LowPoly:
+	var all := asset(file).surface_get_arrays(0)
+	var points: PackedVector3Array = all[Mesh.ARRAY_VERTEX]
+	var tints: PackedColorArray = all[Mesh.ARRAY_COLOR]
+	var order := PackedInt32Array()
+	if all[Mesh.ARRAY_INDEX] == null:
+		order = PackedInt32Array(range(points.size()))
+	else:
+		order = all[Mesh.ARRAY_INDEX]
+	for i in range(0, order.size(), 3):
+		var by := Vector3(-inward * signf(points[order[i]].x), 0, 0)
+		triangle(where * (points[order[i]] + by), where * (points[order[i + 1]] + by), where * (points[order[i + 2]] + by), tints[order[i]])
+	return self
+
+
 func triangle(a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
 	a = xf * a
 	b = xf * b
 	c = xf * c
 	var normal := (c - a).cross(b - a)
-	if normal.length_squared() < 1e-10:
+	if normal.length_squared() < 1e-16:
 		return
 	normal = normal.normalized()
 	var k := 1.0 + (rand(a.x + c.y, a.y + b.z, b.x + c.z) - 0.5) * tone

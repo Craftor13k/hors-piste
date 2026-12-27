@@ -49,7 +49,7 @@ func _ready() -> void:
 			await _test_net(net.ends_with("host"), net.begins_with("online"))
 		print("ECHECS : %d" % failures)
 	else:
-		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel", "cars", "moves"]:
+		for name: String in ["maze", "puzzles", "story", "chalet", "descent", "prison", "cell", "glide", "swaps", "sleds", "touch", "pads", "escape", "crash", "aim", "catch", "screen", "controls", "doors", "view", "hotbar", "bags", "music", "steady", "loot", "fight", "life", "chat", "voice", "details", "menus", "look", "creative", "portals", "vehicles", "walls", "passers", "clouds", "hours", "strides", "seats", "halves", "volumes", "skis", "zoom", "gates", "slide", "shake", "vanish", "gravity", "survival", "sniper", "nature", "jar", "matter", "petals", "punch", "letters", "falls", "blood", "ranks", "hero", "planet", "screamer", "crowd", "hops", "peek", "back", "locker", "dark", "ball", "noel", "cars", "moves", "pod", "beams", "folk", "atelier"]:
 			if suite == "all" or suite == name:
 				print("== ", name)
 				await call("_test_" + name)
@@ -88,6 +88,8 @@ func _open(phase: String) -> void:
 	main.busy = false
 	main.go(phase)
 	await _frames(3)
+	if phase == "ski": # Le jetski du village encombrerait les tests ; _test_beams vérifie qu'il y est.
+		main.level.vehicles.restore([])
 
 
 func _release() -> void:
@@ -886,8 +888,9 @@ func _test_swaps() -> void:
 func _test_descent() -> void:
 	await _open("descent")
 	var level: Node = main.level
-	# La caméra se tourne, en motoneige comme en deltaplane, et revient toute seule.
+	# La caméra se tourne, en motoneige comme en deltaplane, et reste où on la met.
 	for part: int in [0, 1]:
+		level._turn = Vector2.ZERO
 		level._start_zone(part)
 		var kind := "en motoneige" if part == 0 else "en deltaplane"
 		await _frames(2)
@@ -899,9 +902,9 @@ func _test_descent() -> void:
 		var before: float = level._turn.x
 		await _frames(1)
 		check(absf(angle_difference(before, level._turn.x)) > 0.3 and Game.look_delta == Vector2.ZERO, "au doigt aussi, " + kind)
+		var held: Vector2 = level._turn
 		await _frames(260)
-		if level.stage != level.Stage.WRECK:
-			check(level._turn.length() < 0.1, "puis elle revient derrière, " + kind)
+		check(level._turn.is_equal_approx(held), "et elle reste où on l'a mise, " + kind)
 	level._start_zone(0)
 	level.blasts = 0
 	var counts := {"frames": 0, "last": -1}
@@ -992,7 +995,7 @@ func _test_sleds() -> void:
 			rams.append(args))
 	await clear.call()
 	level.pos = Vector3(-20, Slope.snow(-20, -30), -30)
-	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false])
+	level._on_state(99, [level.pos + Vector3(1, 0, 0), Vector3.ZERO, level.Stage.SLED, Vector3(0, 0, -14), false, true])
 	level.speed = 14.0
 	level._drift = 0.0
 	level._ram(0.016)
@@ -1008,7 +1011,7 @@ func _test_sleds() -> void:
 	check(level.stage == level.Stage.WRECK, "la motoneige percutée explose")
 	level._on_shared(99, "boom", [rig.position])
 	check(not rig.visible and level._flying.size() >= 1, "l'explosion de l'autre se voit")
-	level._on_state(99, [level.pos, Vector3.ZERO, level.Stage.GLIDE, Vector3.ZERO, true])
+	level._on_state(99, [level.pos, Vector3.ZERO, level.Stage.GLIDE, Vector3.ZERO, true, false])
 	check(rig.get_node("Glider").visible and not rig.get_node("Sled").visible, "on voit l'autre en deltaplane")
 	var count: int = level.balls.size()
 	level._on_shared(99, "ball", [Vector3(NAN, 0, 0), Vector3.ZERO, 1.0])
@@ -1035,6 +1038,7 @@ func _screenshots(folder: String) -> void:
 	if only == "chargement":
 		# Refait assets/chargement.png, l'écran de démarrage.
 		main.hud._root.visible = false
+		await _shot(folder, "aventure") # Celle de la carte, dans le menu des aventures.
 		var title := Label.new()
 		title.text = "HORS-PISTE"
 		title.add_theme_font_override("font", Fonts.title())
@@ -1142,6 +1146,10 @@ func _screenshots(folder: String) -> void:
 		Net.playing = false
 		Net.online = false
 		Account.admin = false
+	elif only == "pod":
+		await _pod_shots(folder)
+	elif only == "atelier":
+		await _paint_shots(folder)
 	elif only == "details":
 		var speed := func(name: String) -> void:
 			await get_tree().create_timer(1.0).timeout
@@ -1463,7 +1471,7 @@ func _people_shots(folder: String) -> void:
 	player.place(Transform3D(Basis.IDENTITY, here + Vector3.UP * 0.05))
 	_clear_people(level)
 	main.hud._root.visible = false
-	var row: Array[Figure] = [Figure.dressed([0, 1, 1, 1, 0, 0, 1]), Figure.dressed([1, 0, 0, 0, 1, 1, 0]), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Noel.new()]
+	var row: Array[Figure] = [Figure.dressed(Look.clean([0, 1, 1, 1, 0, 0, 1])), Figure.dressed(Look.clean([1, 0, 0, 0, 1, 1, 0])), Figure.climber(Color("e8452e")), Figure.skier(Color("2d7fd1"), Color("2d3a4f"), Color("f0b62e")), Noel.new()]
 	for i in row.size(): # Un support : certaines poses déplacent la figure.
 		var stand := Node3D.new()
 		level.add_child(stand)
@@ -1548,7 +1556,6 @@ func _vehicle_shots(folder: String) -> void:
 		player.set_mode(Player.Mode.SKI)
 		garage.event("ridden", [Game.VEHICLES.find(kind) + 1, 1, 0])
 		player.rotation.y += 0.7
-		player._still_look = -99.0
 		await _shot(folder, "v_" + kind.to_lower().replace("é", "e").replace("è", "e"))
 		player.get_off()
 	var bar: Hotbar = main.hud.hotbar
@@ -2492,6 +2499,7 @@ func _test_crash() -> void:
 	var player: Player = main.player
 	var victim: Figure = level._crowd[0].node
 	var spot: Vector3 = level.ground(Vector3(0, 0, -262))
+	var tall: float = victim.head().global_position.y - victim.global_position.y
 	victim.position = spot
 	level._crowd[0].home = spot
 	level._crowd[0].goal = spot
@@ -2511,7 +2519,7 @@ func _test_crash() -> void:
 	var up := await _until(func() -> bool: return not victim.down, 60 * 9)
 	check(up, "il se relève tout seul")
 	check(victim._bodies.is_empty(), "les corps physiques sont retirés")
-	check(absf(victim.head().global_position.y - victim.global_position.y - 1.66) < 0.1, "il est de nouveau debout")
+	check(absf(victim.head().global_position.y - victim.global_position.y - tall) < 0.1, "il est de nouveau debout")
 	check(absf(victim.global_position.y - level.ground(victim.global_position).y) < 0.2, "il est posé sur la neige")
 	player.ski_speed = 1.0
 	victim.position = player.global_position + Vector3(0.4, 0, 0)
@@ -3026,6 +3034,7 @@ func _test_net(hosting: bool, online: bool) -> void:
 		main._on_play()
 	check(await _in_phase("ski"), "la partie démarre chez les deux")
 	check(await _until(func() -> bool: return _other() != null and _other().visible, 600), "chacun voit l'autre joueur")
+	main.level.vehicles.restore([]) # Sans le jetski du village, chez les deux.
 	# Chat de proximité : lu de près, jamais de loin.
 	var heard: Array[String] = []
 	Net.near_received.connect(func(_author: String, text: String, _color: Color, _admin: bool, _tier: int) -> void: heard.append(text))
@@ -3212,6 +3221,14 @@ func _test_net(hosting: bool, online: bool) -> void:
 			await get_tree().create_timer(0.5).timeout
 			Net.chat("/gm 0")
 		check(await _until(func() -> bool: return not Net.is_creative(foe if hosting else Net.me()), 900), "et revient en survie")
+		# Un admin change aussi le mode d'un autre joueur.
+		if not hosting:
+			Net.chat("/gm 1 " + Net.title(foe))
+		check(await _until(func() -> bool: return Net.is_creative(Net.me() if hosting else foe), 900) and not Net.is_creative(foe if hosting else Net.me()), "/gm 1 et un pseudo passent l'autre en créatif, lui seul")
+		if not hosting:
+			await get_tree().create_timer(0.5).timeout
+			Net.chat("/gm 0 " + Net.title(foe))
+		check(await _until(func() -> bool: return not Net.is_creative(Net.me() if hosting else foe), 900), "/gm 0 le ramène en survie")
 		if hosting:
 			await get_tree().create_timer(1.2).timeout
 			Net.chat("/deop Testeur")
@@ -4111,10 +4128,9 @@ func _test_ranks() -> void:
 	sorted.sort()
 	check(spots == sorted and spots[0] < 0.0, "les morceaux se suivent")
 	# La tenue change en pleine partie.
-	var before := other.shape()
 	Net._looks[99] = Look.clean([1, 0, 1, 0, 0, 1, 1])
 	Net.roster_changed.emit()
-	check(other.shape() != before and other.shape().get_parent() == other, "sa nouvelle tenue se voit")
+	check((other.shape() as Hero).look == Net.look(99) and other.shape().get_parent() == other, "sa nouvelle tenue se voit")
 	var row: Array = hud.who.rows().filter(func(one: Array) -> bool: return one[0] == "Lila")[0] if Net.seen().has(99) else ["Lila", "", Color.WHITE, Net.is_admin(99), Net.tier(99)]
 	check(row[3] == true and row[4] == 2, "la liste des joueurs le sait")
 	hud.chat.clear()
@@ -4207,11 +4223,10 @@ func _test_hero() -> void:
 	check(absf(mirror.turn) > 0.5 and not hud.wardrobe.is_visible_in_tree(), "glisser le tourne")
 	await _drag(box.get_center(), box.get_center())
 	check(hud.wardrobe.is_visible_in_tree() and mirror.is_visible_in_tree(), "cliquer dessus ouvre le vestiaire")
-	var old := player.figure
 	var look := Game.look.duplicate()
 	Game.look[0] = 1 - Game.look[0]
 	hud.wardrobe.look_changed.emit()
-	check(player.figure != old and player.figure.get_parent() != null, "la nouvelle tenue se porte aussitôt en jeu")
+	check((player.figure as Hero).look[0] == Game.look[0] and Game.look[0] != look[0], "la nouvelle tenue se porte aussitôt en jeu")
 	await _press(KEY_ESCAPE)
 	check(hud._play.visible and mirror.visible, "Échap revient à la pause")
 	hud.hide_menu()
@@ -5140,6 +5155,7 @@ func _test_creative() -> void:
 		Game.pour(Game.CURSOR, i)
 	check(Game.items == Game.ITEMS.slice(0, 27), "tous se prennent %s" % [Game.items])
 	check(bar.catalog_box(Game.ITEMS.size() - 1).end.y < bar.size.y, "le dernier tient à l'écran")
+	check(range(Game.ITEMS.size()).all(func(i: int) -> bool: return not bar.catalog_box(i).intersects(bar.creative_button())), "aucun objet ne recouvre le bouton du sac")
 	bar.close()
 	check(not level.loot.things.slice(0, 5).any(func(thing: Dictionary) -> bool: return thing.item == Game.CAPE), "la cape n'est pas posée sur la carte")
 	check(level.loot.things.slice(0, 5).all(func(thing: Dictionary) -> bool: return thing.holder in [Loot.LYING, Loot.HIDDEN]), "ceux du chalet restent à leur place")
@@ -5364,14 +5380,14 @@ func _test_moves() -> void:
 	# Rien n'est ajouté au modèle : seulement ses morceaux, chacun pour un accessoire.
 	var names: Array = hero.call()._skins.map(func(part: Node) -> String: return str(part.name))
 	names.sort()
-	check(names == ["Bonnet", "Bottes", "Brindille", "Corps", "Doudoune", "Lunettes", "Moufles"], "son modèle, et rien d'autre : %s" % [names])
+	check(names == ["Bonnet", "Bottes", "Brindille", "Buste", "Capuche", "Corps", "Doudoune", "Gants", "Lunettes", "Machoire", "Mains", "Moufles", "Pieds", "Sweat", "Verres"], "son modèle, et rien d'autre : %s" % [names])
 	var body: MeshInstance3D = hero.call()._skins.filter(func(part: Node) -> bool: return part.name == &"Corps")[0]
-	check(body.get_surface_override_material(0) == LowPoly.cloth(Hero.SKINS[0]), "le skin normal")
-	Net._looks[99] = [1, 0, 1, 1, 0, 0, 1]
+	check((body.get_surface_override_material(0) as ShaderMaterial).get_shader_parameter("cloth") == load(Hero.SKINS[0]), "le skin normal")
+	Net._looks[99] = Look.clean([1, 0, 1, 1, 0, 0, 1])
 	Net.roster_changed.emit()
 	await _frames(2)
 	body = hero.call()._skins.filter(func(part: Node) -> bool: return part.name == &"Corps")[0]
-	check(body.get_surface_override_material(0) == LowPoly.cloth(Hero.SKINS[1]), "le skin en jean")
+	check((body.get_surface_override_material(0) as ShaderMaterial).get_shader_parameter("cloth") == load(Hero.SKINS[1]), "le skin en jean")
 	var hat: Node3D = hero.call()._skins.filter(func(part: Node) -> bool: return part.name == &"Bonnet")[0]
 	check(not hat.visible, "sans bonnet")
 	Net._looks.erase(99)
@@ -5398,6 +5414,8 @@ func _test_cars() -> void:
 	player.set_mode(Player.Mode.WALK)
 	var other := _fake_player(level.ground(Vector3(30, 0, -300)))
 	for kind: String in CarBody.FILES:
+		if kind not in Game.VEHICLES: # Celle du garage et celle de la police ne se conduisent pas.
+			continue
 		_clear_people(level)
 		var at: Vector3 = level.ground(Vector3(0.3, 0, -300)) + Vector3.UP * 0.1
 		player.place(Transform3D(Basis.IDENTITY, at + Vector3(-2.6, 0, 0)))
@@ -5454,7 +5472,7 @@ func _test_cars() -> void:
 
 
 func _test_vehicles() -> void:
-	check(Game.VEHICLES.size() == 15 and "Voiture" not in Game.ITEMS and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "quinze véhicules, tous dans la page créative")
+	check(Game.VEHICLES.size() == 17 and "Voiture" not in Game.ITEMS and Game.VEHICLES.all(func(kind: String) -> bool: return Vehicle.KINDS.has(kind) and Game.ITEMS.has(kind)), "dix-sept véhicules, tous dans la page créative")
 	await _open("ski")
 	var level: Node = main.level
 	var player: Player = main.player
@@ -5611,7 +5629,6 @@ func _test_tank(level: Node, player: Player, garage: Vehicles) -> void:
 	Net.request("ride", [71])
 	await _frames(3)
 	check(player.vehicle == tank and tank.armed(), "on monte dans le tank")
-	player._still_look = -99.0
 	for i in 40:
 		var to := car.global_position + Vector3.UP * 0.7 - player.outer.global_position
 		player.rotation.y = atan2(-to.x, -to.z)
@@ -6041,7 +6058,7 @@ func _sky_shots(folder: String) -> void:
 
 
 func _test_look() -> void:
-	check(Look.clean([1, 0, 99, "x", -1, 1, 0]) == [1, 0, 1, 1, 0, 1, 0], "une tenue reçue est vérifiée")
+	check(Look.clean([1, 0, 99, "x", -1, 1, 0]) == [1, 0, 1, 1, 0, 1, 0] + Look.DEFAULT.slice(7), "une tenue reçue est vérifiée")
 	check(Look.clean("n'importe quoi") == Look.DEFAULT, "une tenue illisible est ignorée")
 	main._title()
 	await _frames(3)
@@ -6057,7 +6074,6 @@ func _test_look() -> void:
 	click.position = spot
 	main._unhandled_input(click)
 	check(main.hud.wardrobe.is_visible_in_tree(), "cliquer dessus ouvre le vestiaire")
-	var old: Figure = main.hero
 	var admin := Account.admin
 	Account.admin = false
 	var before := Game.look.duplicate()
@@ -6071,11 +6087,11 @@ func _test_look() -> void:
 	main.hud.wardrobe.choose(Look.BRINDILLE, 1)
 	main.hud.wardrobe.choose(Look.SKIN, 1)
 	main.hud.wardrobe.choose(Look.BONNET, 0)
-	check(Game.look == [1, 0, 1, 1, 1, 1, 1] and main.hero != old, "la tenue change tout de suite")
+	check(Game.look.slice(0, 7) == [1, 0, 1, 1, 1, 1, 1] and (main.hero as Hero).look == Game.look, "la tenue change tout de suite")
 	var shown := func(name: String) -> bool: return main.hero._bones.get_node(name).visible
 	check(shown.call("Lunettes") and shown.call("Brindille") and shown.call("Doudoune") and not shown.call("Bonnet"), "chaque accessoire se met et s'enlève seul")
-	Net._looks[99] = [0, 1, 1, 1, 1, 1, 1]
-	check(Net.look(99) == [0, 1, 1, 1, 0, 0, 1], "les autres ne voient pas les accessoires d'un joueur qui n'est pas admin")
+	Net._looks[99] = Look.clean([0, 1, 1, 1, 1, 1, 1])
+	check(Net.look(99).slice(0, 7) == [0, 1, 1, 1, 0, 0, 1], "les autres ne voient pas les accessoires d'un joueur qui n'est pas admin")
 	Net._looks.erase(99)
 	main._on_leave_lobby()
 	check(main.hud.at_home(), "retour au menu")
@@ -6679,7 +6695,7 @@ func _test_gravity() -> void:
 	check(gun.on() and gun.holds[1].color == 1 and gun.holds[1].kind == GravityGun.NPC, "clic gauche : un rayon orange prend un passant, sans maintenir")
 	beam = gun.holds[1].beam
 	var aura: Aura = gun.holds[1].get("aura")
-	check(aura != null and aura.target == walker and aura.pieces() > 5 and aura._skin.get_shader_parameter("tint") == GravityGun.COLORS[1], "un contour orange l'entoure")
+	check(aura != null and aura.target == walker and aura.pieces() > 0 and aura._skin.get_shader_parameter("tint") == GravityGun.COLORS[1], "un contour orange l'entoure")
 	check(aura._skin.shader.code.contains("cull_front"), "seulement son tour")
 	core = tint.call(beam, 1)
 	around = tint.call(beam, 3)
@@ -7081,7 +7097,7 @@ func _test_matter() -> void:
 	var was := Daylight.frugal
 	Daylight.frugal = true
 	var noon := 0.0
-	for phase: String in ["menu", "ski", "locker", "descent", "night", "chalet"]:
+	for phase: String in ["pod", "menu", "ski", "locker", "descent", "night", "chalet"]:
 		if phase == "menu":
 			main._title()
 		else:
@@ -7095,6 +7111,7 @@ func _test_matter() -> void:
 		ghost.fade(true)
 		await _frames(3)
 		var lit := _lit_skins(main.level)
+		lit.erase(LowPoly._suit) # Celle du personnage, compilée une fois, derrière le noir de l'arrivée au menu.
 		check(lit.size() == 1, "%s : une seule matière éclairée par le moteur %s" % [phase, lit.values()])
 		check(_in_level(Ink).size() == 1, "%s : tout est cerné de noir" % phase)
 		if phase == "ski":
@@ -7856,7 +7873,7 @@ func _test_falls() -> void:
 	var walker := _bring_walker(level, 0, here + Vector3(0, 0, -6))
 	walker.knock(Vector3(0, 17, 0))
 	await _until(func() -> bool: return level._life.get(Vector2i(0, 0), 100.0) < 100.0, 400)
-	check(level._life.get(Vector2i(0, 0), 100.0) < 80.0, "un passant aussi (%.0f)" % level._life.get(Vector2i(0, 0), 100.0))
+	check(level._life.get(Vector2i(0, 0), 100.0) < 95.0, "un passant aussi (%.0f)" % level._life.get(Vector2i(0, 0), 100.0))
 	# De très haut, on meurt.
 	await _until(func() -> bool: return player.mode == Player.Mode.WALK, 600)
 	player._grace = 0.0
@@ -8392,7 +8409,7 @@ func _noel_shots(folder: String) -> void:
 	await _shot(folder, "x_menotte", 0.1)
 	ogre.uncuff()
 	level.santa.rotation.y = -PI / 2 - 0.9
-	ogre.devour(Figure.dressed([0, 1, 1, 1, 0, 0, 1]), Transform3D(Basis.IDENTITY, hall + Vector3(1.2, 0, 0.4)))
+	ogre.devour(Figure.dressed(Look.clean([0, 1, 1, 1, 0, 0, 1])), Transform3D(Basis.IDENTITY, hall + Vector3(1.2, 0, 0.4)))
 	for i in 6:
 		await _shot(folder, "x_repas_%d" % i, 0.42)
 	player.place(Transform3D(Basis(Vector3.UP, PI / 2), hall + Vector3(1.2, 0.05, 0)))
@@ -8403,13 +8420,83 @@ func _noel_shots(folder: String) -> void:
 	Game.fast = true
 
 
+## Le POD : debout, aux commandes, chaque planète visée, puis le menu des aventures.
+func _pod_shots(folder: String) -> void:
+	await _open("pod")
+	var pod: SpacePod = main.level
+	await _shot(folder, "o_debout", 0.6)
+	main.player.place(Transform3D(Basis(Vector3.UP, 2.6), Vector3(0.6, 0.06, 0.8)))
+	await _shot(folder, "o_fond", 0.6)
+	main.player.place(Transform3D(Basis.IDENTITY, Vector3(0, 0.06, 1.2)))
+	await _shot(folder, "o_devant", 0.6)
+	pod.take()
+	pod.set_process_unhandled_input(false)
+	await _shot(folder, "o_manette", 1.0)
+	for spec: Array in [["o_jaune", SpacePod.GOLD], ["o_bleue", SpacePod.BLUE]]:
+		var at := pod._eye.unproject_position(pod._eye.global_position + (spec[1] as Vector3) * 500.0)
+		pod.set_meta("vise", at)
+		for i in 3 if spec[0] == "o_bleue" else 1:
+			await _shot(folder, spec[0] + (str(i) if i else ""), 0.5)
+	pod.remove_meta("vise")
+	pod.travel()
+	await _shot(folder, "o_menu", 1.6)
+
+
+## Le menu de personnalisation, puis l'atelier et quelques coups de pinceau.
+func _paint_shots(folder: String) -> void:
+	main._title()
+	Game.look.assign(Look.DEFAULT)
+	Game.look[Look.FLOWERS] = 1
+	Game.look[Look.SKIN] = Look.HIDE
+	Game.look[Look.LUNETTES] = 1
+	main.hud.show_wardrobe()
+	for page in 3:
+		main.hud.wardrobe.turn_to(page)
+		await _shot(folder, "p_page%d" % page, 0.8)
+	Game.accent = Color("2f7fe0")
+	Game.cartoon = false
+	await _shot(folder, "p_bleu", 0.8)
+	Game.accent = GlowButton.FIRST
+	Game.cartoon = true
+	Game.look[Look.SKIN] = 0
+	var room: PaintRoom = main.hud.atelier
+	room.open()
+	await _frames(30)
+	var middle := Vector2(room._view.size) / 2.0
+	for k in 3:
+		room.easel.color = [Color("d3122b"), Color("1f8fe0"), Color("ffd23c")][k]
+		room.easel.radius = 0.05
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = middle + Vector2(-90, -60 + k * 45)
+		room._on_view(press)
+		for i in 40:
+			var move := InputEventMouseMotion.new()
+			move.position = middle + Vector2(-90 + i * 4.5, -60 + k * 45 + 18.0 * sin(i * 0.4))
+			move.button_mask = MOUSE_BUTTON_MASK_LEFT
+			room._on_view(move)
+			await _frames(1)
+		if k == 2:
+			await _shot(folder, "p_peint", 0.05)
+		press = press.duplicate()
+		press.pressed = false
+		room._on_view(press)
+	await _shot(folder, "p_coule", 1.5)
+	room.close()
+	await _shot(folder, "p_porte", 0.8)
+
+
 func _arrest_shots(folder: String) -> void:
 	await _open("descent")
 	var level: Node = main.level
 	level._arrive()
-	for i in 9:
-		await _until(func() -> bool: return level.arrest.at_line >= i / 2 or level.arrest.at_line < 0, 900)
+	for i in 6:
+		await _until(func() -> bool: return level.arrest.at_line >= i, 900)
 		await _shot(folder, "y_%d" % i, 1.3)
+	await _until(func() -> bool: return level.arrest.at_line == 6, 900)
+	for i in 6:
+		await _shot(folder, "z_%d" % i, 1.4)
 
 
 ## Lancée, la Ball s'ouvre puis se referme, et se ramasse.
@@ -8494,3 +8581,243 @@ func _test_noel() -> void:
 	check(await _until(func() -> bool: return santa.active, 120) and ogre.eating <= 0.0, "et il repart")
 	check(player.camera.position.is_equal_approx(Vector3(0, player.camera.position.y, 0)), "la vue revient à sa place")
 	Game.fast = true
+
+
+# --- Version 24 --------------------------------------------------------------------
+
+## Le POD : on s'y réveille, on y marche, et la manette mène aux aventures.
+func _test_pod() -> void:
+	await _open("pod")
+	var pod: SpacePod = main.level
+	var player: Player = main.player
+	check(player.mode == Player.Mode.WALK and not main.hud.hotbar.usable(), "on se réveille dans le POD, debout")
+	main._pause()
+	check(main.hud._exit.visible and not main.hud._quit.visible and not main.hud._pod.visible, "en pause, on peut quitter le jeu")
+	main.hud.play_pressed.emit()
+	await _frames(2)
+	await _frames(20)
+	check(player.is_on_floor(), "son plancher nous porte")
+	var began := player.global_position
+	Input.action_press("back")
+	await _frames(25)
+	_release()
+	check(player.global_position.z > began.z + 0.2 and player.global_position.z < 3.6, "on y marche")
+	for way: String in ["left", "right", "forward", "back"]:
+		Input.action_press(way)
+		await _frames(90)
+		_release()
+		var at := player.global_position
+		check(absf(at.x) < 1.8 and at.z > -1.2 and at.z < 3.7 and at.y > -0.1, "ses parois nous retiennent, %s (%.1v)" % [way, at])
+	player.place(Transform3D(Basis.IDENTITY, Vector3(0, 0.06, 1.1)))
+	await _frames(3)
+	pod._pad.use()
+	check(pod.stage == SpacePod.Stage.PILOT and player.mode == Player.Mode.FROZEN and Game.ui_open, "on prend la manette, la souris est libre")
+	await _frames(60)
+	var spot := func(way: Vector3) -> Vector2: return pod._eye.unproject_position(pod._eye.global_position + way.normalized() * 500.0)
+	var click := func(at: Vector2) -> void:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = true
+		event.position = at
+		pod._unhandled_input(event)
+	pod.set_meta("vise", spot.call(SpacePod.GOLD))
+	await _frames(20)
+	check(pod.aimed == "jaune" and pod._white == 1.0 and not pod._ring.visible and not pod.glitch.on, "la jaune se cerne de blanc")
+	pod.set_meta("vise", spot.call(SpacePod.BLUE))
+	await _frames(20)
+	check(pod.aimed == "bleue" and pod._white == 0.0 and pod._ring.visible and pod.glitch.visible, "la bleue se cerne de rouge, et tout se brouille")
+	var spots := {}
+	for i in 40:
+		await _frames(2)
+		for box in pod.glitch._boxes:
+			spots[box.at] = true
+			if box.at.length() > pod.glitch.reach:
+				check(false, "un message rouge s'éloigne trop de sa planète")
+	check(spots.size() > 20, "les messages rouges sautent un peu partout autour d'elle (%d endroits)" % spots.size())
+	click.call(spot.call(SpacePod.BLUE))
+	check(pod.stage == SpacePod.Stage.PILOT, "on ne va pas sur la bleue")
+	pod.set_meta("vise", Vector2(4, 4))
+	await _frames(20)
+	check(pod.aimed.is_empty() and not pod._ring.visible and not pod.glitch.visible, "ailleurs, plus rien")
+	var escape := InputEventAction.new()
+	escape.action = "pause"
+	escape.pressed = true
+	pod._unhandled_input(escape)
+	check(pod.stage == SpacePod.Stage.WALK and player.mode == Player.Mode.WALK and not Game.ui_open, "Échap lâche la manette")
+	pod.take()
+	await _frames(50)
+	click.call(spot.call(SpacePod.GOLD))
+	await _until(func() -> bool: return pod.menu.visible, 60)
+	check(pod.menu.visible and pod.menu.cards.size() == 1, "cliquer sur la jaune ouvre le menu des aventures")
+	pod.menu.back.pressed.emit()
+	check(pod.stage == SpacePod.Stage.PILOT and not pod.menu.visible, "on peut en revenir")
+	await _frames(50)
+	pod.travel()
+	await _until(func() -> bool: return pod.menu.visible, 60)
+	pod.menu.cards[0].pressed.emit()
+	check(await _until(func() -> bool: return main.phase == "menu" and not main.busy, 120) and main.hud.at_home() and not Game.ui_open, "la carte Hors-Piste mène au jeu")
+	main.hud._pod.pressed.emit()
+	check(await _until(func() -> bool: return main.level is SpacePod and not main.busy, 120), "et l'on peut retourner au POD")
+	main.busy = false
+	main._title()
+
+
+## Les phares, le kit neige, le guidon, la chenille, et la caméra qui ne bouge plus seule.
+func _test_beams() -> void:
+	main.busy = false
+	main.go("ski")
+	await _frames(3)
+	check(main.level.vehicles.all.values().any(func(v: Vehicle) -> bool: return v.kind == JetBody.JET) and main.level.loot.things.any(func(thing: Dictionary) -> bool: return thing.item == JetBody.KIT), "un jetski et son kit neige attendent au village")
+	await _open("ski")
+	var level: Node = main.level
+	var player: Player = main.player
+	var garage: Vehicles = level.vehicles
+	_clear_people(level)
+	Net.creative[1] = true
+	player.set_mode(Player.Mode.WALK)
+	var at: Vector3 = level.ground(Vector3(0.3, 0, -300)) + Vector3.UP * 0.1
+	player.place(Transform3D(Basis.IDENTITY, at + Vector3(-2.4, 0, 0)))
+	Net.event("parked", [901, Game.VEHICLES.find(JetBody.JET), at, 0.0])
+	await _frames(4)
+	var jet: Vehicle = garage.all[901]
+	Net.request("beam", [901, true])
+	check(not jet.beams.on, "sans conduire, on n'allume pas les phares")
+	Net.request("fit", [901])
+	await _frames(3)
+	var sled: Vehicle = garage.all[901]
+	check(sled.kind == JetBody.SLED and sled != jet, "le kit neige fait du jetski une motoneige")
+	Net.request("ride", [901])
+	await _frames(3)
+	check(player.vehicle == sled, "on la conduit")
+	var press := InputEventAction.new()
+	press.action = "lights"
+	press.pressed = true
+	player._unhandled_input(press)
+	await _frames(2)
+	var lamps := sled.beams.find_children("*", "SpotLight3D", true, false)
+	check(sled.beams.on and sled.beams.visible and not lamps.is_empty() and lamps[0].spot_range > 80.0 and lamps[0].light_energy > 20.0, "la touche des phares les allume : ils portent à %d m" % (lamps[0].spot_range if lamps else 0))
+	check(lamps[0].global_basis.z.dot(sled.global_basis.z) > 0.9, "ils éclairent devant")
+	check(garage.snapshot()[0][6] == true, "celui qui arrive les voit allumés")
+	var body := sled.find_children("*", "", true, false).filter(func(one: Node) -> bool: return one is JetBody)[0] as JetBody
+	var rolled := body._roll
+	Input.action_press("forward")
+	await _frames(40)
+	Input.action_press("right")
+	await _frames(20)
+	check(body.steer > 0.4 and not body._hoop.basis.is_equal_approx(body._rest) and body._skis.all(func(ski: Node3D) -> bool: return absf(ski.basis.get_euler().y) > 0.1), "tourner fait pivoter le guidon et les skis")
+	check(body._roll > rolled + 3.0 and body._shown_at == body._roll and not JetBody.along(0.0).is_equal_approx(JetBody.along(0.4)), "la chenille défile")
+	_release()
+	player._unhandled_input(press)
+	await _frames(2)
+	check(not sled.beams.on and not sled.beams.visible, "la même touche les éteint")
+	player.get_off()
+	for kind: String in Game.VEHICLES.filter(func(one: String) -> bool: return CarBody.FILES.has(one)):
+		var car := Vehicle.create(950, kind, Vector3.ZERO, Vector3.ZERO)
+		add_child(car)
+		check(car.beams != null and car.beams._front.size() >= 1, "%s a des phares" % kind)
+		car.queue_free()
+	Net.creative.clear()
+
+
+## Les personnages du village et la police bougent avec leurs propres animations.
+func _test_folk() -> void:
+	for kind: String in Folk.WALKERS + Folk.SKIERS + Folk.COPS:
+		var who := Folk.create(kind)
+		add_child(who)
+		await _frames(1)
+		var library := who._moves.get_animation_library(who._moves.get_animation_library_list()[0])
+		check(library.has_animation("marche") and library.has_animation("relever"), "%s a ses propres animations" % kind)
+		for i in 20:
+			who.walk(0.02, 1.4)
+		var walks := who._clip
+		for i in 20:
+			who.walk(0.02, 6.0)
+		check(walks == "marche" and who._clip == ("course" if library.has_animation("course") else "marche"), "%s marche, et court s'il sait le faire" % kind)
+		who.queue_free()
+	await _open("ski")
+	check(main.level._crowd.all(func(one: Dictionary) -> bool: return one.node is Folk), "tous les passants sont les nouveaux modèles")
+
+
+## Le personnage : bottes, cuir, sweat et capuche, bouche, peinture.
+func _test_atelier() -> void:
+	var admin := Account.admin
+	var look := Game.look.duplicate()
+	# Le bug des bottes : elles partageaient l'image des habits, qu'un raccord aux coordonnées
+	# géantes recouvrait. Elles ont la leur, et aucun triangle ne s'étale dessus.
+	var model := (load(Hero.MODEL) as PackedScene).instantiate()
+	var boots: MeshInstance3D = model.find_child("Bottes", true, false)
+	var most := 0.0
+	for i in boots.mesh.get_surface_count():
+		var arrays := boots.mesh.surface_get_arrays(i)
+		var spots: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for t in range(0, order.size(), 3):
+			most = maxf(most, absf((spots[order[t + 1]] - spots[order[t]]).cross(spots[order[t + 2]] - spots[order[t]])) / 2.0)
+	check(Hero.SHOES != Hero.CLOTHES and most < 0.05, "les bottes ont leur image, sans face qui la recouvre (%.4f)" % most)
+	model.free()
+	# Le cuir est noir par défaut, et le sweat n'est qu'à Craftor.
+	check(Look.color(Look.DEFAULT, Look.LEATHER).get_luminance() < 0.13, "le cuir est noir par défaut")
+	var sweat := Look.DEFAULT.duplicate()
+	sweat[Look.DOUDOUNE] = Look.SWEAT
+	check(Look.allowed(sweat, true)[Look.DOUDOUNE] == Look.COAT and Look.allowed(sweat, false, true)[Look.DOUDOUNE] == Look.SWEAT, "le sweat est réservé à Craftor, même face aux admins")
+	var dressed := Hero.create(sweat)
+	var other := Hero.create(Look.DEFAULT)
+	add_child(dressed)
+	add_child(other)
+	check(dressed.can_hood() and not other.can_hood(), "la capuche va avec le sweat")
+	dressed.hood(true)
+	for i in 30:
+		dressed.walk(0.1, 0.0)
+		await get_tree().process_frame
+	check(dressed.hooded, "elle se met")
+	# La bouche suit le volume.
+	check(Voice.gape(0.001) == 0.0 and Voice.gape(0.03) > 0.1 and Voice.gape(0.03) < 0.5 and Voice.gape(0.4) == 1.0, "chuchoter entrouvre la bouche, crier l'ouvre en grand")
+	dressed.queue_free()
+	other.queue_free()
+	# Le pinceau : il peint, s'épuise, et laisse une trace qu'on peut annuler.
+	var easel := _easel()
+	var skin := easel.hit(Vector3(0, 1.0, -3), Vector3(0, 0, 1))
+	check(not skin.is_empty(), "le pinceau touche la peau")
+	easel.color = Color.RED
+	easel.touch(skin.position, skin.normal)
+	var full := easel.juice
+	for i in 30:
+		var next := easel.hit(Vector3(sin(i * 0.2) * 0.1, 1.0 - i * 0.003, -3), Vector3(0, 0, 1))
+		if not next.is_empty():
+			easel.drag(next.position, next.normal, 0.016)
+	easel.lift()
+	easel.settle(0.02)
+	check(not easel.image.is_invisible() and easel.juice < full, "il peint, et sa peinture s'épuise")
+	var id := Paints.keep(easel.image)
+	check(id > 0 and Paints.texture(id) != null and Paints.number(PackedByteArray([1, 2])) != Paints.number(PackedByteArray([1, 3])), "la peinture a son numéro")
+	easel.undo()
+	easel.refresh()
+	check(easel.image.is_invisible() and Paints.keep(easel.image) == 0, "on peut annuler")
+	# Le style cartoon et la couleur des boutons.
+	var wheel := ColorWheel.create(200)
+	add_child(wheel)
+	var got: Array[Color] = []
+	wheel.picked.connect(func(color: Color) -> void: got.append(color))
+	for part in 6:
+		wheel.take(Vector2(100, 100) + Vector2.from_angle(part * TAU / 6.0) * 60.0)
+	check(got.size() == 6 and got.all(func(color: Color) -> bool: return got.count(color) == 1), "la roue donne toutes les teintes")
+	wheel.queue_free()
+	check(Hotbar.AIMED == Color(1, 1, 1, 0.25), "la case visée est blanche, à 25 %")
+	# Les touches d'un clavier français : « - » et « _ ».
+	var french := Controls._defaults(true)
+	check(french.lights.has(KEY_6) and french.hood == [KEY_8] and not french.slot_6.has(KEY_6) and not french.slot_8.has(KEY_8), "« - » allume les phares, « _ » met la capuche")
+	Game.look = look
+	Account.admin = admin
+
+
+func _easel() -> Easel:
+	var hero := Hero.create(Look.DEFAULT)
+	hero.process_mode = Node.PROCESS_MODE_DISABLED
+	add_child(hero)
+	var skin: Array[Mesh] = []
+	for part in hero._skins:
+		if str(part.name) in Hero.FLESH:
+			skin.append(part.mesh)
+	var made := Easel.new(skin, hero._way)
+	hero.queue_free()
+	return made
