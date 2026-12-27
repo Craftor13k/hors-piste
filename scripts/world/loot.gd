@@ -359,6 +359,15 @@ static func prop(item: String) -> Node3D:
 		return Rifle.new(item)
 	if item == Game.BALL:
 		return Ball.create()
+	if item in [JetBody.JET, JetBody.SLED]:
+		var hold := Node3D.new()
+		var jet := JetBody.make(item == JetBody.SLED)
+		jet.scale = Vector3.ONE * 0.2
+		jet.position.y = -0.05
+		hold.add_child(jet)
+		return hold
+	if item == JetBody.KIT:
+		return JetBody.kit()
 	if CarBody.FILES.has(item): # Une petite voiture, dans la main ou par terre.
 		var hold := Node3D.new()
 		var car := CarBody.create(item)
@@ -434,15 +443,8 @@ static func model(item: String) -> LowPoly:
 			for side: float in [-0.11, 0.11]:
 				lp.box(Vector3(0.14, 0.2, 0.15), Vector3(side, 0.05, 0.04), Color("8fa3bd"))
 				lp.box(Vector3(0.14, 0.08, 0.26), Vector3(side, -0.04, -0.02), Color("76899f"))
-		Game.SKIS:
-			for side: float in [-1.0, 1.0]:
-				lp.at(Vector3(0, 0.02 + 0.015 * side, 0.07 * side), 0.11 * side)
-				lp.box(Vector3(1.3, 0.03, 0.09), Vector3(0.05, 0, 0), Color("1fc7b6"))
-				lp.box(Vector3(1.2, 0.034, 0.025), Vector3(0.05, 0, 0), Color("0e6e7a"))
-				lp.box(Vector3(0.2, 0.03, 0.09), Vector3(-0.68, 0.045, 0), Color("ff7a1a"), Vector3(0, 0, -0.45))
-				lp.box(Vector3(0.26, 0.06, 0.08), Vector3(0.12, 0.04, 0), Color("20242c"))
-				lp.box(Vector3(0.05, 0.09, 0.09), Vector3(0.0, 0.05, 0), Color("ff7a1a"))
-			lp.at(Vector3.ZERO)
+		Game.SKIS: # L'un contre l'autre, sous le bras.
+			lp.graft("skis", Transform3D(Basis(Vector3.UP, PI / 2).scaled(Vector3.ONE * 0.85), Vector3.ZERO), 0.17)
 		_ when Things.has(item):
 			Things.build(item, lp)
 		_ when Vehicle.KINDS.has(item):

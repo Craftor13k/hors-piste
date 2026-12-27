@@ -70,4 +70,5 @@ func _init() -> void:
 	mesh = quad
 	material_override = _skin
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Game.styled.connect(func() -> void: Quality.extra(self))
 	custom_aabb = AABB(Vector3.ONE * -5000, Vector3.ONE * 10000)

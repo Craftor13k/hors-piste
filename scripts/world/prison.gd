@@ -143,7 +143,7 @@ func _init() -> void:
 
 
 func _prowler() -> Santa:
-	return Santa.new(Figure.police())
+	return Santa.new(Folk.create("policier"))
 
 
 ## Personne n'a demandé de musique ici.

@@ -30,7 +30,13 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/core/daylight.gd` | Lumière du lieu, pour les matières qui s'éclairent elles-mêmes |
 | `scripts/core/figure.gd` | Personnages, animations et ragdolls |
 | `scripts/core/hero.gd` | Le joueur : son modèle, ses animations, ses skins et ses accessoires (`scripts/player/look.gd`) |
-| `scripts/world/car_body.gd` | Les voitures : roues, volant et habitacle |
+| `scripts/core/rigged.gd`, `folk.gd` | Ce qui relie un squelette aux membres d'une `Figure` ; les passants et la police, avec leurs propres animations |
+| `scripts/core/paints.gd` | Peintures des skins : numéro tiré du contenu, envoi entre joueurs |
+| `scripts/world/car_body.gd` | Les voitures : roues, volant, habitacle, et ce qui s'ouvre |
+| `scripts/world/jet_body.gd`, `beams.gd` | Jetski, kit neige et chenille ; phares |
+| `scripts/world/space_pod.gd`, `gold_planet.gd` | Le POD, d'où l'on choisit sa planète ; la planète jaune et ses anneaux |
+| `scripts/ui/adventures.gd`, `glitch.gd` | Menu de la planète jaune ; « ERROR » de la planète bleue |
+| `scripts/ui/paint_room.gd`, `easel.gd`, `color_wheel.gd` | L'atelier ; le pinceau et la peinture ; la roue des couleurs |
 | `scripts/core/fx.gd`, `snow_tracks.gd` | Particules et traces dans la neige |
 | `scripts/core/interactable.gd` | Objet utilisable, à viser |
 | `scripts/player/` | Joueur local (`player.gd`), joueurs distants (`avatar.gd`), tenues (`look.gd`), cadavres et sang (`corpse.gd`) |
@@ -79,6 +85,10 @@ Les règles à suivre sont dans [CLAUDE.md](../CLAUDE.md).
 | `scripts/ui/` | Barre et inventaire, chat, profil, amis, vestiaire, contrôles |
 
 Le plan du chalet est un simple texte dans `maze.gd`, un par niveau : le modifier suffit à changer le niveau, et les tests vérifient que tout reste accessible. L'origine de chaque objet est décrite en tête de `chalet.gd`. La suite `puzzles` joue douze parties en n'utilisant que ce qui est déjà atteignable : une clé enfermée derrière sa propre serrure la ferait échouer.
+
+## POD et aventures
+
+Au lancement, `main.gd` ouvre la phase `pod`, qui ne concerne que ce joueur : rien ne passe par le réseau. Une aventure de plus est une ligne dans `Adventures.CARDS` et un cas dans `main._land`. Les tests commencent directement au menu de Hors-Piste.
 
 ## Vie et mort
 
@@ -230,7 +240,7 @@ Le sol enneigé garde la matière commune, `LowPoly.LIT`, avec `snow` à 1 : rel
 
 ## Matières et navigateurs
 
-À la première visite, un navigateur sous Windows se fige environ trois secondes pour chaque shader que le moteur éclaire : il doit le traduire et le compiler. Tout le décor partage donc le même, `LowPoly.LIT`, réglé par ses paramètres : arbres et herbes que le vent penche. Les petites choses qui ont leur propre shader (ailes, flocons et éclats, verre du bocal) sont `unshaded` et calculent leur lumière avec `Daylight`, ce qui ne coûte presque rien ; le sniper et la silhouette de la cape font de même, mais seulement dans un navigateur (`Daylight.frugal`). La suite de tests `matter` échoue si une deuxième matière éclairée apparaît.
+À la première visite, un navigateur sous Windows se fige environ trois secondes pour chaque shader que le moteur éclaire : il doit le traduire et le compiler. Tout le décor partage donc le même, `LowPoly.LIT` (le personnage en a un second, `LowPoly.suit`, pour sa teinture et sa peinture, compilé une fois au menu), réglé par ses paramètres : arbres et herbes que le vent penche. Les petites choses qui ont leur propre shader (ailes, flocons et éclats, verre du bocal) sont `unshaded` et calculent leur lumière avec `Daylight`, ce qui ne coûte presque rien ; le sniper et la silhouette de la cape font de même, mais seulement dans un navigateur (`Daylight.frugal`). La suite de tests `matter` échoue si une deuxième matière éclairée apparaît.
 
 Pour voir ces matières allégées sur un PC : `godot --path . --rendering-method gl_compatibility res://tests/tests.tscn -- --web --shots=<dossier>`.
 
@@ -274,5 +284,6 @@ La release est créée seulement si ces étapes réussissent. Le secret `ANDROID
 - Une branche par fonctionnalité, puis une pull request relue vers `main`.
 - Un bug corrigé s'accompagne d'un test qui échouait avant la correction.
 - Modèles et images binaires passent par Git LFS. `assets/noel.glb`, `assets/noel_*.jpg` et `assets/ball.glb` viennent de deux fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py` : la Ball y change de couleurs, pour ne pas reprendre le dessin d'un autre jeu. `assets/sniper.glb` est fabriqué par `tools/sniper.py`, à lancer dans Blender : changer le script plutôt que le fichier.
+- `assets/pod.glb`, `jetski`, `kit_neige`, `skis`, `voiture_police`, `porsche_vieille` et ses pièces (`batterie`, `bidon_essence`, `bougie`, `cle_molette`, `cle_voiture`), les sept habitants (`femme`, `fille`, `garcon`, `homme`, `papi`, `policier`, `policiere`) et `fleur.png` : même origine, même outil. La manette du POD y perd ses marques et ses symboles. `assets/aventure_hors_piste.jpg` est une image du jeu, faite avec `chargement.png`.
 - N'ajouter que des ressources créées pour le projet ou sous licence compatible, en notant leur source.
 - `assets/joueur*`, `assets/lotus*` et les cinq voitures (`ferrari_458`, `ferrari_f40`, `huracan`, `porsche_911`, `porsche_ancienne`) viennent aussi de fichiers Blender fournis par le propriétaire du projet, préparés par `tools/modeles.py`. Il a créé le modèle du joueur avec Meshy, qui lui en a accordé les droits ; la laine du skin normal y est blanche. Les noms et emblèmes des voitures sont des marques de leurs constructeurs.

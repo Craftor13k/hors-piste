@@ -63,6 +63,14 @@ func dress() -> void:
 	_view.add_child(figure)
 
 
+## Une autre tenue : le même personnage, reteint.
+func dye() -> void:
+	if figure is Hero:
+		(figure as Hero).dye(Net.look(Net.me()))
+	else:
+		dress()
+
+
 func _gui_input(event: InputEvent) -> void:
 	var click := event as InputEventMouseButton
 	var motion := event as InputEventMouseMotion

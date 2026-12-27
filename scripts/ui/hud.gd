@@ -8,6 +8,7 @@ signal join_pressed(address: String)
 signal leave_pressed
 signal online_pressed
 signal code_entered(code: String)
+signal pod_pressed
 signal quit_pressed
 signal call_accepted(code: String)
 signal lobby_wanted
@@ -46,6 +47,7 @@ var _back: Button
 var _quit: Button
 
 var _exit: Button
+var _pod: Button
 var _together: Button
 var _online: Button
 var _with_code: Button
@@ -54,6 +56,7 @@ var _panel := ControlsPanel.new()
 var _profile: Button
 var account := AccountPanel.new()
 var wardrobe := Wardrobe.new()
+var atelier := PaintRoom.new() ## On y peint son skin.
 var hotbar := Hotbar.new()
 var chat := ChatBox.new()
 var rummage := Rummage.new() ## /invsee.
@@ -168,6 +171,7 @@ func _ready() -> void:
 	editor.setup(self)
 	editor.closed.connect(_leave_editor)
 	add_child(editor)
+	add_child(atelier)
 	petals = Petals.create(self, browsing, func() -> Color: return Tiers.color(hotbar.tier()) if hotbar.opened and not menu_open() else Petals.RED) # En dernier : au-dessus de tous les menus.
 	Game.objective_changed.connect(func(text: String) -> void: _objective.text = text)
 	Game.prompt_changed.connect(func(text: String) -> void:
@@ -290,6 +294,9 @@ func _build_menu() -> void:
 	account.note.connect(note)
 	account.done.connect(show_home)
 	wardrobe.setup(_button)
+	atelier.setup(_button)
+	wardrobe.paint_wanted.connect(atelier.open)
+	atelier.closed.connect(func() -> void: wardrobe.look_changed.emit())
 	_profile = _item("Profil")
 	_profile.pressed.connect(show_account)
 	_friends = _item("Amis")
@@ -330,6 +337,8 @@ func _build_menu() -> void:
 	_full = _item("Plein écran")
 	_full.pressed.connect(func() -> void: Game.set_fullscreen(not Game.fullscreen))
 	Game.fullscreen_changed.connect(func() -> void: _full.text = "Quitter le plein écran" if Game.fullscreen else "Plein écran")
+	_pod = _item("Retour au POD")
+	_pod.pressed.connect(func() -> void: pod_pressed.emit())
 	_exit = _item("Quitter le jeu")
 
 	_exit.pressed.connect(func() -> void: get_tree().quit())
@@ -341,7 +350,7 @@ func _build_menu() -> void:
 
 	_head.add_child(_title)
 	_head.add_child(_subtitle)
-	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks, _note]:
+	for node: Control in [_roster, _crew, _keypad, publics, _pair([_address, _connect]), _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _pod, _exit, _ranks, _note]:
 		_menu.add_child(node)
 	_play.pressed.connect(func() -> void: play_pressed.emit())
 
@@ -359,7 +368,7 @@ func _build_menu() -> void:
 	_root.add_child(mirror)
 	wardrobe.look_changed.connect(func() -> void:
 		if mirror.visible:
-			mirror.dress())
+			mirror.dye())
 	_sheet.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_sheet.follow_focus = true
 	_sheet.scroll_deadzone = 12
@@ -403,6 +412,8 @@ func _pair(buttons: Array) -> HBoxContainer:
 func go_back() -> bool:
 	if editor.opened:
 		editor.close()
+	elif atelier.visible:
+		atelier.close()
 	elif _paused and _play.visible:
 		play_pressed.emit()
 	elif _paused:
@@ -535,11 +546,11 @@ func player_changed(player: Player, with_bag := false) -> void:
 
 
 func _home_buttons() -> Array:
-	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + ([_games, _people] if Account.admin else []) + ([] if Game.on_web or Game.touch else [_exit]) + [_ranks]
+	return [_subtitle, _together, _profile, _friends, _controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + ([_games, _people] if Account.admin else []) + [_pod] + ([] if Game.on_web or Game.touch else [_exit]) + [_ranks]
 
 
 func _pause_buttons() -> Array:
-	return [_subtitle, _mute_row, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + [_quit]
+	return [_subtitle, _mute_row, _play] + ([_invite] if can_invite() else []) + [_controls] + ([_pads] if Game.touch else []) + ([_full] if Game.wants_full_button() else []) + ([_quit] if hotbar.usable() or hotbar.player == null else ([] if Game.on_web or Game.touch else [_exit]))
 
 
 func _build_keypad() -> void:
@@ -602,7 +613,7 @@ func _name_public(on: bool) -> void:
 
 func _show_only(nodes: Array) -> void:
 	var late := 0
-	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _exit, _ranks]:
+	for node: Control in [_subtitle, _roster, _crew, _keypad, publics, _address, _connect, _mute_row, _play, _invite, _leave, _together, _create, _with_code, _join, _public, _online, _panel, account, friends, games, people, ranking, wardrobe, _profile, _friends, _controls, _pads, _full, _games, _people, _back, _quit, _pod, _exit, _ranks]:
 		var fresh := node in nodes and not node.is_visible_in_tree()
 		node.visible = node in nodes
 		if fresh and node is GlowButton:
@@ -908,7 +919,7 @@ func _build_touch() -> void:
 		_knob.draw_rect(Rect2(-4, -4, 8, 8), GlowButton.RED))
 	_touch.add_child(_knob)
 	for spec: Array in [["interact", "Agir", Vector2(-120, -120)], ["run", "Courir", Vector2(-250, -90)], ["crouch", "Accroupi", Vector2(-120, -250)], ["pause", "Pause", Vector2(-120, -420)], ["hit", "Taper", Vector2(-380, -110)], ["jump", "Sauter", Vector2(-380, -240)], ["dash", "Roulade", Vector2(-250, -220)], ["talk", "Parler", Vector2(-250, -350)],
-			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["near_chat", "Proches", 3.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
+			["swap", "Main", -2.5], ["players", "Joueurs", 2.5], ["view", "Vue", -1.5], ["chat", "Chat", -0.5], ["near_chat", "Proches", 3.5], ["lights", "Phares", -3.5], ["hood", "Capuche", -3.5], ["inventory", "Sac", 0.5], ["", "Écran", 1.5]]:
 		# Un nombre au lieu d'une position : rangée en haut au milieu.
 		var top: bool = spec[2] is float
 		if spec[0] == "" and not (Game.on_web and Game.can_fullscreen): # Jamais dans l'application.
@@ -932,10 +943,20 @@ func _build_touch() -> void:
 	_touch.visible = false
 
 
+func _sledding() -> bool:
+	var descent := get_tree().get_first_node_in_group("descent")
+	return descent != null and descent.stage == descent.Stage.SLED
+
+
 ## En véhicule, ou avec une arme en main, des boutons changent de rôle et de nom.
 func _name_touch(player: Player) -> void:
 	var talk: TouchPad = _touch.get_children().filter(func(child: Node) -> bool: return child.get_meta("id", "") == "talk")[0]
 	talk.visible = editor.opened or (Net.online and Game.mic == Voice.Mode.HOLD and not Game.muted)
+	for child in _touch.get_children(): # Seulement quand ils servent : ils partagent une place.
+		if child.get_meta("id", "") == "hood":
+			child.visible = editor.opened or (player != null and player.vehicle == null and (player.figure as Hero).can_hood())
+		elif child.get_meta("id", "") == "lights":
+			child.visible = not editor.opened and ((player != null and player.vehicle != null and player.seat == 0) or _sledding())
 	if not _touch.visible or editor.opened:
 		return
 	var names := {"run": "Fusée"} if Game.rocket >= 0.0 else {}

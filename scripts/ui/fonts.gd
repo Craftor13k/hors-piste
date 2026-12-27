@@ -38,7 +38,12 @@ static func apply() -> void:
 	for kind: String in ["Button", "CheckBox", "OptionButton", "CheckButton"]:
 		theme.set_font("font", kind, title())
 	ThemeDB.fallback_font = body()
-	# Champs et réglettes, assortis aux boutons du menu.
+	tint()
+
+
+## Champs et réglettes, assortis aux boutons du menu.
+static func tint() -> void:
+	var theme := ThemeDB.get_default_theme()
 	for state: String in ["normal", "focus", "read_only"]:
 		var field := StyleBoxFlat.new()
 		field.bg_color = Color(GlowButton.NAVY, 0.86)

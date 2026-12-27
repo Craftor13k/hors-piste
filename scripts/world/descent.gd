@@ -46,7 +46,9 @@ const EARLY := 120.0 ## Trop loin des rochers, on ne saute pas de la motoneige.
 const LAST := 110.0 ## Passé les motoneiges garées de cette distance, c'est trop tard.
 const CATCH := 3.4 ## Tombé si près d'une motoneige, on est dessus.
 const TWICE := 0.45 ## Secondes entre deux appuis pour lâcher l'aile.
-const LOOK_BACK := 1.5 ## Secondes sans toucher à la caméra avant qu'elle revienne derrière.
+const RIDER := 0.9 ## Taille du pilote.
+const ALOFT := Vector3(0, 0.3, 0.2) ## Où il est, suspendu à son aile.
+const LINEN := Color("3f9fd8") ## La toile de son aile, sur le modèle.
 const REPAIR := 45.0 ## Secondes pour changer de voile avant que le Père Noël arrive.
 
 const HALF_WIDTH := Slope.HALF_WIDTH
@@ -115,7 +117,6 @@ var _santa := Node3D.new()
 var _camera := Camera3D.new()
 var _eye := Vector3.ZERO ## Où serait la caméra si on ne la tournait pas.
 var _turn := Vector2.ZERO ## Tournée par le joueur : autour de lui, et en hauteur.
-var _still := 0.0 ## Depuis combien de temps il n'y touche plus.
 var _stepped := 0 ## Dernier pas de jeu, en ms.
 var _env: Environment
 var _shaker := Shake.new()
@@ -147,6 +148,7 @@ func status() -> String:
 
 
 func _ready() -> void:
+	add_to_group("descent")
 	_env = sky(Color("0a1436"), Color("35498a"), 0.5, Color("2a3a70"), 0.0016)
 	var moon := sun(Color("9dc2ff"), 0.85, Vector3(-32, 165, 0))
 	var planet := Vector3(-0.50, 0.30, -0.81)
@@ -234,9 +236,7 @@ func _soak() -> float:
 
 
 func _park_sleds() -> void:
-	var shape := LowPoly.new()
-	_shape_sled(shape, Color("c9402f"))
-	_sled_mesh = shape.commit()
+	_sled_mesh = JetBody.solid(true)
 	var ring := LowPoly.new()
 	for i in 14:
 		var a := TAU * i / 14.0
@@ -264,87 +264,52 @@ func _park_sleds() -> void:
 # --- Engins ---------------------------------------------------------------------
 
 func _make_rig(look: Array[int]) -> Node3D:
-	var coat := Look.coat(look)
 	var rig := Node3D.new()
 	add_child(rig)
 	var rider := Figure.dressed(look)
-	rider.scale = Vector3.ONE * 0.9
-	rider.position = Vector3(0, 0.05, 0.35)
-	rider.pose(1.2, 1.1)
+	rider.scale = Vector3.ONE * RIDER
 	rig.add_child(rider)
 	rig.set_meta("rider", rider)
-	var sled := LowPoly.new()
-	_shape_sled(sled, coat)
-	var body := sled.node(rig)
+	var body := JetBody.make(true)
 	body.name = "Sled"
-	var headlight := SpotLight3D.new()
-	headlight.position = Vector3(0, 0.95, -1.4)
-	headlight.rotation.x = -0.12
-	headlight.spot_range = 55
-	headlight.spot_angle = 35
-	headlight.light_energy = 5.0
-	body.add_child(headlight)
-	_make_wing(rig, coat)
+	rig.add_child(body)
+	var beams := Beams.create(body.lamps())
+	beams.name = "Beams"
+	body.add_child(beams)
+	beams.on = true
+	rig.set_meta("aloft", 0.0)
+	_make_wing(rig, LINEN)
 	return rig
 
 
-static func _shape_sled(sled: LowPoly, coat: Color) -> void:
-	sled.box(Vector3(0.62, 0.35, 1.9), Vector3(0, 0.5, 0.1), Color("1b2433"))
-	sled.box(Vector3(0.46, 0.18, 1.1), Vector3(0, 0.76, 0.5), Color("2c3546"))
-	sled.box(Vector3(0.78, 0.3, 0.9), Vector3(0, 0.68, -0.85), coat, Vector3(-0.3, 0, 0))
-	sled.box(Vector3(0.62, 0.24, 0.5), Vector3(0, 0.48, -1.3), coat.darkened(0.15), Vector3(-0.15, 0, 0))
-	sled.box(Vector3(0.6, 0.42, 0.04), Vector3(0, 1.08, -0.8), Color("a9d9e8"), Vector3(0.5, 0, 0))
-	sled.box(Vector3(0.85, 0.05, 0.05), Vector3(0, 1.1, -0.5), Color("30363c"))
-	for side: float in [-0.5, 0.5]:
-		sled.box(Vector3(0.17, 0.05, 1.4), Vector3(side, 0.07, -1.1), Color("e8b52e"))
-		sled.box(Vector3(0.17, 0.05, 0.3), Vector3(side, 0.15, -1.9), Color("e8b52e"), Vector3(0.6, 0, 0))
-		sled.rod(Vector3(side, 0.1, -1.1), Vector3(side * 0.5, 0.5, -0.9), 0.06, Color("30363c"))
-	sled.box(Vector3(0.44, 0.28, 1.7), Vector3(0, 0.2, 0.5), Color("14171d"))
-	for i in 7:
-		sled.box(Vector3(0.48, 0.05, 0.06), Vector3(0, 0.06, -0.25 + i * 0.25), Color("30363c"))
-
-
 func _make_wing(rig: Node3D, coat: Color) -> void:
-	var wing := LowPoly.new()
-	for side: float in [-1.0, 1.0]:
-		var nose := Vector3(0, 2.95, -1.8)
-		var last_front := nose
-		var last_back := Vector3(0, 2.8, 0.9)
-		for k in 4:
-			var f := (k + 1) / 4.0
-			var front := Vector3(side * 5.0 * f, 2.95 - f * 0.25 + sin(f * PI) * 0.25, -1.8 + 3.0 * f)
-			var back := Vector3(side * 5.0 * f, 2.8 - f * 0.12, 0.9 + 0.7 * f + (0.25 if k % 2 == 0 else 0.0))
-			var color := coat if k % 2 == 0 else Color("f4f7fb")
-			for tri: Array in [[last_front, front, back], [last_front, back, last_back]]:
-				wing.triangle(tri[0], tri[1], tri[2], color)
-				wing.triangle(tri[0], tri[2], tri[1], color.darkened(0.25))
-			last_front = front
-			last_back = back
-		wing.rod(nose, last_front, 0.07, Color("30343c"))
-		wing.rod(Vector3(side * 0.7, 1.25, -0.2), Vector3(0, 2.9, -0.3), 0.05, Color("30343c"))
-		wing.cyl(0.13, 0.13, 1.1, Vector3(side * 1.3, 2.68, 0.2), Color("d8342c"), 8, Vector3(-PI / 2, 0, 0))
-		wing.cyl(0.0, 0.13, 0.35, Vector3(side * 1.3, 2.68, -0.52), Color("f4f7fb"), 8, Vector3(-PI / 2, 0, 0))
-	wing.rod(Vector3(-0.8, 1.25, -0.2), Vector3(0.8, 1.25, -0.2), 0.05, Color("30343c"))
-	var glider := wing.node(rig)
+	# L'aile est celle du modèle du joueur (Hero.wing) : ici, ses fusées et ses rubans.
+	var glider := Node3D.new()
+	glider.position = ALOFT
+	rig.add_child(glider)
 	glider.name = "Glider"
 	glider.visible = false
+	var tubes := LowPoly.new()
 	var fire := LowPoly.new()
-	for side: float in [-1.3, 1.3]:
-		fire.cyl(0.0, 0.16, 2.0, Vector3(side, 2.68, 1.75), Color("ff8a2a"), 6, Vector3(PI / 2, 0, 0))
-		fire.cyl(0.0, 0.09, 1.2, Vector3(side, 2.68, 1.4), Color("fff0b0"), 6, Vector3(PI / 2, 0, 0))
+	for side: float in [-0.62, 0.62]:
+		tubes.cyl(0.075, 0.075, 0.6, Vector3(side, 1.93, 0.05), Color("d8342c"), 8, Vector3(-PI / 2, 0, 0))
+		tubes.cyl(0.0, 0.075, 0.2, Vector3(side, 1.93, -0.35), Color("f4f7fb"), 8, Vector3(-PI / 2, 0, 0))
+		fire.cyl(0.0, 0.1, 1.3, Vector3(side, 1.93, 1.0), Color("ff8a2a"), 6, Vector3(PI / 2, 0, 0))
+		fire.cyl(0.0, 0.055, 0.8, Vector3(side, 1.93, 0.75), Color("fff0b0"), 6, Vector3(PI / 2, 0, 0))
+	tubes.node(glider)
 	var flames := fire.node(glider, Vector3.ZERO, "glow")
 	flames.name = "Flames"
 	flames.visible = false
 	# Le vent s'enroule aux bouts de l'aile, et plus finement sous la toile.
 	var wind: Array[Ribbon] = []
 	for side: float in [-1.0, 1.0]:
-		wind.append(Ribbon.create(glider, Vector3(side * 5.0, 2.7, 1.35), 0.2, 1.1))
-		wind.append(Ribbon.create(glider, Vector3(side * 2.6, 2.75, 1.5), 0.07, 0.6))
+		wind.append(Ribbon.create(glider, Vector3(side * 1.6, 2.1, 0.62), 0.12, 1.1))
+		wind.append(Ribbon.create(glider, Vector3(side * 0.85, 2.15, 0.7), 0.05, 0.6))
 	rig.set_meta("wind", wind)
 	# En sortant d'un nuage, l'aile en emporte des lambeaux.
 	var mist: Array[Ribbon] = []
-	for x: float in [-4.2, -1.6, 1.6, 4.2]:
-		var wisp := Ribbon.create(glider, Vector3(x, 2.4, 1.6), 0.75, 1.5)
+	for x: float in [-1.4, -0.5, 0.5, 1.4]:
+		var wisp := Ribbon.create(glider, Vector3(x, 1.95, 0.8), 0.6, 1.5)
 		wisp.tint = Color(0.86, 0.91, 1.0, 0.75)
 		wisp.strength = 0.0
 		mist.append(wisp)
@@ -363,6 +328,8 @@ func _make_wing(rig: Node3D, coat: Color) -> void:
 				rags.triangle(flip[0], flip[1], flip[2], coat if k % 2 == 0 else Color("f4f7fb"))
 	var torn := rags.node(rig)
 	torn.name = "Torn"
+	torn.position = ALOFT + Vector3(0, 0.2, 0)
+	torn.scale = Vector3(0.5, 0.72, 0.55)
 	torn.visible = false
 
 
@@ -424,8 +391,41 @@ func _show_vehicle(rig: Node3D, what: String) -> void:
 	(rig.get_node("Glider") as Node3D).visible = what == "glider"
 	(rig.get_node("Torn") as Node3D).visible = what == "torn"
 	if rig.get_meta("shown", "?") != what:
+		# L'aile vient de se replier : il se pose, comme sur le modèle.
+		rig.set_meta("folded", rig.get_meta("shown", "") == "glider" and what == "")
 		rig.set_meta("shown", what)
-		(rig.get_meta("rider") as Figure).pose(1.2 if what == "sled" else 0.35, 1.1 if what in ["sled", "glider"] else 0.2)
+		rig.set_meta("aloft", 0.0)
+		var rider := rig.get_meta("rider") as Hero
+		var sled := rig.get_node("Sled") as JetBody
+		rider.show_wing(what == "glider")
+		if what == "sled":
+			rider.position = sled.seat(0) + Vector3.DOWN * 0.84 * RIDER
+			rider.board(sled, Transform3D(Basis.from_scale(rider.scale), rider.position), true)
+			rider.pose(1.2, 1.1)
+		else:
+			rider.leave()
+			rider.scale = Vector3.ONE * RIDER
+			rider.position = ALOFT if what in ["glider", "torn"] else Vector3(0, 0.05, 0.35)
+			if what != "glider":
+				rider.pose(0.35, 0.2)
+
+
+## Le pilote et sa machine en mouvement : guidon, skis, chenille, ou l'aile.
+func _stir_rider(rig: Node3D, dt: float, pace: float, steer: float) -> void:
+	if not rig.visible:
+		return
+	var rider := rig.get_meta("rider") as Hero
+	var since: float = rig.get_meta("aloft") + dt
+	rig.set_meta("aloft", since)
+	match rig.get_meta("shown", ""):
+		"sled":
+			(rig.get_node("Sled") as JetBody).roll(pace * dt, steer, dt)
+			rider.pose(1.2, 1.1)
+		"glider":
+			rider.fly(dt, since)
+		"":
+			if rig.get_meta("folded", false) and since < 1.6:
+				rider.fly(dt, since, true)
 
 
 func _build_santa() -> void:
@@ -479,7 +479,6 @@ func _start_zone(index: int) -> void:
 	pos = Vector3(x, 0, top - (0.0 if index == 0 else 90.0))
 	_ride(20.0)
 	_eye = pos + Vector3(0, 4.6, 8.0)
-	_turn = Vector2.ZERO
 	_camera.position = _eye
 
 
@@ -555,7 +554,7 @@ func _clear_sky() -> void:
 
 
 func _on_state(peer: int, state: Array) -> void:
-	if not others.has(peer) or state.size() != 5:
+	if not others.has(peer) or state.size() != 6 or not state[5] is bool:
 		return
 	var rig := others[peer]
 	if Net.is_vanished(peer) or state[2] in [Stage.ARREST, Stage.DONE]:
@@ -571,6 +570,7 @@ func _on_state(peer: int, state: Array) -> void:
 	_show_vehicle(rig, {Stage.SLED: "sled", Stage.GLIDE: "glider"}.get(state[2], ""))
 	_burn(rig, state[2] == Stage.GLIDE and state[4])
 	_stir(rig, state[3].length())
+	(rig.get_node("Sled/Beams") as Beams).on = state[5]
 
 
 ## Messages des autres joueurs, vérifiés : chocs, explosions, boules de neige.
@@ -616,10 +616,11 @@ func _physics_process(dt: float) -> void:
 			# Il avance pendant le trajet du message : on prolonge sa course.
 			rig.set_meta("goal", rig.get_meta("goal") + rig.get_meta("vel") * dt)
 			rig.position = rig.position.lerp(rig.get_meta("goal"), minf(1.0, 12.0 * dt))
+			_stir_rider(rig, dt, (rig.get_meta("vel") as Vector3).length(), -rig.rotation.y / 0.2)
 	_tick += 1
 	if _tick % 3 == 0:
 		var pace := Vector3(_drift, _climb if stage != Stage.SLED else 0.0, -speed) if stage in [Stage.SLED, Stage.GLIDE, Stage.LEAP] else Vector3.ZERO
-		Net.send_state([_rig.position, _rig.rotation, stage, pace, (_rig.get_node("Glider/Flames") as Node3D).visible])
+		Net.send_state([_rig.position, _rig.rotation, stage, pace, (_rig.get_node("Glider/Flames") as Node3D).visible, (_rig.get_node("Sled/Beams") as Beams).on])
 	var input := Game.move_vector()
 	match stage:
 		Stage.SLED:
@@ -649,10 +650,14 @@ func _physics_process(dt: float) -> void:
 		_rig.rotation = Vector3(_fall.time * 5.0, _fall.time * 2.0, _fall.time * 3.0)
 	elif stage != Stage.FOOT:
 		_rig.rotation = Vector3(_pitch(input), -input.x * 0.2, _bank)
+	_stir_rider(_rig, dt, speed, input.x if stage == Stage.SLED else 0.0)
 	_follow_me(dt)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("lights") and not event.is_echo() and not Game.ui_open and stage == Stage.SLED:
+		var beams := _rig.get_node("Sled/Beams") as Beams
+		beams.on = not beams.on
 	var motion := event as InputEventMouseMotion
 	if motion and not Game.ui_open and motion.device != InputEvent.DEVICE_ID_EMULATION and Game.aiming():
 		_look(Game.glance(motion.relative, _stepped))
@@ -662,29 +667,25 @@ func _unhandled_input(event: InputEvent) -> void:
 func _look(delta: Vector2) -> void:
 	if delta == Vector2.ZERO:
 		return
-	_still = 0.0
 	_turn = Vector2(wrapf(_turn.x - delta.x, -PI, PI), clampf(_turn.y + delta.y, -0.45, 0.85))
 
 
-## Sans y toucher, la caméra revient derrière : la route arrive vite.
+## La caméra reste où on la tourne : elle ne revient jamais toute seule.
 func _settle(dt: float) -> void:
 	_stepped = Time.get_ticks_msec()
 	if not Game.ui_open:
 		_look(Game.look_delta * 0.005 * Game.sensitivity + Game.stick_look() * dt)
 	Game.look_delta = Vector2.ZERO
-	_still += dt
-	if _still > LOOK_BACK:
-		_turn = _turn.lerp(Vector2.ZERO, minf(1.0, 3.0 * dt))
 
 
 func _follow_me(dt: float) -> void:
 	_settle(dt)
 	# En vol, l'œil se place plus haut : on voit la pente, et ce que l'on vise.
-	var back := Vector3(-_bank * 2.0, 4.8, 8.0)
+	var back := Vector3(0, 4.8, 8.0)
 	# Le regard reste plus droit que la pente : on la voit plonger.
 	var ahead := Vector3(0, 0.6, -7)
 	if stage == Stage.GLIDE or (stage == Stage.LEAP and not _torn):
-		back = Vector3(-_bank * 2.0, 6.2, 8.6)
+		back = Vector3(0, 5.6, 7.4)
 		ahead = Vector3(0, 0.4, -7)
 	elif stage == Stage.FOOT:
 		back = Vector3(0, 3.6, 5.6)

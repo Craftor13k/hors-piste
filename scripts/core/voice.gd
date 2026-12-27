@@ -167,6 +167,7 @@ window.horsPisteVoix = window.horsPisteVoix || (() => {
 
 var talking := false ## Ma voix part en ce moment.
 var level := 0.0 ## Force de ma voix, de 0 à 1, pour l'affichage.
+var _gape := 0.0
 var sent := 0 ## Pour les tests.
 var heard := 0 ## Paquets arrivés, écoutés ou non.
 var _speakers: Dictionary[int, Dictionary] = {} ## Ceux qu'on entend : {left, player, playback}
@@ -245,6 +246,26 @@ static func decode(data: PackedByteArray) -> PackedVector2Array:
 		index = clampi(index + TURNS[code & 7], 0, 88)
 		out[i] = Vector2.ONE * (value / 32767.0)
 	return out
+
+
+## De combien une voix ouvre la bouche, de 0 à 1 : à peine en chuchotant, en grand quand
+## on crie. L'oreille compte en rapports, pas en différences.
+static func gape(power: float) -> float:
+	return clampf(log(maxf(power, 0.0001) / 0.01) / log(0.28 / 0.01), 0.0, 1.0)
+
+
+## La bouche de ce joueur, en ce moment.
+func mouth(peer: int) -> float:
+	if peer == Net.me():
+		return _gape if talking else 0.0
+	var who: Dictionary = _speakers.get(peer, {})
+	if who.is_empty() or who.left <= 0.0:
+		return 0.0
+	# Le son part un peu après l'arrivée du paquet : la bouche aussi.
+	var now := Time.get_ticks_msec()
+	while who.words.size() > 1 and who.words[1][0] <= now:
+		who.words.pop_front()
+	return who.words[0][1] if not who.words.is_empty() and who.words[0][0] <= now else 0.0
 
 
 ## Force d'une voix à cette distance, de 0 à 1.
@@ -409,6 +430,7 @@ func _speak(data: PackedByteArray, power: float) -> void:
 	if not talking:
 		return
 	level = clampf(power * 6.0, 0.0, 1.0)
+	_gape = gape(power)
 	var close := Net.nearby(REACH)
 	close.sort_custom(func(a: int, b: int) -> bool: return Net.distance_to(a) < Net.distance_to(b))
 	Net.speak(close.slice(0, MOST), data)
@@ -431,7 +453,7 @@ func hear(peer: int, data: PackedByteArray) -> void:
 	if data.size() != PACKET or Game.voices <= 0.0 or Net.distance_to(peer) >= REACH:
 		return
 	if not _speakers.has(peer):
-		_speakers[peer] = {"left": 0.0}
+		_speakers[peer] = {"left": 0.0, "words": []}
 		if not _page:
 			_give_mouth(peer)
 	var who := _speakers[peer]
@@ -439,10 +461,16 @@ func hear(peer: int, data: PackedByteArray) -> void:
 		who.left = TALK
 		changed.emit()
 	who.left = TALK
+	var frames := decode(data)
+	var power := 0.0
+	for i in range(0, frames.size(), 2):
+		power += frames[i].x * frames[i].x
+	if who.words.size() < 12:
+		who.words.append([Time.get_ticks_msec() + int(DELAY * 1000.0), gape(sqrt(power * 2.0 / FRAME))])
 	if _page:
 		_page.hear(peer, Marshalls.raw_to_base64(data))
 	else:
-		_play(who, decode(data))
+		_play(who, frames)
 	_place(peer)
 
 

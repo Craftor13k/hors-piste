@@ -29,6 +29,7 @@ var _deaths: Dictionary[int, int] = {}
 var _dying: Dictionary[int, bool] = {}
 var _stains: Array[Corpse] = [] ## Sang laissé par ceux qui se sont relevés.
 var dark := false ## Lumière coupée : on ne voit que ce qu'on éclaire.
+var bare := false ## Ni barre d'objets ni vie à l'écran : on n'y joue pas encore.
 var ski_shop := false ## Un lieu où chacun arrive avec ses skis.
 var _skis_due := false
 var _wiping := false

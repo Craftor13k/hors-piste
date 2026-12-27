@@ -4,6 +4,7 @@ extends Level
 const LODGE := Vector3(-20, 0, -306)
 const LIFT := Vector3(24, 0, -290)
 const CHALET := Vector3(26, 0, -402)
+const JETTY := Vector3(21, 0, -316) ## Un jetski garé là, en plein village.
 const SLOPE_END := -260.0
 const RUNS_BEFORE_CLOSING := 2
 const GRID_FROM := Vector2(-90, -460)
@@ -116,6 +117,8 @@ func _tint(x: float, z: float) -> Color:
 
 func begin() -> void:
 	breeze.snow = Fx.snowfall(player)
+	if Net.is_host() and vehicles.all.is_empty(): # Son kit neige l'attend dans la neige, à côté.
+		Net.event("parked", [1, Game.VEHICLES.find(JetBody.JET), ground(JETTY) + Vector3.UP * 0.1, 0.5])
 	if night:
 		player.set_mode(Player.Mode.WALK)
 		player.cold = true
@@ -301,6 +304,7 @@ func _village() -> void:
 	Scenery.tent(_put(-24, -360, 0.8), Color("d8662c"))
 	loot.add(Game.JAR, ground(Vector3(-25, 0, -322)) + Basis(Vector3.UP, 0.2) * Vector3(0.62, 1.0, 0.12)) # Sur une table.
 	loot.add(Game.BALL, ground(Vector3(-30, 0, -322)) + Vector3(0.62, 1.0, 0.12)) # Oubliée sur celle d'à côté.
+	loot.add(JetBody.KIT, ground(JETTY + Vector3(2.6, 0, 0.6)) + Vector3.UP * 0.16)
 	if not night:
 		bulb(fire + Vector3.UP, Color("ff9a3c"), 2.0, 8)
 		Fx.embers(self, fire + Vector3.UP * 0.6)
@@ -386,11 +390,9 @@ func _list(kind: int) -> Array[Dictionary]:
 func _dressed(kind: int, i: int) -> Figure:
 	var f: Figure
 	if kind == SKIER:
-		f = Figure.skier(COATS[i % 6], Color("2d3a4f"), COATS[(i + 2) % 6])
-	elif kind == WALKER:
-		f = Figure.skier(COATS[(i + 1) % 6], Color("39424e"), COATS[(i + 4) % 6], false)
+		f = Folk.create(Folk.SKIERS[i % Folk.SKIERS.size()], true)
 	else:
-		f = Figure.climber(Color("e8452e"))
+		f = Folk.create(Folk.WALKERS[i % Folk.WALKERS.size()] if kind == WALKER else "homme")
 	f.ground = ground
 	return f
 

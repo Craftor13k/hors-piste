@@ -67,6 +67,9 @@ var _hand: Node3D ## L'aiguille de l'horloge.
 var _lock_nodes: Dictionary[String, Node3D] = {}
 var _shutter: Node3D
 var _car: CarBody
+## Ce qui reste en place sur la voiture une fois utilisé, et ce qui est ouvert avant.
+const PARTS: Array[String] = ["Clé à molette", "Batterie", "Bougie", "Bidon d'essence", "Clé de voiture"]
+const PANELS := {"Batterie": "Capot_avant", "Bougie": "Capot_moteur", "Bidon d'essence": "Trappe_essence"}
 var _leaving := false
 
 
@@ -633,7 +636,7 @@ func _exit() -> void:
 	# La voiture, le nez vers la porte.
 	var cells := Maze.find("C")
 	var middle := (Maze.world(cells[0]) + Maze.world(cells[-1])) / 2.0
-	_car = CarBody.create(CarBody.OLD)
+	_car = CarBody.create(CarBody.WRECK)
 	_car.position = middle
 	_car.rotation.y = -PI / 2
 	add_child(_car)
@@ -654,18 +657,27 @@ func _exit() -> void:
 			"Clé à molette": # Une roue de travers.
 				_lock_nodes[item] = _car.loosen()
 				continue
-			"Bidon d'essence":
-				lp.cyl(0.1, 0.1, 0.06, Vector3(1.05, 0.8, 0.75), Color("20242c"), 8, Vector3(0, 0, PI / 2))
-			"Batterie", "Bougie": # Des fils débranchés sortent du capot.
-				var x := 0.3 if item == "Batterie" else -0.3
-				lp.rod(Vector3(x, 0.9, -1.4), Vector3(x + 0.1, 1.15, -1.55), 0.03, Color("d8453a") if item == "Batterie" else Color("e0ad45"))
-				lp.rod(Vector3(x + 0.1, 1.15, -1.55), Vector3(x + 0.05, 0.95, -1.8), 0.03, Color("20242c"))
-			_:
-				lp.box(Vector3(0.05, 0.14, 0.14), Vector3(1.08, 0.72, 0.1), Color("e3bf4d"))
-		_lock_nodes[item] = lp.node(self, at + specs[item]) if specs.has(item) else lp.node(_car)
+			_: # Il lui manque une pièce : son capot ou sa trappe attend, grand ouvert.
+				_lock_nodes[item] = _spare(item)
+				if PANELS.has(item):
+					_car.open(PANELS[item], 1.0)
+				continue
+		_lock_nodes[item] = lp.node(self, at + specs[item])
 	exit_door = Interactable.create(self, at + Vector3(-0.25, 1.3, 0), "Ouvrir la porte du garage", _try_exit, 3.0, Vector3(0.4, 2.6, 2.4))
 	exit_door.auto = true
-	gates["car"] = Interactable.create(self, middle + Vector3.UP * 0.8, "Réparer l'Ancienne Porsche", _try_exit, 3.0, Vector3(5.5, 1.6, 2.4))
+	gates["car"] = Interactable.create(self, middle + Vector3.UP * 0.8, "Réparer la Vieille Porsche", _try_exit, 3.0, Vector3(5.5, 1.6, 2.4))
+
+
+## La pièce à sa place dans la voiture, qu'on ne voit qu'une fois posée.
+func _spare(item: String) -> Node3D:
+	if item == "Bidon d'essence":
+		return _car.part("Bouchon_essence")
+	var piece := MeshInstance3D.new()
+	piece.mesh = LowPoly.asset({"Batterie": "batterie", "Bougie": "bougie"}.get(item, "cle_voiture"))
+	piece.transform = _car.pose({"Batterie": "Pose_batterie", "Bougie": "Pose_bougie"}.get(item, "Pose_cle"))
+	_car.add_child(piece)
+	piece.visible = false
+	return piece
 
 
 func snapshot() -> Dictionary:
@@ -795,9 +807,11 @@ func _show_hour(now: int) -> void:
 func _unlock(item: String) -> void:
 	remaining.erase(item)
 	barred.erase(item)
-	_lock_nodes[item].visible = item == "Clé à molette"
+	_lock_nodes[item].visible = item in PARTS
 	if item == "Clé à molette": # La roue se redresse.
 		_car.tighten()
+	elif PANELS.has(item): # On voit la pièce en place, puis tout se referme.
+		create_tween().tween_method(func(much: float) -> void: _car.open(PANELS[item], much), 1.0, 0.0, 0.7).set_delay(0.9).set_trans(Tween.TRANS_QUAD)
 
 
 func _show_dials(values: Array) -> void:

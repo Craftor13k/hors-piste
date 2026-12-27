@@ -1,9 +1,7 @@
 class_name Hero
-extends Figure
+extends Rigged
 ## Le joueur : le modèle du propriétaire du projet (assets/joueur.glb), avec ses propres
-## animations. Il se range par-dessus Figure, dont il garde les membres simples, devenus
-## invisibles : ils suivent les os quand une animation joue, et les os les suivent quand
-## c'est le jeu qui le pose (assis, menotté, en ragdoll) ou qui lève un bras armé.
+## animations (voir Rigged).
 
 const MODEL := "res://assets/joueur.glb"
 const TALL := 1.8 ## Un peu moins d'un mètre dans Blender.
@@ -14,11 +12,21 @@ const SEAT := 0.28 ## Ses jambes sont courtes : assis, on le remonte d'autant.
 const PALM := 0.34 ## Du coude au creux de la main.
 const HANG := 1.36 ## Des bras en croix du modèle aux bras le long du corps.
 const BLEND := 0.16 ## Secondes pour passer d'un mouvement à l'autre.
-const SKINS := ["res://assets/joueur_laine.jpg", "res://assets/joueur_jean.jpg"]
+const SKINS := ["res://assets/joueur_laine.jpg", "res://assets/joueur_jean.jpg", "res://assets/joueur_cuir.jpg"]
 const CLOTHES := "res://assets/joueur_habits.jpg"
-const WEAR := {"Bonnet": Look.BONNET, "Moufles": Look.MOUFLES, "Doudoune": Look.DOUDOUNE, "Lunettes": Look.LUNETTES, "Brindille": Look.BRINDILLE, "Bottes": Look.BOTTES}
+const SHOES := "res://assets/joueur_bottes.jpg"
+const MARKS := "res://assets/joueur_motif.png" ## Les fleurs de la peau, et ce que le cuir teint…
+const CLOTHES_MARKS := "res://assets/joueur_motif_habits.png" ## … des habits…
+const SWEAT_MARKS := "res://assets/joueur_motif_sweat.png" ## … et du sweat.
+const FLESH: Array[String] = ["Corps", "Buste", "Mains", "Pieds", "Machoire"]
+## Chaque morceau : la partie du corps où il se met, et le choix qui le montre.
+const WEAR := {"Bonnet": [Look.BONNET, 1], "Moufles": [Look.MOUFLES, Look.MITTS], "Gants": [Look.MOUFLES, Look.LEATHERS], "Doudoune": [Look.DOUDOUNE, Look.COAT], "Sweat": [Look.DOUDOUNE, Look.SWEAT],
+	"Capuche": [Look.DOUDOUNE, Look.SWEAT], "Lunettes": [Look.LUNETTES, 1], "Verres": [Look.LUNETTES, 1], "Brindille": [Look.BRINDILLE, 1], "Bottes": [Look.BOTTES, 1]}
+## La peau que ces habits cachent entièrement : elle les traverserait.
+const HIDES := {"Buste": "Sweat", "Mains": "Gants", "Pieds": "Bottes"}
+const SIMPLE: Array[String] = ["Lunettes", "Brindille", "Skis", "Aile"] ## En couleurs unies.
 ## Ce que l'armure remplace : casque, plastron, bottes.
-const UNDER := {"Bonnet": 1, "Lunettes": 1, "Doudoune": 2, "Bottes": 8}
+const UNDER := {"Bonnet": 1, "Lunettes": 1, "Verres": 1, "Capuche": 3, "Doudoune": 2, "Sweat": 2, "Bottes": 8}
 const LIMBS: Array[String] = ["Bassin", "Tête", "Cuisse.L", "Cuisse.R", "Bras.L", "Bras.R", "Tibia.L", "Tibia.R", "Avant-bras.L", "Avant-bras.R"]
 ## Mètres parcourus en un cycle, et cycles par seconde au plus.
 const STEP := {"marche": 1.35, "course": 2.35}
@@ -26,21 +34,30 @@ const QUICK := 2.6
 const TAKEOFF := 0.42 ## Le moment, dans les sauts, où les pieds quittent le sol.
 const LANDED := 1.12
 const CROUCHED := 1.05 ## Le milieu de l'animation : au plus bas.
+const GAPE := 0.1745 ## Radians dont la mâchoire s'ouvre au plus, comme dans le modèle.
+const DONNING := Vector2(0.27, 0.68) ## La capuche monte ou descend entre ces deux moments de son animation.
+const SHROUDED := 0.47 ## La capuche assez haute pour remplacer le bonnet.
+## Ce que bougent les animations de la capuche, par-dessus celle des jambes.
+const UPPER: Array[String] = ["Clavicule.L", "Bras.L", "Avant-bras.L", "Main.L", "Clavicule.R", "Bras.R", "Avant-bras.R", "Main.R"]
 
 static var _scene: PackedScene
 static var _plain: Dictionary[String, Mesh] = {} ## Lunettes et brindille, en couleurs simples.
 
 var look: Array[int] = Look.DEFAULT.duplicate()
+var mouth := 0.0 ## De 0, fermée, à 1, grande ouverte : le volume de sa voix.
+var hooded := false ## Capuche relevée.
+var _hood := 0.0 ## Où elle en est, de 0 à 1.
+var _hooding := 9.0 ## Secondes depuis qu'il a commencé à la bouger.
+var _gape := 0.0
+var _jaw := -1
+var _cowl := -1
+var _gliding := false ## Sous son deltaplane.
+var _slope := 0.0 ## Secondes passées à skis.
 var _model: Node3D
-var _bones: Skeleton3D
 var _moves: AnimationPlayer
 var _low_model: Node3D ## Les jambes, si le corps est coupé en deux.
-var _low_bones: Skeleton3D
 var _skins: Array[MeshInstance3D] = []
 var _face := Node3D.new()
-var _ids: Array[int] = [] ## L'os de chaque membre.
-var _grip: Array[Transform3D] = [] ## De chaque membre à son os.
-var _way: Transform3D ## Du squelette à moi.
 var _lift := 0.0
 var _puppet := false ## Vrai : c'est le jeu qui le pose, membre par membre.
 var _clip := "attente"
@@ -64,13 +81,12 @@ static func create(wanted: Array[int], skis := false) -> Hero:
 	var hero := Hero.new()
 	hero.look = wanted.duplicate()
 	hero._assemble()
-	if skis:
-		for i in 2:
-			var lp := Sculpt.new()
-			hero._add_skis(Color("1fc7b6"), lp)
-			var ski := hero._piece(lp, hero._shins[i])
-			ski.position.y = 0.885 - SHIN - 0.355
-			hero._loose.append(ski)
+	for part in hero._skins.duplicate():
+		if part.name in [&"Skis", &"Aile"]: # Ni un habit ni son corps.
+			hero._skins.erase(part)
+			part.visible = skis and part.name == &"Skis"
+			if part.visible:
+				hero._loose.append(part)
 	return hero
 
 
@@ -82,32 +98,14 @@ func _assemble() -> void:
 	_moves.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for part: MeshInstance3D in _bones.find_children("*", "MeshInstance3D", true, false):
 		_skins.append(part)
-	var spots: Array[Vector3] = []
-	for name in LIMBS:
-		_ids.append(_bones.find_bone(name))
-		spots.append(_way * _bones.get_bone_global_rest(_ids[-1]).origin)
-	spots[HEAD].y += 0.23 # Le milieu de sa tête plutôt que son cou.
-	for i in LOW:
-		_rest.append(Transform3D(Basis.IDENTITY, spots[i]))
-		var part := _proxy(self)
-		part.transform = _rest[i]
-		_parts.append(part)
+	_knee = KNEE
+	_elbow = FOREARM
+	_join(LIMBS, 0.23, HANG)
 	_boxes = [Vector3(0.6, 0.44, 0.42), Vector3(0.84, 0.56, 0.7), Vector3(0.26, 0.56, 0.3), Vector3(0.26, 0.56, 0.3), Vector3(0.2, 0.62, 0.2), Vector3(0.2, 0.62, 0.2)]
-	for i in 4:
-		var low := _proxy(_parts[LEG_L + i])
-		low.position.y = -KNEE if i < 2 else -FOREARM
-		_shins.append(low)
-	_hips = _proxy(_parts[TORSO])
 	_parts[HEAD].add_child(_face)
 	_face.position = Vector3(0, 0, -0.2)
-	for i in LIMBS.size():
-		var from := _way * _bones.get_bone_global_rest(_ids[i])
-		var shoulder := ARM_L + (i - LOW - 2) if i >= LOW + 2 else i
-		if shoulder in [ARM_L, ARM_R]:
-			var turn := Basis(Vector3.BACK, HANG if shoulder == ARM_L else -HANG)
-			var pivot := _rest[shoulder].origin
-			from = Transform3D(turn, pivot - turn * pivot) * from
-		_grip.append(_home(i).affine_inverse() * from)
+	_jaw = _bones.find_bone("Mâchoire")
+	_cowl = _bones.find_bone("Cagoule")
 	_put_on()
 
 
@@ -120,12 +118,57 @@ func _bring() -> Node3D:
 	add_child(model)
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		var name := str(part.name)
-		if name in ["Lunettes", "Brindille"]:
+		if name in SIMPLE:
 			part.mesh = _colored(name, part.mesh)
-		part.set_surface_override_material(0, LowPoly.material() if name in ["Lunettes", "Brindille"] else LowPoly.cloth(SKINS[look[Look.SKIN]] if name == "Corps" else CLOTHES))
+		part.set_surface_override_material(0, _fabric(name))
 		part.extra_cull_margin = 0.6
 		part.visibility_range_end = (75.0 if Game.low_quality else 160.0) / TALL
 	return model
+
+
+## La matière d'un morceau, selon sa tenue.
+func _fabric(name: String) -> Material:
+	if name in SIMPLE:
+		return LowPoly.material()
+	if name == "Verres":
+		return LowPoly.mirror()
+	var wanted := {}
+	var flowers := look[Look.FLOWERS] == 1
+	if flowers:
+		wanted = {"flowers": 1.0, "petal": Look.color(look, Look.PETALS)}
+	if name in FLESH:
+		wanted.cloth = SKINS[look[Look.SKIN]]
+		if look[Look.SKIN] == Look.HIDE:
+			wanted.merge({"dye": 1.0, "boost": 1.5, "tint": Look.color(look, Look.LEATHER)})
+		if not wanted.is_empty():
+			wanted.marks = MARKS
+		var paint := Paints.texture(look[Look.PAINT])
+		if paint:
+			wanted.paint = paint
+	elif name == "Bottes":
+		wanted = {"cloth": SHOES, "dye": 0.76, "boost": 1.45, "tint": Look.color(look, Look.BOOTS)}
+	elif name == "Gants":
+		wanted = {"dye": 1.0, "tint": Look.color(look, Look.GLOVES)}
+	elif name in ["Sweat", "Capuche"]:
+		wanted.merge({"dye": 1.0, "tint": Look.color(look, Look.HOODIE)})
+		if name == "Capuche":
+			wanted.erase("flowers")
+		elif flowers:
+			wanted.marks = SWEAT_MARKS
+	else:
+		wanted.cloth = CLOTHES
+		if flowers:
+			wanted.marks = CLOTHES_MARKS
+	return LowPoly.suit(wanted)
+
+
+## Une autre tenue, sans refaire le personnage : une couleur qui change, une peinture
+## qui arrive.
+func dye(wanted: Array[int]) -> void:
+	look = wanted.duplicate()
+	for part in _skins:
+		part.set_surface_override_material(0, _fabric(str(part.name)))
+	_put_on()
 
 
 ## Une seule surface, avec ses couleurs dans ses sommets, comme le reste du décor.
@@ -135,34 +178,24 @@ static func _colored(name: String, from: Mesh) -> Mesh:
 	return _plain[name]
 
 
-func _proxy(parent: Node3D) -> MeshInstance3D:
-	var limb := MeshInstance3D.new()
-	parent.add_child(limb)
-	return limb
-
-
-## La place d'un membre au repos, dans mon repère.
-func _home(i: int) -> Transform3D:
-	if i < LOW:
-		return _rest[i]
-	return _rest[LEG_L + i - LOW] * Transform3D(Basis.IDENTITY, Vector3.DOWN * (KNEE if i < LOW + 2 else FOREARM))
-
-
 ## Montre ses accessoires, sauf ceux que l'armure cache.
 func _put_on() -> void:
 	for part in _skins:
 		var name := str(part.name)
 		if WEAR.has(name):
 			part.visible = _wearing(name)
-	for body in _skins:
-		if body.name == &"Corps":
-			for name: String in ["Bonnet", "Moufles", "Doudoune", "Bottes"]:
+		elif HIDES.has(name):
+			part.visible = not _wearing(HIDES[name])
+		if name in FLESH and part.get_blend_shape_count() > 0:
+			for key: String in ["Bonnet", "Moufles", "Doudoune", "Bottes"]:
 				# Le corps rentre sous les habits, et les pieds dans les bottes.
-				body.set_blend_shape_value(body.find_blend_shape_by_name(name), 1.0 if _wearing(name) else 0.0)
+				part.set_blend_shape_value(part.find_blend_shape_by_name(key), 1.0 if _wearing(key) else 0.0)
 
 
 func _wearing(name: String) -> bool:
-	return look[WEAR[name]] == 1 and _worn & UNDER.get(name, 0) == 0
+	if name == "Bonnet" and _hood > SHROUDED and _wearing("Capuche"):
+		return false
+	return look[WEAR[name][0]] == WEAR[name][1] and _worn & UNDER.get(name, 0) == 0
 
 
 func pieces() -> Array[MeshInstance3D]:
@@ -289,8 +322,10 @@ func _grab(i: int, goal: Vector3) -> void:
 func headless(on: bool) -> void:
 	_bones.set_bone_pose_scale(_ids[HEAD], Vector3.ONE * (0.001 if on else 1.0))
 	for part in _skins:
-		if part.name in [&"Bonnet", &"Lunettes", &"Brindille"]:
+		if part.name in [&"Bonnet", &"Lunettes", &"Verres", &"Brindille", &"Capuche"]:
 			part.visible = _wearing(part.name) and not on
+		elif part.name == &"Machoire":
+			part.visible = not on
 	for piece in _armor:
 		if piece.get_parent() == _parts[HEAD]:
 			piece.visible = not on
@@ -324,6 +359,57 @@ func greet(on: bool, dt: float) -> void:
 	_drive()
 	_play("coucou" if on else "attente")
 	_at += dt
+
+
+## Sur les skis : il s'élance, descend, et chasse la neige quand il freine.
+func ski(dt: float, braking: bool) -> void:
+	if down:
+		return
+	_drive()
+	_jumping = false
+	_arms = [[], []]
+	if _clip not in ["ski_depart", "ski", "ski_frein"]:
+		_play("ski_depart")
+	elif braking:
+		if _play("ski_frein"):
+			_at = 0.25
+		_at = minf(_at, 0.7) # Il reste en chasse-neige tant qu'il freine.
+	elif _clip == "ski_frein" or _at > 1.05:
+		_play("ski")
+	_at += dt
+
+
+## Suspendu à son deltaplane, que montre show_wing. since : secondes depuis l'envol.
+func fly(dt: float, since: float, landing := false) -> void:
+	if down:
+		return
+	_drive()
+	_jumping = false
+	_arms = [[], []]
+	_play("atterrissage" if landing else ("envol" if since < 1.4 else "vol"))
+	_at += dt
+
+
+## Le deltaplane de son modèle, tenu à deux mains.
+func show_wing(on: bool) -> void:
+	_gliding = on
+	wing().visible = on
+
+
+func wing() -> MeshInstance3D:
+	return _bones.find_child("Aile", true, false)
+
+
+## Met ou enlève sa capuche ; at_once : sans le geste.
+func hood(on: bool, at_once := false) -> void:
+	if on == hooded:
+		return
+	hooded = on
+	_hooding = 9.0 if at_once else 0.0
+
+
+func can_hood() -> bool:
+	return _wearing("Capuche")
 
 
 func _drive() -> void:
@@ -394,14 +480,59 @@ func _settle(dt: float) -> void:
 			_bones.set_bone_pose_position(bone, now.origin.lerp(_was[bone].origin, much))
 			_bones.set_bone_pose_rotation(bone, now.basis.get_rotation_quaternion().slerp(_was[bone].basis.get_rotation_quaternion(), much))
 	if not down and not _puppet:
+		_don(dt)
 		_follow()
+	else:
+		_hooding += dt
+	_dress_head(dt)
 
 
-func _pose() -> Array[Transform3D]:
-	var all: Array[Transform3D] = []
-	for bone in _bones.get_bone_count():
-		all.append(_bones.get_bone_pose(bone))
-	return all
+## Ses mains prennent la capuche, quoi que fassent ses jambes.
+func _don(dt: float) -> void:
+	_hooding += dt
+	var clip := "capuche_plus" if hooded else "capuche_moins"
+	var long := _moves.get_animation(clip).length
+	if _hooding >= long or not can_hood():
+		return
+	var before := _pose()
+	_seek(clip, _hooding)
+	var much := smoothstep(0.0, 0.15, _hooding) * smoothstep(0.0, 0.2, long - _hooding)
+	for bone in before.size():
+		var part := much if _bones.get_bone_name(bone) in UPPER else 0.0
+		_bones.set_bone_pose_position(bone, before[bone].origin.lerp(_bones.get_bone_pose_position(bone), part))
+		_bones.set_bone_pose_rotation(bone, before[bone].basis.get_rotation_quaternion().slerp(_bones.get_bone_pose_rotation(bone), part))
+
+
+## La capuche et la mâchoire, que n'anime aucun mouvement.
+func _dress_head(dt: float) -> void:
+	var goal := 1.0 if hooded else 0.0
+	var much := smoothstep(DONNING.x, DONNING.y, _hooding)
+	var was := _hood
+	_hood = much if hooded else 1.0 - much
+	if _hooding > 2.0:
+		_hood = goal
+	if was != _hood or _hooding < 2.0:
+		for part in _skins:
+			if part.name == &"Capuche":
+				part.set_blend_shape_value(part.find_blend_shape_by_name("Relevee"), _hood)
+				part.set_blend_shape_value(part.find_blend_shape_by_name("Soulevee"), 4.0 * _hood * (1.0 - _hood))
+		if (was > SHROUDED) != (_hood > SHROUDED):
+			_put_on()
+			if _bones.get_bone_pose_scale(_ids[HEAD]).x < 0.5:
+				headless(true)
+	if _hood > 0.0 and can_hood():
+		var chest := _bones.get_bone_parent(_cowl)
+		var stay := _bones.get_bone_global_pose(chest) * _bones.get_bone_global_rest(chest).affine_inverse()
+		var skull := _bones.get_bone_global_pose(_ids[HEAD])
+		var turn := Transform3D(skull.basis.orthonormalized(), skull.origin) * _bones.get_bone_global_rest(_ids[HEAD]).affine_inverse()
+		var local := _bones.get_bone_global_pose(chest).affine_inverse() * stay.interpolate_with(turn, 0.67 * _hood) * _bones.get_bone_global_rest(_cowl)
+		_bones.set_bone_pose_position(_cowl, local.origin)
+		_bones.set_bone_pose_rotation(_cowl, local.basis.get_rotation_quaternion())
+	# La bouche s'ouvre vite et se referme un peu moins vite.
+	var open := clampf(mouth, 0.0, 1.0)
+	_gape = lerpf(_gape, open, minf(1.0, dt * (28.0 if open > _gape else 14.0)))
+	var hinge := _bones.get_bone_global_rest(_ids[HEAD]).basis.inverse() * Vector3.RIGHT
+	_bones.set_bone_pose_rotation(_jaw, Quaternion(hinge.normalized(), GAPE * _gape) * _bones.get_bone_rest(_jaw).basis.get_rotation_quaternion())
 
 
 func _seek(clip: String, at: float) -> void:
@@ -415,7 +546,7 @@ func _animate() -> void:
 	match _clip:
 		"marche", "course":
 			_seek(_clip, _step * long)
-		"attente", "coucou":
+		"attente", "coucou", "ski", "vol":
 			_seek(_clip, fposmod(_at, long))
 		_:
 			_seek(_clip, clampf(_at, 0.0, long))
@@ -461,36 +592,6 @@ func _aim_arm(i: int) -> void:
 	_place(_bones, _ids[limb + 4], low * _grip[limb + 4], _bones.get_bone_global_pose(_ids[limb]))
 
 
-## Pose un os là, dans mon repère ; parent : où est le sien, dans celui du squelette.
-func _place(bones: Skeleton3D, bone: int, where: Transform3D, parent: Transform3D) -> void:
-	var local := parent.affine_inverse() * _way.affine_inverse() * where
-	bones.set_bone_pose_position(bone, local.origin)
-	bones.set_bone_pose_rotation(bone, local.basis.orthonormalized().get_rotation_quaternion())
-
-
-## Les os suivent les membres. trunk : celui qui porte le bassin.
-func _from_limbs(bones: Skeleton3D, trunk: int, limbs: Array) -> void:
-	for bone in bones.get_bone_count():
-		if bone not in _ids:
-			bones.set_bone_pose_position(bone, bones.get_bone_rest(bone).origin)
-			bones.set_bone_pose_rotation(bone, bones.get_bone_rest(bone).basis.get_rotation_quaternion())
-	_place(bones, _ids[TORSO], _parts[trunk].transform * _grip[TORSO], bones.get_bone_global_pose(0))
-	for i: int in limbs:
-		var at := _parts[i].transform if i < LOW else _parts[LEG_L + i - LOW].transform * _shins[i - LOW].transform
-		_place(bones, _ids[i], at * _grip[i], bones.get_bone_global_pose(bones.get_bone_parent(_ids[i])))
-
-
-## Les membres suivent les os.
-func _follow() -> void:
-	for i in LIMBS.size():
-		var at := (_way * _bones.get_bone_global_pose(_ids[i])) * _grip[i].affine_inverse()
-		at.basis = at.basis.orthonormalized()
-		if i < LOW:
-			_parts[i].transform = at
-		else:
-			_shins[i - LOW].transform = _parts[LEG_L + i - LOW].transform.affine_inverse() * at
-
-
 # --- Ragdoll, armure, contour ---------------------------------------------------------
 
 func knock(impulse: Vector3, cut := false) -> void:
@@ -517,7 +618,7 @@ func _halve() -> void:
 	_low_bones = _low_model.find_child("Skeleton3D", true, false)
 	_low_model.find_child("AnimationPlayer", true, false).queue_free()
 	for part: MeshInstance3D in _low_bones.find_children("*", "MeshInstance3D", true, false):
-		if part.name in [&"Corps", &"Bottes"]:
+		if part.name in [&"Corps", &"Bottes", &"Pieds"]:
 			_skins.append(part)
 		else:
 			part.visible = false
@@ -541,19 +642,3 @@ func _forge(mask: int) -> void:
 		else:
 			piece.transform = Transform3D(Basis.from_scale(Vector3(1.45, 0.72, 1.3)), Vector3(0, 0.0, -0.02))
 	_put_on()
-
-
-func _wrap(part: MeshInstance3D, material: Material, wide: bool) -> MeshInstance3D:
-	var shell := MeshInstance3D.new()
-	shell.mesh = part.mesh
-	shell.skin = part.skin
-	for i in part.get_blend_shape_count():
-		shell.set_blend_shape_value(i, part.get_blend_shape_value(i))
-	if wide:
-		if material is StandardMaterial3D and not material.grow:
-			material.grow = true
-			material.grow_amount = 0.04 / TALL
-	shell.material_override = material
-	part.get_parent().add_child(shell)
-	shell.skeleton = shell.get_path_to(part.get_node(part.skeleton))
-	return shell

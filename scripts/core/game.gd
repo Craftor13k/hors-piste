@@ -9,6 +9,7 @@ signal inventory_changed
 signal item_wanted(item: String) ## Pris dans l'inventaire créatif.
 signal item_thrown(slot: int) ## Jeté hors de l'inventaire.
 signal fullscreen_changed
+signal styled ## Le style cartoon, la couleur des boutons ou mon pseudo ont changé.
 signal hurt_taken(amount: float)
 signal noise_made(position: Vector3, radius: float)
 
@@ -23,12 +24,12 @@ const SETTINGS := "user://settings.cfg"
 ## Tous les objets du jeu, proposés dans l'inventaire créatif.
 const ITEMS: Array[String] = ["Pied-de-biche", "Fusible", "Clé du garage", "Clé du grenier", "Clé du coffre", CAPE, PORTALS, GRAVITY, SNIPER, LOTUS,
 	"Casque", "Plastron", "Pantalon", "Bottes", SKIS, JAR, LIT_JAR, BALL,
-	"Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank",
+	"Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige", "Kit neige",
 	"Marteau", "Pince coupante", "Tournevis", "Clé principale", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture",
 	"Manivelle", "Engrenage", "Carotte", "Boule de Noël", GLIDER, TORN,
 	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde", "Clé de la grille", "Clé du toit", "Clé des cellules", "Clé du directeur"]
 ## À poser par terre, eux aussi introuvables sur la carte.
-const VEHICLES: Array[String] = ["Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank"]
+const VEHICLES: Array[String] = ["Moto", "Vélo", "Ancienne Porsche", "Ferrari 458 Italia", "Ferrari F40", "Lamborghini Huracan", "Porsche 911", "Car", "Cheval", "Bateau", "Dauphin", "Sous-marin", "Avion", "Hélicoptère", "Tank", "Jetski", "Motoneige"]
 const TILT_REST := 0.07 ## Radians d'inclinaison du téléphone sans effet.
 const TILT_FULL := 0.5 ## Inclinaison qui braque à fond.
 ## N'existent que dans l'inventaire créatif : aucune phase ne les pose sur la carte.
@@ -88,6 +89,24 @@ var quality := Quality.Mode.MEDIUM: ## Mode de détails, voir Quality.
 		low_quality = value == Quality.Mode.LOW or (value == Quality.Mode.MEDIUM and Quality.weak_device())
 		if is_inside_tree():
 			Quality.apply(get_tree())
+## Paliers de lumière, traits de crayon et contours à l'encre, ou lumière douce.
+var cartoon := true:
+	set(value):
+		cartoon = value
+		LowPoly.refresh()
+		styled.emit()
+## La couleur de tous les boutons.
+var accent := GlowButton.FIRST:
+	set(value):
+		accent = Color(value, 1.0)
+		GlowButton.RED = accent
+		Fonts.tint()
+		styled.emit()
+var hooded := false ## Ma capuche est relevée.
+var own_name := false: ## Mon pseudo au-dessus de ma tête, à la troisième personne.
+	set(value):
+		own_name = value
+		styled.emit()
 var low_quality := Quality.weak_device() ## Moins de détails et d'ombres : dépend du mode et de l'appareil.
 var can_fullscreen := not OS.has_feature("mobile") and not OS.has_feature("web")
 var fullscreen := false
@@ -166,6 +185,12 @@ func _ready() -> void:
 		mic = Voice.chosen(settings)
 		quality = int(_number(settings.get_value("affichage", "détails", Quality.Mode.MEDIUM), 0.0, 2.0, 1.0)) as Quality.Mode
 		look = Look.clean(settings.get_value("joueur", "look", []))
+		look[Look.PAINT] = Paints.restore(look[Look.PAINT])
+		own_name = settings.get_value("joueur", "pseudo", false) == true
+		cartoon = settings.get_value("affichage", "cartoon", true) == true
+		var shade: Variant = settings.get_value("affichage", "boutons", GlowButton.FIRST)
+		if shade is Color:
+			accent = shade
 		pads = TouchEditor.clean(settings.get_value("tactile", "boutons", {}))
 		if can_fullscreen and not on_web and settings.get_value("display", "fullscreen", false):
 			set_fullscreen(true)
@@ -259,7 +284,10 @@ func save_settings() -> void:
 	var settings := ConfigFile.new()
 	settings.set_value("display", "fullscreen", fullscreen and not on_web)
 	settings.set_value("affichage", "détails", quality)
+	settings.set_value("affichage", "cartoon", cartoon)
+	settings.set_value("affichage", "boutons", accent)
 	settings.set_value("joueur", "look", look)
+	settings.set_value("joueur", "pseudo", own_name)
 	settings.set_value("tactile", "boutons", pads)
 	settings.set_value("commandes", "sensibilité", sensitivity)
 	settings.set_value("commandes", "fov", fov)

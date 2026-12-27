@@ -3,7 +3,7 @@ extends RefCounted
 ## Les petits objets du chalet et de la prison : leur forme, et leur image dans
 ## l'inventaire, qui est cette même forme vue de trois quarts.
 
-const ALL: Array[String] = ["Marteau", "Pince coupante", "Tournevis", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Manivelle", "Engrenage", "Carotte", "Boule de Noël", Game.GLIDER, Game.TORN,
+const ALL: Array[String] = ["Marteau", "Pince coupante", "Tournevis", "Pile", "Bidon d'essence", "Bougie", "Batterie", "Clé à molette", "Clé de voiture", "Manivelle", "Engrenage", "Carotte", "Boule de Noël", Game.GLIDER, Game.TORN,
 	"Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Corde"]
 
 static var _icons: Dictionary[String, Array] = {}
@@ -35,26 +35,15 @@ static func build(item: String, lp: LowPoly) -> void:
 			lp.cyl(0.088, 0.088, 0.1, Vector3(-0.1, 0, 0), Color("d99a3a"), 9, Vector3(0, 0, PI / 2))
 			lp.cyl(0.03, 0.03, 0.04, Vector3(-0.17, 0, 0), steel, 7, Vector3(0, 0, PI / 2))
 		"Bidon d'essence":
-			lp.box(Vector3(0.36, 0.42, 0.18), Vector3(0, 0.12, 0), Color("c93a30"))
-			lp.box(Vector3(0.2, 0.05, 0.06), Vector3(0.04, 0.38, 0), Color("8f2a24"))
-			lp.cyl(0.035, 0.045, 0.12, Vector3(-0.14, 0.37, 0), Color("22262f"), 7, Vector3(0, 0, 0.4))
-			lp.box(Vector3(0.24, 0.06, 0.19), Vector3(0, 0.12, 0), Color("f0b62e"))
+			lp.graft("bidon_essence", Transform3D(Basis.from_scale(Vector3.ONE * 0.9), Vector3(0, -0.08, 0)))
 		"Bougie":
-			lp.cyl(0.05, 0.06, 0.18, Vector3(0.1, 0, 0), Color("f2ead6"), 8, Vector3(0, 0, PI / 2))
-			lp.cyl(0.085, 0.085, 0.07, Vector3(-0.02, 0, 0), steel, 6, Vector3(0, 0, PI / 2))
-			lp.cyl(0.045, 0.045, 0.12, Vector3(-0.12, 0, 0), Color("7d868f"), 8, Vector3(0, 0, PI / 2))
-			lp.cyl(0.025, 0.025, 0.06, Vector3(0.21, 0, 0), steel, 6, Vector3(0, 0, PI / 2))
+			lp.graft("bougie", Transform3D(Basis(Vector3.BACK, PI / 2).scaled(Vector3.ONE * 3.6), Vector3(0.18, 0, 0))) # Agrandie : on ne la verrait pas.
 		"Batterie":
-			lp.box(Vector3(0.42, 0.28, 0.24), Vector3(0, 0.05, 0), Color("2c333d"))
-			lp.box(Vector3(0.43, 0.05, 0.25), Vector3(0, 0.17, 0), Color("4d555e"))
-			lp.cyl(0.035, 0.035, 0.07, Vector3(-0.13, 0.22, 0), Color("d8453a"), 7)
-			lp.cyl(0.035, 0.035, 0.07, Vector3(0.13, 0.22, 0), Color("3f8fd2"), 7)
+			lp.graft("batterie", Transform3D(Basis.from_scale(Vector3.ONE * 1.2), Vector3(0, -0.05, 0)))
 		"Clé à molette":
-			lp.box(Vector3(0.44, 0.045, 0.07), Vector3(0.08, 0, 0), steel)
-			lp.box(Vector3(0.16, 0.05, 0.16), Vector3(-0.17, 0, 0), steel)
-			for z: float in [-0.065, 0.065]:
-				lp.box(Vector3(0.13, 0.05, 0.05), Vector3(-0.28, 0, z), steel.darkened(0.12))
-			lp.cyl(0.035, 0.035, 0.08, Vector3(-0.11, 0.02, 0.05), Color("4d555e"), 6)
+			lp.graft("cle_molette", Transform3D(Basis(Vector3.UP, PI / 2).scaled(Vector3.ONE * 1.5), Vector3.ZERO))
+		"Clé de voiture":
+			lp.graft("cle_voiture", Transform3D(Basis(Vector3.UP, PI / 2).scaled(Vector3.ONE * 4.2), Vector3.ZERO))
 		"Manivelle":
 			lp.rod(Vector3(-0.22, 0, 0), Vector3(-0.02, 0, 0), 0.05, Color("7d868f"))
 			lp.rod(Vector3(-0.02, 0, 0), Vector3(-0.02, 0.26, 0), 0.05, Color("7d868f"))

@@ -30,7 +30,7 @@ var list: Dictionary[String, Dictionary] = {}
 func _init(owner: Node) -> void:
 	main = owner
 	_add("aide", "", "affiche cette liste", _help)
-	_add("gm", "<0|1>", "te passe en survie (0) ou en créatif (1)", _gamemode)
+	_add("gm", "<0|1> [joueur]", "passe en survie (0) ou en créatif (1), toi ou un autre joueur", _gamemode)
 	_add("op", "<pseudo> ou list", "donne les droits d'admin, ou liste les admins", Callable())
 	_add("deop", "<pseudo>", "retire les droits d'admin", Callable())
 	_add("pseudo", "<pseudo>_<nouveau>, ou block <pseudo>", "change le pseudo d'un joueur, ou l'empêche d'en changer ; refait, block le débloque", Callable())
@@ -177,7 +177,7 @@ func _values(name: String, at: int) -> Array:
 			return people + ["block"]
 		["op", 0]:
 			return people + ["list"]
-		["donner", 1], ["vitesse", 1], ["tp", 1], ["pseudo", 1]:
+		["gm", 1], ["donner", 1], ["vitesse", 1], ["tp", 1], ["pseudo", 1]:
 			return people
 		["chances", _], ["vitesse", 0], ["annonce", _], ["aide", _], ["code", _], ["tpall", _]:
 			return people if name == "annonce" else []
@@ -252,10 +252,13 @@ func _list_admins() -> void:
 
 
 func _gamemode(sender: int, args: PackedStringArray) -> String:
-	if args.size() != 1 or args[0] not in ["0", "1"]:
+	if args.is_empty() or args.size() > 2 or args[0] not in ["0", "1"]:
 		return _usage("gm")
-	Net.effect("gm", [sender, args[0] == "1"])
-	return "%s est en mode %s." % [Net.title(sender), "créatif" if args[0] == "1" else "survie"]
+	var peer := _find(sender, args, 1)
+	if peer == 0:
+		return "Joueur introuvable."
+	Net.effect("gm", [peer, args[0] == "1"])
+	return "%s est en mode %s." % [Net.title(peer), "créatif" if args[0] == "1" else "survie"]
 
 
 func _usage(name: String) -> String:
