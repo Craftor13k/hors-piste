@@ -5,9 +5,10 @@ extends CharacterBody3D
 ## Comme il n'y a pas d'eau, le bateau glisse sur la neige ; le dauphin et le
 ## sous-marin nagent dans l'air.
 
-enum Move { ROAD, HORSE, PLANE, FLOAT }
+enum Move { ROAD, HORSE, PLANE, FLOAT, WING }
 
 const GRAVITY := 18.0
+const WING := "Aile" ## Un deltaplane ouvert : il n'existe que sous quelqu'un.
 const STALL := 0.4 ## Part de la vitesse maximale sous laquelle l'avion tombe.
 ## top : m/s. seats : assise de chacun, le conducteur d'abord. size : largeur,
 ## hauteur, longueur. wheels : [position, rayon, largeur].
@@ -35,6 +36,7 @@ const KINDS := {
 	"Voiture de police": {"move": Move.ROAD, "car": true, "top": 28.0, "pull": 10.0, "turn": 1.6, "size": Vector3(2.4, 1.8, 5.6), "seats": [Vector3(-0.45, 0.74, -0.1), Vector3(0.45, 0.74, -0.1)], "wheels": [], "loud": true},
 	"Renne": {"move": Move.HORSE, "top": 13.0, "pull": 10.0, "turn": 2.3, "size": Vector3(0.8, 1.7, 2.3), "seats": [Vector3(0, 1.36, 0.1)], "wheels": []},
 	"Traîneau": {"move": Move.FLOAT, "top": 26.0, "pull": 10.0, "turn": 1.2, "size": Vector3(2.9, 3.2, 9.4), "seats": [Vector3(0, 1.96, -2.32), Vector3(-0.44, 2.12, -0.87), Vector3(0.44, 2.12, -0.87), Vector3(-0.44, 2.30, 0.54), Vector3(0.44, 2.30, 0.54), Vector3(-0.44, 2.48, 1.92), Vector3(0.44, 2.48, 1.92)], "wheels": []},
+	WING: {"move": Move.WING, "top": 27.0, "pull": 7.0, "turn": 1.25, "size": Vector3(1.0, 1.9, 1.0), "seats": [Vector3(0, 0.84, 0)], "wheels": []},
 	"Tank": {"move": Move.ROAD, "tracks": true, "top": 12.0, "pull": 7.0, "turn": 1.2, "size": Vector3(2.5, 2.1, 4.6), "seats": [Vector3(0, 1.75, 0.5), Vector3(0, 1.4, 1.95)],
 		"wheels": [[Vector3(-1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(-1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(-1.0, 0.36, 1.5), 0.3, 0.46],
 			[Vector3(1.0, 0.36, -1.5), 0.3, 0.46], [Vector3(1.0, 0.36, -0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 0.5), 0.3, 0.46], [Vector3(1.0, 0.36, 1.5), 0.3, 0.46]], "loud": true},
@@ -94,6 +96,7 @@ var _ajar := 0.0 ## Sa portière, de 0 à 1.
 var _shutting := 0.0
 var _beside := 0.0 ## Secondes pendant lesquelles bouge encore celle du passager.
 var _towed := 0.0 ## Secondes pendant lesquelles un gravity gun le tient encore.
+var _aloft := 0.0 ## Depuis quand l'aile est ouverte.
 var _drift := Vector3.ZERO ## Élan reçu en étant lâché.
 
 
@@ -161,7 +164,7 @@ func _ready() -> void:
 		var sleigh := Sleigh.create()
 		_beasts = sleigh.herd
 		_model.add_child(sleigh)
-	else:
+	elif kind != WING: # Celle-là fait partie du modèle de qui la porte.
 		build(kind, lit, glow)
 		lit.node(_model)
 	if not glow.verts.is_empty():
@@ -186,6 +189,7 @@ func _ready() -> void:
 			beams.flicked.connect(_car.shine)
 	var size: Vector3 = spec.size
 	handle = Interactable.create(self, Vector3(0, size.y / 2 + 0.1, 0), "", func() -> void: Net.request("fit" if takes_kit() else "ride", [id]), 5.0, size + Vector3.ONE * 0.3)
+	handle.enabled = kind != WING
 	_label_handle()
 	if health < 100.0:
 		_show_health()
@@ -229,7 +233,7 @@ func _show_health() -> void:
 
 
 func flies() -> bool:
-	return spec.move in [Move.PLANE, Move.FLOAT]
+	return spec.move in [Move.PLANE, Move.FLOAT, Move.WING]
 
 
 func bounds() -> AABB:
@@ -314,6 +318,16 @@ func seat_at(seat: int) -> Transform3D:
 	return _model.global_transform * Transform3D(Basis.IDENTITY, spec.seats[seat] + Vector3.DOWN * 0.84 * fit())
 
 
+## La pose de qui est à bord.
+func hold(who: Figure, dt: float) -> void:
+	if kind == WING:
+		if driver() != Net.me():
+			_aloft += dt
+		(who as Hero).fly(dt, _aloft)
+	else:
+		who.pose(1.2, 1.1)
+
+
 ## Je regarde depuis mon siège.
 func from_inside(on: bool) -> void:
 	if _car:
@@ -327,6 +341,9 @@ func fit() -> float:
 
 ## Assoit ce personnage à cette place : à sa taille, et les mains sur le volant.
 func welcome(who: Figure, seat: int) -> void:
+	if kind == WING:
+		(who as Hero).show_wing(true)
+		return
 	if boarding(seat):
 		var hero := who as Hero
 		hero.enter(CarBody.FILES[kind], _boarded[seat], Transform3D(Basis.from_scale(Vector3.ONE * fit()), spec.seats[seat] + Vector3.DOWN * 0.84 * fit()))
@@ -399,6 +416,12 @@ func drive(dt: float, steer: float, throttle: float, lift: float) -> void:
 		Move.FLOAT:
 			speed = move_toward(speed, throttle * top * (1.0 if throttle > 0.0 else 0.4), pull * dt)
 			fall = lerpf(velocity.y, lift * top * 0.45, minf(1.0, 4.0 * dt))
+		Move.WING: # Piquer donne de la vitesse, cabrer la rend en hauteur.
+			var dive := clampf(throttle, -1.0, 1.0)
+			speed = move_toward(speed, 15.0 + (12.0 if dive > 0.0 else 7.0) * dive, pull * dt)
+			var sink := -1.7 - 8.0 * maxf(0.0, dive) + (5.5 * minf(1.0, (speed - 8.0) / 5.0) if dive < 0.0 else 0.0) * -dive
+			fall = lerpf(velocity.y, sink, minf(1.0, 2.5 * dt))
+			_aloft += dt
 		Move.PLANE:
 			var wanted := top * (0.7 if throttle == 0.0 else (1.0 if throttle > 0.0 else STALL + 0.05))
 			if floored:
@@ -444,7 +467,7 @@ func _lean(dt: float, steer: float, floored: bool) -> void:
 	elif flies():
 		nose = clampf(velocity.y / maxf(8.0, absf(speed)), -0.6, 0.6) - (speed * 0.012 if kind == "Hélicoptère" else 0.0)
 	rotation.x = lerpf(rotation.x, nose, minf(1.0, 8.0 * dt))
-	var bank := 0.55 if spec.move == Move.PLANE else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else (0.16 if _car is JetBody else (0.05 if _car else 0.12)))
+	var bank := 0.55 if spec.move in [Move.PLANE, Move.WING] else (0.4 if kind in ["Moto", "Vélo", "Dauphin"] else (0.16 if _car is JetBody else (0.05 if _car else 0.12)))
 	if spec.move == Move.PLANE and floored:
 		bank = 0.0
 	rotation.z = lerpf(rotation.z, -steer * bank * clampf(absf(speed) / 6.0, 0.0, 1.0), minf(1.0, 5.0 * dt))

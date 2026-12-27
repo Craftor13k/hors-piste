@@ -1,17 +1,18 @@
 class_name Prison
 extends House
-## La prison où la police nous a jetés, sur trois niveaux : les conduits, le
-## bloc des cellules, l'étage des gardiens. Deux sorties, au choix : la grande grille
-## (badge, clé, fusible, pied-de-biche) ou le toit (clé, pince, corde, manivelle).
+## La prison où la police nous a jetés, sur trois niveaux : les conduits, le bloc des
+## cellules, l'étage des gardiens. Le vrai Père Noël y est au cachot : on en sort avec lui,
+## par le toit, et chacun avec un deltaplane volé au magasin des saisies.
 ##
-## La cellule est fermée. On dévisse les toilettes à la cuillère, on les pousse, et
-## l'on rampe dans les conduits. Mais toutes les deux minutes, c'est l'appel : qui
-## n'est pas dans la cellule déclenche l'alerte, sauf si un mannequin dort à sa place.
+## La cellule est fermée. On dévisse les toilettes à la cuillère, on les pousse, et l'on
+## rampe dans les conduits. Toutes les deux minutes, des gardiens entrent dans la cellule :
+## il faut y être, ou avoir couché un mannequin, et les toilettes doivent être à leur place.
 ##
 ## Symboles propres à la prison : T toilettes, D porte de la cellule, r brique,
 ## t lit ou table, H grille d'un conduit, W vapeur, e tableau électrique, K caméra,
-## w machine à laver, m caisse à outils, y casiers, p téléphone, f poubelle, q registre,
-## d bureau du directeur, R échelle du toit, X grande grille.
+## w machine à laver, j serpillière, m caisse à outils, y casiers, p téléphone, f poubelle,
+## q registre, d bureau du directeur, J porte du cachot, N le Père Noël, G deltaplanes
+## saisis, R échelle du toit, X grande grille.
 
 const LAYOUT: Array[Array] = [[
 	"########################",
@@ -28,20 +29,20 @@ const LAYOUT: Array[Array] = [[
 	"########################",
 ], [
 	"########################",
-	"#T.t#i.t#h.t#..i#e..#i.#",
+	"#T.t#N.t#h.t#..i#e..#i.#",
 	"#P.r#...#...#H..#..h#..#",
-	"##D###.###.###.###.##.##",
+	"##D###J###.###.###.##.##",
 	"#.......K..............#",
 	"#..b.......S.......K...#",
 	"##.####.#####.####.###.#",
 	"#w..i#...Hi#y...#......#",
 	"#..H.#.tt..#..H.#.....X#",
 	"#h..m#3....#i..h#i..h..#",
-	"#1...#//..f#...p#...q..#",
+	"#1..j#//..f#...p#...q..#",
 	"########################",
 ], [
 	"########################",
-	"#i...h#....d#i...#.....#",
+	"#i...h#....d#i...#....G#",
 	"#.....#.i...#...2#..R..#",
 	"#....u#.....#...h#.....#",
 	"###.####g####.######.###",
@@ -56,35 +57,35 @@ const LAYOUT: Array[Array] = [[
 const STEPS: Array[Array] = [[Vector2i(107, 10), Vector2i.LEFT]]
 ## Objet requis -> [verrou, texte une fois retiré, sortie]
 const LOCKS := {
-	"Badge": ["le lecteur de badge", "Bip. Le lecteur passe au vert.", "gate"],
-	"Clé de la grille": ["la serrure", "La grosse serrure tourne.", "gate"],
-	"Fusible": ["le moteur de la grille", "Le moteur ronronne.", "gate"],
-	"Pied-de-biche": ["la barre de fer", "La barre cède dans un craquement !", "gate"],
 	"Clé du toit": ["la trappe", "La trappe est déverrouillée.", "roof"],
 	"Pince coupante": ["les barbelés", "Clic, clic. Les barbelés tombent.", "roof"],
-	"Manivelle": ["le projecteur", "Le projecteur regarde ailleurs.", "roof"],
-	"Corde": ["la descente du mur", "La corde est nouée, elle touche le sol.", "roof"],
 }
-const NEEDS := {"cell": "Clé des cellules", "office": "Clé du directeur", "steam": "Clé à molette", "vent": "Tournevis", "crate": "Marteau", "toolbox": "Pince coupante"}
-const PROMPTS := {"cell": "Ouvrir la cellule", "office": "Ouvrir le bureau du directeur", "steam": "Fermer la vanne de vapeur", "vent": "Dévisser la grille", "crate": "Forcer la caisse", "toolbox": "Couper le cadenas"}
+const NEEDS := {"cell": "Clé des cellules", "jail": "Clé du cachot", "office": "Clé du directeur", "steam": "Clé à molette", "vent": "Tournevis", "crate": "Marteau", "toolbox": "Pince coupante"}
+const PROMPTS := {"cell": "Ouvrir la cellule", "jail": "Libérer le Père Noël", "office": "Ouvrir le bureau du directeur", "steam": "Fermer la vanne de vapeur", "vent": "Dévisser la grille", "crate": "Forcer la caisse", "toolbox": "Couper le cadenas"}
 const TOOLS: Array[String] = ["Pince coupante", "Tournevis", "Pied-de-biche", "Clé à molette", "Marteau", "Cuillère"]
 ## Ce qui demande plusieurs gestes, et ce que chacun fait comme bruit.
-const WORK := {"brick": [3, 2.0], "toilet": [4, 5.0], "bin": [3, 7.0], "drawer": [1, 3.0]}
-## Cachette -> [case, texte]. La brique cache toujours la cuillère.
+const WORK := {"brick": [3, 2.0], "mop": [2, 2.0], "toilet": [4, 5.0], "bin": [3, 7.0], "drawer": [1, 3.0]}
+## Cachette -> [case, texte]. La brique cache toujours la cuillère, la machine le linge, et le
+## casier la clé du cachot ; le tableau et le téléphone n'ouvrent que ce qu'ils commandent.
 const HIDEAWAYS := {
-	"washer": ["w", "Ding ! Le linge est propre… et il y a quelque chose dedans."],
+	"washer": ["w", "Ding ! Une pile de linge propre : de quoi donner du volume sous une couette."],
 	"toolbox": ["m", "La caisse à outils s'ouvre."],
 	"panel": ["e", "Les bons interrupteurs ! Le courant des caméras est coupé."],
-	"lockers": ["y", "C'est le bon casier."],
-	"phone": ["p", "Le téléphone crache quelque chose dans sa trappe."],
+	"lockers": ["y", "C'est le casier du geôlier : la clé du cachot pend au crochet."],
+	"phone": ["p", "« Magasin des saisies : déverrouillé. » À l'étage, une grille s'ouvre."],
 	"bin": ["f", "Il y avait quelque chose au fond de la poubelle."],
 	"drawer": ["d", "Le tiroir du directeur s'ouvre."],
 	"vent": ["u", "La grille d'aération tombe."],
 	"crate": ["n", "La caisse est ouverte."],
 }
-## Les deux premiers ne bougent pas : sans eux, on ne sort pas de la cellule.
-const ITEMS: Array[String] = ["Cuillère", "Oreiller", "Drap", "Perruque", "Uniforme", "Badge", "Clé de la grille", "Fusible", "Pied-de-biche", "Clé du toit", "Pince coupante", "Manivelle", "Corde", "Clé des cellules", "Clé du directeur", "Clé à molette", "Tournevis", "Marteau"]
-const DUMMY: Array[String] = ["Oreiller", "Uniforme", "Perruque", "Drap"]
+const RANDOM: Array[String] = ["bin", "drawer", "vent", "crate", "toolbox"] ## Celles qui cachent un objet au hasard.
+## Les cinq premiers ont chacun leur place ; les autres changent à chaque partie.
+const ITEMS: Array[String] = ["Cuillère", "Oreiller", "Perruque", "Linge", "Clé du cachot", Game.COP, "Clé du toit", "Pince coupante", "Clé des cellules", "Clé du directeur", "Clé à molette", "Tournevis", "Marteau"]
+const FIXED := 5
+const DUMMY: Array[String] = ["Oreiller", "Linge", "Perruque"]
+const GUARDS: Array[String] = ["BRUN", "COLIN", "MOREL", "PETIT", "ROCHE", "VIDAL"]
+const PACE := 2.4 ## m/s des gardiens pendant l'appel…
+const LOOK := 6.0 ## … et le temps qu'ils passent dans la cellule.
 const FIRST_ROLL := 170.0 ## Secondes avant le premier appel : le temps de trouver la cuillère.
 const ROLL := 120.0
 const WARNING := 25.0
@@ -96,26 +97,31 @@ const FILM := 0.9 ## Secondes devant une caméra avant l'alerte.
 const FILM_REACH := 7.5
 const STEEL := Color("8d99a8")
 
-var gated: Array[String] = [] ## Ce qui bloque encore la grande grille…
-var roofed: Array[String] = [] ## … et le toit.
+var roofed: Array[String] = [] ## Ce qui bloque encore le toit.
+var covered := false ## Dévissées, les toilettes cachent-elles le trou ?
+var round := -1.0 ## Secondes depuis que les gardiens sont partis pour l'appel, -1 sinon.
+var saint := Saint.new() ## Le vrai Père Noël.
 var inside: Dictionary[String, int] = {} ## Cachette -> numéro de l'objet.
 var code: Array[int] = [] ## Le numéro à composer.
 var dials: Array[int] = [0, 0, 0]
 var wanted := 0 ## Les interrupteurs à lever, un bit chacun…
 var bits := 0 ## … et ceux qui le sont.
-var mine := 0 ## Notre casier.
+var mine := 0 ## Le casier du geôlier.
 var number := 0 ## Notre matricule.
 var done: Dictionary[String, int] = {} ## Gestes déjà faits, voir WORK.
 var stuffed: Array[String] = [] ## Ce que le mannequin porte déjà.
 var roll := FIRST_ROLL ## Secondes avant l'appel.
 var alarm := 0.0 ## Secondes d'alerte restantes.
-var gate_door: Interactable
 var roof_door: Interactable
 var _spin := 0.0 ## Hôte : secondes de lavage restantes.
 var _film := 0.0
 var _told := false
 var _filming := false
 var _leaving := false
+var _judged := false
+var _cops: Array[Folk] = []
+var _beat := PackedVector3Array() ## Leur chemin, du poste au milieu de la cellule.
+var _toilet := Transform3D.IDENTITY
 var _digits: Array[Label3D] = []
 var _handles: Array[Node3D] = []
 var _cameras: Array[Dictionary] = []
@@ -156,7 +162,7 @@ func names() -> Array[String]:
 
 
 func status() -> String:
-	var line := "ALERTE !" if alarm > 0.0 else ("Appel : tu dors, ils y croient" if dummy() else "Appel dans %d s" % ceili(maxf(0.0, roll)))
+	var line := "ALERTE !" if alarm > 0.0 else ("LES GARDIENS ENTRENT" if round >= 0.0 else ("Appel : tu dors, ils y croient" if dummy() else "Appel dans %d s" % ceili(maxf(0.0, roll))))
 	return super() + "\n" + line
 
 
@@ -170,7 +176,7 @@ func spawn_offset(slot: int) -> Vector3:
 
 func _ready() -> void:
 	for item: String in LOCKS:
-		(gated if LOCKS[item][2] == "gate" else roofed).append(item)
+		roofed.append(item)
 	_air = sky(Color("05060a"), Color("28323f"), 1.0, Color("0d1118"), 0.018)
 	_raise()
 	for f in [1, 2]:
@@ -182,6 +188,9 @@ func _ready() -> void:
 	mine = rng.randi_range(0, 5)
 	number = rng.randi_range(1000, 9999)
 	_cell()
+	_dungeon(Maze.find("J")[0])
+	_mop(Maze.find("j")[0])
+	_depot(Maze.find("G")[0])
 	_office_door(Maze.find("g")[0])
 	_steam(Maze.find("W")[0])
 	for cell in Maze.find("H"):
@@ -192,7 +201,7 @@ func _ready() -> void:
 		"lockers": _lockers(Maze.find("y")[0]), "phone": _phone(Maze.find("p")[0]), "bin": _bin(Maze.find("f")[0]),
 		"drawer": _desk(Maze.find("d")[0]), "vent": _vent(Maze.find("u")[0]), "crate": _crate(Maze.find("n")[0])}
 	_poster(Maze.find("o")[0])
-	_register(Maze.find("q")[0], rng)
+	_register(Maze.find("q")[0])
 	for i in 3:
 		_graffiti(Maze.find(str(i + 1))[0], i)
 	for cell in Maze.find("K"):
@@ -209,20 +218,25 @@ func _ready() -> void:
 			loot.add(ITEMS[i], _against(Maze.find("r")[0]) * Vector3(0, 0.75, 0.35), Loot.HIDDEN)
 		elif i == 1:
 			loot.add(ITEMS[i], bed * Vector3(0, 0.72, -0.75))
+		elif i == 2:
+			loot.add(ITEMS[i], _against(Maze.find("j")[0]) * Vector3(-0.35, 0.3, 0.9), Loot.HIDDEN)
 		elif home:
 			loot.add(ITEMS[i], homes[home], Loot.HIDDEN)
 		else:
 			loot.add(ITEMS[i], Maze.world(spots[i]) + Vector3.UP * (0.78 if Maze.storey(spots[i]) > 0 else 0.15))
 	_exits()
+	_guards()
 	_let_in(Maze.world(Maze.find("S")[0]))
 
 
 ## Répartit les objets, jusqu'à ce que tout puisse s'obtenir.
 func _deal(rng: RandomNumberGenerator) -> Dictionary:
 	for attempt in 400:
-		var pool := _shuffled(range(2, ITEMS.size()), rng)
+		var pool := _shuffled(range(FIXED, ITEMS.size()), rng)
 		inside.clear()
-		for name: String in HIDEAWAYS:
+		inside["washer"] = 3
+		inside["lockers"] = 4
+		for name: String in RANDOM:
 			inside[name] = pool.pop_back()
 		var free := _shuffled(Maze.find("i"), rng)
 		var spots := {}
@@ -243,7 +257,7 @@ static func _behind(cell: Vector2i) -> String:
 
 ## Combien d'allers et retours il faut pour tout trouver ; 0 si c'est impossible.
 func _rounds(spots: Dictionary) -> int:
-	var got: Array[String] = ["Cuillère", "Oreiller"]
+	var got: Array[String] = ["Cuillère", "Oreiller", "Perruque"]
 	var open := {}
 	for turn in 20:
 		var have := got.duplicate()
@@ -251,7 +265,7 @@ func _rounds(spots: Dictionary) -> int:
 			var way := _behind(spots[i])
 			if ITEMS[i] not in got and (way.is_empty() or have.has(NEEDS[way])):
 				got.append(ITEMS[i])
-		for name: String in HIDEAWAYS:
+		for name: String in inside:
 			var way := _behind(Maze.find(HIDEAWAYS[name][0])[0])
 			if not open.has(name) and (way.is_empty() or have.has(NEEDS[way])) and (not NEEDS.has(name) or have.has(NEEDS[name])):
 				open[name] = true
@@ -266,8 +280,8 @@ func _rounds(spots: Dictionary) -> int:
 func begin() -> void:
 	player.set_mode(Player.Mode.WALK)
 	Game.chances = Game.MAX_CHANCES + Net.crew().size() - 1
-	Game.objective("S'évader : par la grande grille ou par le toit")
-	Game.say("En cellule ! À l'appel, il faut y être… ou avoir l'air d'y être.  Quelque chose bouge dans le mur.")
+	Game.objective("Trouver le vrai Père Noël et s'évader avec lui par le toit")
+	Game.say("En cellule !  « Pssst… Ho ho ho ? » On t'appelle, de l'autre côté du mur : le vrai Père Noël est au cachot, à côté !")
 
 
 # --- Le bâtiment -------------------------------------------------------------------
@@ -438,6 +452,11 @@ func _cell() -> void:
 			bowl.cyl(0.05, 0.05, 0.05, Vector3(x, 0.09, z), Color("4d555e"), 6)
 	_leaf("toilet", xf, bowl)
 	gates["toilet"] = Interactable.create(self, xf * Vector3(0, 0.45, 0.6), "Dévisser les toilettes", _unscrew, 2.6, Vector3(1.0, 0.9, 1.0))
+	_toilet = xf
+	gates["cover"] = Interactable.create(self, xf * Vector3(1.05, 0.7, 0.35), "Remettre les toilettes en place", func() -> void: Net.request("cover", [true]), 2.8, Vector3(1.0, 1.1, 0.8))
+	gates["cover"].enabled = false
+	gates["pull"] = Interactable.create(self, Maze.world(Vector2i(1, 1)) + Vector3(0, 0.75, -0.55), "Tirer les toilettes au-dessus du trou", func() -> void: Net.request("cover", [true]), 2.2, Vector3(1.1, 0.8, 0.2))
+	gates["pull"].enabled = false
 	_ladder(Vector2i(1, 1), "Remonter dans la cellule", Vector2i(Maze.SHIFT + 2, 1))
 	# La brique, et notre matricule au-dessus.
 	xf = _against(Maze.find("r")[0])
@@ -482,15 +501,15 @@ func _bed() -> Transform3D:
 	for item in DUMMY:
 		parts[item] = LowPoly.new()
 	parts["Oreiller"].ball(0.3, Vector3(0, 0.68, -0.72), Color("eef2f6"), Vector3(1.2, 0.4, 0.8))
-	parts["Uniforme"].ball(0.3, Vector3(0, 0.78, -0.15), Color("f08a2c"), Vector3(1.05, 0.65, 1.3))
-	parts["Uniforme"].box(Vector3(0.42, 0.24, 1.0), Vector3(0, 0.74, 0.5), Color("e27d22"))
+	parts["Linge"].ball(0.3, Vector3(0, 0.76, -0.15), Color("b9c7d8"), Vector3(1.05, 0.6, 1.3))
+	parts["Linge"].box(Vector3(0.42, 0.22, 1.0), Vector3(0, 0.74, 0.5), Color("aab9cc"))
 	parts["Perruque"].ball(0.19, Vector3(0, 0.88, -0.7), Color("6b4a2e"), Vector3(1.0, 0.8, 1.0))
 	for i in 7:
 		var a := TAU * i / 7.0
 		parts["Perruque"].rod(Vector3(0, 0.98, -0.7), Vector3(cos(a) * 0.24, 0.78, -0.7 + sin(a) * 0.22), 0.05, Color("7d5a3a"))
-	parts["Drap"].box(Vector3(1.0, 0.1, 1.45), Vector3(0, 0.95, 0.3), Color("d5dfea"))
+	parts["Linge"].box(Vector3(1.0, 0.1, 1.45), Vector3(0, 0.95, 0.3), Color("d5dfea"))
 	for side: float in [-1.0, 1.0]:
-		parts["Drap"].box(Vector3(0.06, 0.36, 1.45), Vector3(side * 0.5, 0.78, 0.3), Color("b9c7d8"))
+		parts["Linge"].box(Vector3(0.06, 0.36, 1.45), Vector3(side * 0.5, 0.78, 0.3), Color("b9c7d8"))
 	for item in DUMMY:
 		_dolls[item] = parts[item].node(self)
 		_dolls[item].transform = at
@@ -514,11 +533,185 @@ func _stuff() -> void:
 
 func _unscrew() -> void:
 	if opened.has("toilet"):
-		_crawl(Vector2i(1, 1))
+		if covered:
+			Net.request("cover", [false])
+		else:
+			_crawl(Vector2i(1, 1))
 	elif Game.items.has("Cuillère") or Net.is_creative(Net.me()):
 		Net.request("work", ["toilet"])
 	else:
 		Game.say("Quatre boulons, et un courant d'air dessous… Il faudrait quelque chose de plat pour les tourner.")
+
+
+## Les toilettes cachent le trou, ou le découvrent.
+func _cover(on: bool) -> void:
+	covered = on
+	var loose := opened.has("toilet")
+	_leaves.toilet.transform = _toilet * Transform3D(Basis.IDENTITY, Vector3(1.05, 0, 0.1)) if loose and not on else _toilet
+	gates["toilet"].prompt = "Dévisser les toilettes" if not loose else ("Écarter les toilettes" if on else "Se glisser dans le conduit")
+	gates["cover"].enabled = loose and not on
+	gates["pull"].enabled = loose and not on
+
+
+## Le cachot : des barreaux, et le nom de celui qui en a la clé.
+func _dungeon(cell: Vector2i) -> void:
+	maze.block(cell, true)
+	var at := Maze.world(cell)
+	_walls["jail"] = LowPoly.solid_box(self, Vector3(Maze.CELL, HEIGHT, 0.2), at + Vector3.UP * HEIGHT / 2)
+	var bars := LowPoly.new()
+	for i in 9:
+		bars.box(Vector3(0.07, 2.9, 0.07), Vector3(0.16 + i * 0.285, 1.45, 0), Color("c9a24a"))
+	for y: float in [0.1, 1.2, 2.3]:
+		bars.box(Vector3(2.5, 0.12, 0.1), Vector3(1.3, y, 0), STEEL.darkened(0.3))
+	bars.box(Vector3(0.34, 0.44, 0.2), Vector3(2.3, 1.2, 0), Loot.key_color("Clé du cachot"))
+	_leaf("jail", Transform3D(Basis.IDENTITY, at + Vector3(-Maze.CELL / 2, 0, 0)), bars)
+	_gate("jail", at + Vector3.UP * 1.3, Vector3(2.4, 2.5, 0.35), 0.0)
+	_text("CACHOT", Transform3D(Basis.IDENTITY, at + Vector3(0, 2.78, 0.16)), 60, Color("e9e2cf"))
+	_text("Geôlier : %s" % GUARDS[mine], Transform3D(Basis.IDENTITY, at + Vector3(0, 2.52, 0.16)), 40, Color("d8c26a"))
+	add_child(saint)
+	saint.position = Maze.world(Maze.find("N")[0]) + Vector3(1.6, 0, 0.6)
+	saint.rotation.y = PI
+
+
+## Un seau, un balai, et la future perruque.
+func _mop(cell: Vector2i) -> void:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	lp.cyl(0.26, 0.2, 0.4, Vector3(0.3, 0.2, 0.5), Color("3d7fa8"), 10)
+	lp.cyl(0.23, 0.23, 0.02, Vector3(0.3, 0.36, 0.5), Color("8fb7c4"), 10)
+	lp.rod(Vector3(-0.35, 0.3, 0.45), Vector3(-0.3, 1.75, 0.12), 0.05, Color("b58856"))
+	lp.node(self).transform = xf
+	var hair := LowPoly.new()
+	for i in 9:
+		var a := TAU * i / 9.0
+		hair.rod(Vector3(0, 0.34, 0), Vector3(cos(a) * 0.24, 0.03, sin(a) * 0.24), 0.06, Color("6b4a2e") if i % 2 == 0 else Color("7d5a3a"))
+	_leaf("mop", xf * Transform3D(Basis.IDENTITY, Vector3(-0.36, 0, 0.48)), hair)
+	gates["mop"] = Interactable.create(self, xf * Vector3(-0.33, 0.7, 0.4), "Arracher la brosse de la serpillière", func() -> void: Net.request("work", ["mop"]), 2.7, Vector3(0.7, 1.5, 0.7), xf.basis.get_euler().y)
+
+
+## Le magasin des saisies : des ailes, derrière une grille que commande le téléphone.
+func _depot(cell: Vector2i) -> void:
+	var xf := _against(cell)
+	var lp := LowPoly.new()
+	lp.box(Vector3(2.3, 2.3, 0.06), Vector3(0, 1.15, 0.02), Color("2c333c"))
+	for y: float in [0.25, 1.15, 2.05]:
+		lp.box(Vector3(2.3, 0.06, 0.4), Vector3(0, y, 0.22), Color("56606e"))
+	lp.node(self).transform = xf
+	for i in 4:
+		var wing := Loot.prop(Game.GLIDER)
+		add_child(wing)
+		wing.scale *= 1.3
+		wing.transform = xf * Transform3D(Basis.from_scale(wing.scale), Vector3(-0.55 + 1.1 * (i % 2), 0.5 + 0.9 * (i / 2), 0.25))
+	var bars := LowPoly.new()
+	for i in 11:
+		bars.box(Vector3(0.05, 2.2, 0.05), Vector3(0.1 + i * 0.22, 1.1, 0), STEEL)
+	for y: float in [0.1, 1.1, 2.15]:
+		bars.box(Vector3(2.35, 0.07, 0.07), Vector3(1.2, y, 0), STEEL.darkened(0.25))
+	_leaf("depot", xf * Transform3D(Basis.IDENTITY, Vector3(-1.2, 0, 0.52)), bars)
+	_text("OBJETS SAISIS", xf * Transform3D(Basis.IDENTITY, Vector3(0, 2.5, 0.12)), 44, Color("d8c26a"))
+	offered.append(Game.GLIDER)
+	gates["depot"] = Interactable.create(self, xf * Vector3(0, 1.2, 0.4), "Voler un deltaplane", _steal, 2.9, Vector3(2.2, 2.1, 0.6), xf.basis.get_euler().y)
+
+
+func _steal() -> void:
+	if not opened.has("phone") and not Net.is_creative(Net.me()):
+		Game.say("Verrouillé à distance. Une étiquette : « Ouverture par téléphone, depuis le parloir. »")
+	elif Game.items.has(Game.GLIDER):
+		Game.say("Tu en as déjà un.")
+	else:
+		Net.request("help", [Game.GLIDER])
+		Game.say("Volé ! De quoi quitter le toit.")
+
+
+## Ceux qui font l'appel : ils partent du poste, entrent à trois, et repartent.
+func _guards() -> void:
+	var post := Maze.world(Maze.find("S")[0])
+	var door := Maze.world(Maze.find("D")[0])
+	_beat = PackedVector3Array([post])
+	_beat.append_array(maze.path(post, door + Vector3(0, 0, Maze.CELL)))
+	_beat.append(door)
+	_beat.append(door + Vector3(0, 0, -Maze.CELL * 0.9))
+	for i in 3:
+		var cop := Folk.create(Folk.COPS[i % 2])
+		add_child(cop)
+		cop.visible = false
+		_cops.append(cop)
+
+
+static func _along(way: PackedVector3Array, far: float) -> Array:
+	for i in way.size() - 1:
+		var step := way[i].distance_to(way[i + 1])
+		if far <= step and step > 0.0:
+			return [way[i].lerp(way[i + 1], maxf(0.0, far) / step), way[i + 1] - way[i]]
+		far -= step
+	return [way[-1], way[-1] - way[-2]]
+
+
+func _beat_time() -> float:
+	var long := 0.0
+	for i in _beat.size() - 1:
+		long += _beat[i].distance_to(_beat[i + 1])
+	return long / PACE
+
+
+## Chacun les fait marcher de son côté, à la même heure ; l'hôte seul décide.
+func _go_round(dt: float) -> void:
+	if round < 0.0:
+		return
+	round += dt
+	var walk := _beat_time()
+	var over := round > walk * 2.0 + LOOK + 2.0
+	for i in _cops.size():
+		var cop := _cops[i]
+		cop.visible = not over
+		var back := round > walk + LOOK
+		var far := (round - i * 0.6) * PACE if not back else (walk * 2.0 + LOOK - round + (2 - i) * 0.6) * PACE
+		var spot := _along(_beat, clampf(far, 0.0, walk * PACE))
+		var there := far >= walk * PACE
+		var aside := smoothstep(walk * PACE - 2.0, walk * PACE, far)
+		var goal: Vector3 = spot[0] + Vector3([0.0, -1.1, 1.0][i], 0, [0.0, 0.5, 0.7][i]) * aside
+		var way: Vector3 = spot[1] * (-1.0 if back else 1.0)
+		cop.position = goal
+		var face := atan2(-way.x, -way.z)
+		if there and not back: # Ils regardent le lit, les toilettes, puis se retournent.
+			face = [0.0, 0.5, -0.7][i] + 0.5 * sin(round * 1.7 + i)
+		cop.rotation.y = lerp_angle(cop.rotation.y, face, minf(1.0, 8.0 * dt))
+		cop.walk(dt, 0.0 if there or far <= 0.0 else PACE)
+	if not opened.has("cell"):
+		var ajar := smoothstep(walk - 2.2, walk - 1.2, round) - smoothstep(walk + LOOK + 1.6, walk + LOOK + 2.6, round)
+		_leaves.cell.rotation.y = -1.7 * ajar
+	if over:
+		round = -1.0
+	if not Net.is_host():
+		return
+	if round > walk + LOOK * 0.55 and not _judged:
+		_judged = true
+		_judge()
+	if _tick % 12 == 0 and alarm <= 0.0:
+		for peer in Net.crew():
+			var body := body_of(peer)
+			if body and _noticed(peer, body):
+				_raise_alarm("cop", peer)
+				return
+
+
+## L'un des trois croise quelqu'un hors de sa cellule.
+func _noticed(peer: int, body: Node3D) -> bool:
+	if body.disguised or body.invisible or Net.is_creative(peer) or downed.has(peer) or in_cell(body.feet()) or Maze.storey_at(body.global_position.y) != 1:
+		return false
+	return _cops.any(func(cop: Folk) -> bool:
+		var to: Vector3 = body.eye() - (cop.position + Vector3.UP * 1.6)
+		return to.length() < 7.5 and (to.length() < 1.6 or to.normalized().dot(-cop.global_basis.z) > 0.3) and not santa._blocked(cop.position + Vector3.UP * 1.6, body.eye()))
+
+
+## Hôte : ce qu'ils voient dans la cellule.
+func _judge() -> void:
+	var gone := missing()
+	var hole := opened.has("toilet") and not covered
+	var fine := (dummy() or gone.is_empty()) and not hole
+	Net.event("roll", [ROLL, fine, hole])
+	if not fine:
+		_raise_alarm("hole" if hole else "missing", gone.pick_random() if not gone.is_empty() else Net.crew()[0])
 
 
 ## Dans un conduit, ou hors d'un conduit : on arrive accroupi.
@@ -686,7 +879,7 @@ func _poster(cell: Vector2i) -> void:
 	lp.node(self).transform = xf
 
 
-## Six casiers : un seul est le nôtre.
+## Six casiers de gardiens : dans celui du geôlier, la clé du cachot.
 func _lockers(cell: Vector2i) -> Vector3:
 	var xf := _against(cell)
 	var lp := LowPoly.new()
@@ -706,14 +899,13 @@ func _lockers(cell: Vector2i) -> Vector3:
 	return xf * spot
 
 
-## Le registre du hall : quel matricule a quel casier.
-func _register(cell: Vector2i, rng: RandomNumberGenerator) -> void:
+## Le registre du hall : quel gardien a quel casier.
+func _register(cell: Vector2i) -> void:
 	var xf := _against(cell)
 	_frame(xf, Vector2(1.7, 1.3), 1.55)
 	_text("REGISTRE DES CASIERS", xf * Transform3D(Basis.IDENTITY, Vector3(0, 2.05, 0.13)), 30, Color("8f2a34"))
 	for i in 6:
-		var who := number if i == mine else rng.randi_range(1000, 9999)
-		_text("%d : casier %d" % [who, i + 1], xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.85 - i * 0.16, 0.13)), 28, Color("3a3f48"))
+		_text("%s : casier %d" % [GUARDS[i], i + 1], xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.85 - i * 0.16, 0.13)), 28, Color("3a3f48"))
 
 
 ## Le téléphone du parloir : on y compose les trois chiffres écrits sur les murs.
@@ -837,7 +1029,8 @@ func _exits() -> void:
 		gate.box(Vector3(2.4, 0.12, 0.1), Vector3(0, y, 0.12), STEEL.darkened(0.25))
 	_leaf("gate", xf, gate)
 	_text("SORTIE", xf * Transform3D(Basis.IDENTITY, Vector3(0, 2.86, 0.16)), 44, Color("9fe0c0"))
-	gate_door = Interactable.create(self, xf * Vector3(0, 1.3, 0.2), "Ouvrir la grande grille", _try_out.bind("gate", gated), 2.8, Vector3(2.4, 2.6, 0.4), xf.basis.get_euler().y)
+	Interactable.create(self, xf * Vector3(0, 1.3, 0.2), "Regarder dehors", func() -> void:
+		Game.say("La grande grille est gardée jour et nuit. Par ici, c'est impossible. Mais personne ne surveille le toit…"), 2.8, Vector3(2.4, 2.6, 0.4), xf.basis.get_euler().y)
 	var up := Transform3D(Basis.IDENTITY, Maze.world(Maze.find("R")[0]))
 	var ladder := LowPoly.new()
 	for x: float in [-0.3, 0.3]:
@@ -848,37 +1041,39 @@ func _exits() -> void:
 	ladder.node(self).transform = up
 	LowPoly.solid_box(self, Vector3(0.7, HEIGHT, 0.12), up.origin + Vector3.UP * HEIGHT / 2)
 	_text("TOIT", up * Transform3D(Basis.IDENTITY, Vector3(0, 2.3, 0.1)), 44, Color("9fe0c0"))
-	roof_door = Interactable.create(self, up.origin + Vector3.UP * 1.4, "Monter sur le toit", _try_out.bind("roof", roofed), 2.8, Vector3(1.0, 2.6, 0.7))
+	roof_door = Interactable.create(self, up.origin + Vector3.UP * 1.4, "Monter sur le toit", _try_roof, 2.8, Vector3(1.0, 2.6, 0.7))
 	for item: String in LOCKS:
 		var lp := LowPoly.new()
 		match item:
-			"Badge":
-				lp.box(Vector3(0.3, 0.44, 0.1), Vector3(-1.05, 1.3, 0.25), Color("20262e"))
-				lp.box(Vector3(0.18, 0.06, 0.03), Vector3(-1.05, 1.42, 0.31), Color("e05a48"))
-			"Fusible":
-				lp.box(Vector3(0.4, 0.5, 0.2), Vector3(1.0, 2.2, 0.25), Color("c9c23c"))
-				lp.box(Vector3(0.1, 0.24, 0.04), Vector3(1.0, 2.2, 0.36), Color("20242c"))
-			"Pied-de-biche":
-				lp.box(Vector3(2.5, 0.18, 0.1), Vector3(0, 0.85, 0.24), Color("a8573a"), Vector3(0, 0, 0.12))
 			"Pince coupante":
 				for i in 12:
 					var a := TAU * i / 12.0
 					lp.rod(Vector3(cos(a) * 0.6, HEIGHT - 0.25, -0.35 + sin(a) * 0.6), Vector3(cos(a + 0.7) * 0.6, HEIGHT - 0.15 + 0.1 * (i % 2), -0.35 + sin(a + 0.7) * 0.6), 0.03, STEEL)
-			"Manivelle":
-				lp.cyl(0.24, 0.16, 0.3, Vector3(0.75, 2.4, 0), Color("39424e"), 9, Vector3(PI / 2, 0, 0))
-				lp.cyl(0.21, 0.21, 0.03, Vector3(0.75, 2.4, 0.16), Color("fff2b0"), 9, Vector3(PI / 2, 0, 0))
-			"Corde":
-				lp.cyl(0.06, 0.06, 0.3, Vector3(-0.7, 2.6, 0), Color("a8573a"), 7, Vector3(0, 0, PI / 2))
 			_:
-				lp.box(Vector3(0.26, 0.34, 0.1), Vector3(0.6, 1.4, 0.24) if item == "Clé de la grille" else Vector3(0.35, HEIGHT - 0.25, 0.1), Loot.key_color(item))
+				lp.box(Vector3(0.26, 0.34, 0.1), Vector3(0.35, HEIGHT - 0.25, 0.1), Loot.key_color(item))
 		_lock_nodes[item] = lp.node(self)
-		_lock_nodes[item].transform = xf if LOCKS[item][2] == "gate" else up
+		_lock_nodes[item].transform = up
+
+
+## Personne ne part sans le Père Noël, ni sans aile.
+func _try_roof() -> void:
+	if not Net.is_creative(Net.me()):
+		if not opened.has("jail"):
+			Game.say("Pas sans le vrai Père Noël ! Il est au cachot, juste à côté de ta cellule.")
+			return
+		if saint.global_position.distance_to(player.global_position) > 9.0:
+			Game.say("Attends le Père Noël : il arrive, il souffle un peu.")
+			return
+		if roofed.is_empty() and not Game.items.has(Game.GLIDER):
+			Game.say("Du toit, on ne redescend qu'en volant. Il te faut un deltaplane : regarde au magasin des saisies.")
+			return
+	_try_out("roof", roofed)
 
 
 # --- Règles ----------------------------------------------------------------------------
 
 func snapshot() -> Dictionary:
-	return super().merged({"dials": dials, "bits": bits, "done": done, "stuffed": stuffed, "roll": roll, "alarm": alarm, "remaining": gated + roofed})
+	return super().merged({"dials": dials, "bits": bits, "done": done, "stuffed": stuffed, "roll": roll, "alarm": alarm, "covered": covered, "round": round, "saint": saint.position, "remaining": roofed})
 
 
 func restore(sender: int, what: String, args: Array) -> void:
@@ -891,10 +1086,15 @@ func restore(sender: int, what: String, args: Array) -> void:
 			_put(item)
 		roll = now.roll
 		alarm = now.alarm
+		round = now.round
+		_judged = false
+		saint.position = now.saint
 		for item: String in LOCKS:
 			if item not in now.remaining:
 				_unlock(item)
 	super(sender, what, args)
+	if not now.is_empty():
+		_cover(now.covered)
 
 
 ## Hôte : valide les demandes des joueurs.
@@ -914,6 +1114,10 @@ func ask(sender: int, what: String, args: Array) -> void:
 			santa.hear(_leaves[args[0]].global_position, WORK[args[0]][1])
 			if count >= WORK[args[0]][0]:
 				Net.event("opened", [args[0]])
+		"cover":
+			if args.size() == 1 and args[0] is bool and opened.has("toilet"):
+				Net.event("covered", [args[0]])
+				santa.hear(_leaves.toilet.global_position, 3.0)
 		"stuff":
 			for item in DUMMY:
 				if item not in stuffed and (free or loot.held(sender, item) >= 0):
@@ -950,16 +1154,16 @@ func ask(sender: int, what: String, args: Array) -> void:
 			if not free and not opened.has("panel") and body_of(sender):
 				_raise_alarm("filmed", sender)
 		"unlock":
-			if args.size() != 1 or args[0] not in ["gate", "roof"] or _leaving:
+			if args != ["roof"] or _leaving or not (opened.has("jail") or free):
 				return
-			if _force(sender, gated if args[0] == "gate" else roofed, TOOLS):
+			if _force(sender, roofed, TOOLS):
 				santa.active = false
 				_leaving = true
 				Net.event("away", [args[0]])
 				if not Game.fast:
 					await get_tree().create_timer(2.2, false).timeout
 				if is_inside_tree():
-					Net.travel("win")
+					Net.travel("villa")
 
 
 func on_event(sender: int, what: String, args: Array) -> void:
@@ -972,12 +1176,22 @@ func on_event(sender: int, what: String, args: Array) -> void:
 			Game.say("Le gardien t'a repéré. COURS !" if args[0] == Net.me() else "Le gardien poursuit %s !" % Net.title(args[0]))
 		"alarm":
 			alarm = ALARM
-			Game.say("ALERTE ! " + ("Une caméra a vu %s." % ("ton visage" if args[1] == Net.me() else Net.title(args[1])) if args[0] == "filmed" else "Il manque quelqu'un à l'appel !"))
+			Game.say("ALERTE ! " + ({"filmed": "Une caméra a vu %s.", "cop": "Les gardiens de l'appel ont vu %s.", "hole": "Ils ont trouvé le trou sous les toilettes !"}.get(args[0], "Il manque quelqu'un à l'appel !") as String).replace("%s", "ton visage" if args[1] == Net.me() else Net.title(args[1])))
 		"roll":
 			roll = args[0]
 			_told = false
+			if args[2]: # Ils revissent tout : il faudra recommencer.
+				opened.erase("toilet")
+				done.erase("toilet")
+				_cover(false)
 			if args[1]:
 				Game.say("Appel terminé. « Tout le monde dort. »" if dummy() else "Appel terminé. « Tout le monde est là. »")
+		"round":
+			round = 0.0
+			_judged = false
+			Game.say("L'APPEL ! Trois gardiens viennent vérifier la cellule.")
+		"covered":
+			_cover(args[0])
 		"worked":
 			done[args[0]] = args[1]
 			_budge(args[0])
@@ -1000,11 +1214,7 @@ func on_event(sender: int, what: String, args: Array) -> void:
 				Game.noise(player.global_position, 8.0)
 			Game.say(LOCKS[args[0]][1])
 		"away":
-			if args[0] == "gate":
-				Game.say("La grille se lève : DEHORS !")
-				create_tween().tween_property(_leaves["gate"], "position:y", _leaves["gate"].position.y + 2.7, 1.2)
-			else:
-				Game.say("La trappe, les toits, la corde… et la neige, en bas. LIBRE !")
+			Game.say("La trappe, l'échelle… et l'air glacé du toit.")
 
 
 ## Un boulon de moins, une brique qui bouge.
@@ -1032,11 +1242,10 @@ func _open(what: String) -> void:
 	var leaf := _leaves["locker_%d" % mine if what == "lockers" else what]
 	match what:
 		"toilet":
-			leaf.transform = leaf.transform * Transform3D(Basis.IDENTITY, Vector3(1.05, 0, 0.1))
-			gates["toilet"].prompt = "Se glisser dans le conduit"
+			_cover(false)
 		"brick":
 			leaf.transform = leaf.transform * Transform3D(Basis(Vector3.UP, 0.7), Vector3(0.5, -0.63, 0.35))
-		"steam", "bin":
+		"steam", "bin", "mop":
 			leaf.visible = false
 		"washer":
 			leaf.rotate_object_local(Vector3.UP, -1.9)
@@ -1057,20 +1266,23 @@ func _open(what: String) -> void:
 	if _walls.has(what):
 		_walls[what].queue_free()
 		_walls.erase(what)
-		maze.block(Maze.find({"cell": "D", "office": "g", "steam": "W"}[what])[0], false)
+		maze.block(Maze.find({"cell": "D", "jail": "J", "office": "g", "steam": "W"}[what])[0], false)
+	if what == "phone":
+		_leaves.depot.rotate_object_local(Vector3.UP, -1.9)
+	if what == "jail":
+		saint.free = true
 	if what == "panel":
 		for camera in _cameras:
 			for part: Node in camera.pivot.get_children():
 				if part is SpotLight3D:
 					part.visible = false
 	if not _quiet:
-		Game.say({"toilet": "Les toilettes glissent sur le côté : un conduit !", "brick": "La brique tombe. Une cuillère était cachée derrière !", "cell": "La cellule est ouverte. Le gardien aussi peut y entrer…", "office": "Le bureau du directeur est ouvert.", "steam": "La vapeur s'arrête : le conduit continue."}.get(what, HIDEAWAYS[what][1] if HIDEAWAYS.has(what) else ""))
-		if Net.is_host() and (inside.has(what) or what == "brick"):
-			loot.reveal(inside[what] if inside.has(what) else 0)
+		Game.say({"toilet": "Les toilettes glissent sur le côté : un conduit !", "brick": "La brique tombe. Une cuillère était cachée derrière !", "cell": "La cellule est ouverte. Le gardien aussi peut y entrer…", "jail": "« Ho ho… merci ! L'autre, là-haut, c'est le PÈRE FOUETTARD : il a volé mon manteau et mon traîneau. Je te suis ! »", "mop": "La brosse vient d'un coup : on dirait une perruque.", "office": "Le bureau du directeur est ouvert.", "steam": "La vapeur s'arrête : le conduit continue."}.get(what, HIDEAWAYS[what][1] if HIDEAWAYS.has(what) else ""))
+		if Net.is_host() and (inside.has(what) or what in ["brick", "mop"]):
+			loot.reveal(inside.get(what, 2 if what == "mop" else 0))
 
 
 func _unlock(item: String) -> void:
-	gated.erase(item)
 	roofed.erase(item)
 	_lock_nodes[item].visible = false
 
@@ -1115,11 +1327,7 @@ func _raise_alarm(why: String, peer: int) -> void:
 
 
 func _call_roll() -> void:
-	var gone := missing()
-	var fine := dummy() or gone.is_empty()
-	Net.event("roll", [ROLL, fine])
-	if not fine:
-		_raise_alarm("missing", gone.pick_random())
+	Net.event("round")
 
 
 func _physics_process(dt: float) -> void:
@@ -1129,11 +1337,11 @@ func _physics_process(dt: float) -> void:
 	var frozen := Net.is_host() and not santa.active
 	if not frozen:
 		roll -= dt
-	if roll < WARNING and not _told and not dummy():
+	if roll < WARNING and not _told and (not dummy() or (opened.has("toilet") and not covered)):
 		_told = true
-		Game.say("L'APPEL dans %d secondes : retourne dans la cellule !" % ceili(roll))
+		Game.say("L'APPEL dans %d secondes : retourne en cellule, et remets les toilettes en place !" % ceili(roll))
 	if Net.is_host():
-		if roll <= 0.0 and not frozen:
+		if roll <= 0.0 and round < 0.0 and not frozen:
 			_call_roll()
 		if _spin > 0.0:
 			_spin -= dt
@@ -1149,8 +1357,23 @@ func _physics_process(dt: float) -> void:
 	if _leaves.washer.visible and gates["washer"].enabled == false and not opened.has("washer"):
 		_leaves.washer.rotate_object_local(Vector3.BACK, 9.0 * dt)
 	alarm = maxf(0.0, alarm - dt)
+	_go_round(dt)
+	_lead(dt)
 	_flash()
 	_watch(dt)
+
+
+## Libre, le Père Noël suit le plus proche d'entre nous. Il ne rentre pas dans les conduits.
+func _lead(dt: float) -> void:
+	var near: Node3D = null
+	if saint.free:
+		for peer in Net.crew():
+			var body := body_of(peer)
+			if body and not downed.has(peer) and Maze.storey_at(body.global_position.y) > 0 and (near == null or saint.position.distance_to(body.feet()) < saint.position.distance_to(near.feet())):
+				near = body
+	saint.follow(near, dt, maze.path)
+	if saint.free:
+		saint.position.y = Maze.ground(saint.position)
 
 
 ## Les gyrophares, et les néons qui rougissent avec eux.
@@ -1176,7 +1399,7 @@ func _watch(dt: float) -> void:
 			camera.pivot.rotation.x = 0.6
 			continue
 		camera.pivot.rotation.y = camera.yaw + sin(now * 0.7 + camera.phase) * 1.1
-		if player.mode == Player.Mode.WALK and not player.invisible and not Net.is_creative(Net.me()) and not Net.is_vanished(Net.me()) and not in_cell(player.feet()) and _films(camera, player.eye()):
+		if player.mode == Player.Mode.WALK and not player.invisible and not player.disguised and not Net.is_creative(Net.me()) and not Net.is_vanished(Net.me()) and not in_cell(player.feet()) and _films(camera, player.eye()):
 			_filming = true
 	_film = _film + dt if _filming else maxf(0.0, _film - dt)
 	if _film > FILM:

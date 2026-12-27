@@ -48,7 +48,7 @@ static func _halo(parent: Node3D, pos: Vector3, size: float, color: Color) -> vo
 
 ## Lune bleue facettée, halo et étoiles. direction pointe vers la lune.
 ## planet : où est la planète, devant les étoiles.
-static func night_sky(parent: Node3D, direction: Vector3, planet := Vector3.ZERO) -> void:
+static func night_sky(parent: Node3D, direction: Vector3, planet := Vector3.ZERO, moon := true) -> void:
 	var dome := Dome.new()
 	parent.add_child(dome)
 	var pos := direction.normalized() * 620.0
@@ -59,8 +59,9 @@ static func night_sky(parent: Node3D, direction: Vector3, planet := Vector3.ZERO
 	var side := toward.cross(Vector3.UP).normalized()
 	for spot: Vector3 in [Vector3(10, 9, 7), Vector3(-12, -5, 9), Vector3(4, -14, 5), Vector3(-6, 14, 4)]:
 		lp.ball(spot.z, pos + toward * 29.0 + side * spot.x + Vector3.UP * spot.y, Color("93bfe8"), Vector3(1, 1, 0.8))
-	lp.node(dome, Vector3.ZERO, "sky")
-	_halo(dome, pos - toward * 12.0, 330.0, Color(0.16, 0.36, 0.75))
+	if moon: # La tournée a la sienne, bien plus grande.
+		lp.node(dome, Vector3.ZERO, "sky")
+		_halo(dome, pos - toward * 12.0, 330.0, Color(0.16, 0.36, 0.75))
 	var stars := LowPoly.new()
 	stars.tone = 0.5
 	for i in 260:

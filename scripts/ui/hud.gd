@@ -999,9 +999,13 @@ func _name_touch(player: Player) -> void:
 		names["crouch"] = "Quitter"
 		if player.vehicle.armed() and player.seat == 0:
 			names["hit"] = "Tirer"
-		if player.vehicle.flies():
+		if player.vehicle.kind == Vehicle.WING:
+			names["crouch"] = "Lâcher"
+		elif player.vehicle.flies():
 			names.merge({"jump": "Monter", "run": "Baisser"})
 	elif player:
+		if player.mode == Player.Mode.SIT and player.level.belted:
+			names["crouch"] = "Se lancer"
 		var gun: Array = {Game.SNIPER: ["Tirer", "Viser"], Game.LOTUS: ["Tirer", "Viser"], Game.GRAVITY: ["Orange", "Bleu"], Game.PORTALS: ["Orange", "Bleu"], Game.BALL: ["Lancer", "Agir"]}.get(player.holding(), [])
 		if not gun.is_empty():
 			names["hit"] = gun[0]

@@ -154,7 +154,7 @@ jobs:
           Get-Content jeu.log
           if ($p.ExitCode -ne 0) { throw "Code de sortie $($p.ExitCode)" }
           if (Select-String -Path jeu.log -Pattern "ERROR") { throw "Erreurs pendant le chargement." }
-          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 8) { throw "Toutes les phases n'ont pas été chargées." }
+          if (@(Select-String -Path jeu.log -Pattern "smoke ok").Count -ne 11) { throw "Toutes les phases n'ont pas été chargées." }
 
   # Même vérification dans un vrai navigateur.
   smoke-web:
@@ -174,11 +174,11 @@ jobs:
           sleep 1
           timeout 240 google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging=stderr --user-data-dir="$RUNNER_TEMP/chrome" http://localhost:8000/ > jeu.log 2>&1 &
           for i in $(seq 230); do
-            [ "$(grep -c 'smoke ok' jeu.log)" -ge 8 ] && break
+            [ "$(grep -c 'smoke ok' jeu.log)" -ge 11 ] && break
             sleep 1
           done
           grep CONSOLE jeu.log
-          [ "$(grep -c 'smoke ok' jeu.log)" -ge 8 ]
+          [ "$(grep -c 'smoke ok' jeu.log)" -ge 11 ]
           ! grep CONSOLE jeu.log | grep -E 'ERROR:|SCRIPT ERROR'
 
   pages:

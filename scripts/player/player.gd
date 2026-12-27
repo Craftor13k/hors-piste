@@ -80,6 +80,8 @@ var _heading := 0.0 ## Direction du véhicule à l'image précédente.
 var cold := false ## Active la buée.
 var target: Interactable
 var hide_spot: Interactable
+var padded := false ## Lâché d'une aile ou d'un traîneau : la neige amortit.
+var disguised := false ## En tenue de policier : les gardiens ne se méfient pas.
 var invisible := false ## Grâce à la cape : ni les autres ni le Père Noël ne me voient.
 var _leap := false
 var _hopping := false ## « Sauter » reste enfoncé : on repart dès qu'on touche le sol.
@@ -228,6 +230,11 @@ func eye() -> Vector3:
 	return camera.global_position
 
 
+## Il court : même en policier, cela se remarque.
+func hurried() -> bool:
+	return _pace() > (WALK_SPEED + RUN_SPEED) / 2.0
+
+
 
 ## Moi seul me vois, à moitié transparent : sous la cape, ou caché (vanish).
 func unseen() -> bool:
@@ -238,6 +245,7 @@ func set_mode(value: Mode) -> void:
 	if flying and value not in [Mode.WALK, Mode.SKI]:
 		land(true)
 	if value != Mode.RIDE:
+		(figure as Hero).show_wing(false)
 		figure.leave()
 		figure.headless(false)
 	if vehicle and value != Mode.RIDE:
@@ -290,7 +298,13 @@ func sit(on: Seat, spot: Vector3) -> void:
 	_pitch = 0.0
 	camera.rotation = Vector3.ZERO
 	_last_jump = -9999
-	Game.say("Avance ou saute pour te relever.")
+	if not level.belted:
+		Game.say("Avance ou saute pour te relever.")
+
+
+## Baisse ou lève les yeux d'un coup.
+func look_down(angle: float) -> void:
+	_pitch = angle
 
 
 ## Se relever, devant le siège s'il y a la place.
@@ -308,7 +322,7 @@ func stand() -> void:
 
 
 func _sit(dt: float) -> void:
-	if not is_instance_valid(bench) or Game.move_vector().length() > 0.4:
+	if not is_instance_valid(bench) or (Game.move_vector().length() > 0.4 and not level.belted):
 		stand()
 		return
 	global_position = bench.feet_at(_spot)
@@ -426,6 +440,8 @@ func _recoil_from(impulse: Vector3) -> void:
 
 ## Tombé de haut, debout ou renversé : on perd de la vie.
 func _crash(speed: float) -> void:
+	if padded:
+		return
 	var amount := Fall.landing(speed) if mode == Mode.WALK else Fall.damage(speed)
 	if amount > 0.0:
 		hurt(Vector3.ZERO, amount)
@@ -576,7 +592,8 @@ func _dash(dt: float) -> void:
 ## Un saut ; en créatif, deux sauts rapprochés font voler ou retomber.
 func jump() -> void:
 	if mode == Mode.SIT:
-		stand()
+		if not level.belted:
+			stand()
 		return
 	if mode not in [Mode.WALK, Mode.SKI]:
 		return
@@ -599,7 +616,8 @@ func jump() -> void:
 	if not flying and is_on_floor() and dragging == null:
 		_spring()
 	elif not flying and not is_on_floor() and dragging == null and mode == Mode.WALK:
-		_wall_jump()
+		if not open_wing():
+			_wall_jump()
 
 
 func _spring() -> void:
@@ -609,6 +627,16 @@ func _spring() -> void:
 	if skid.on: # On garde l'élan de la glissade.
 		skid.stop()
 	Game.noise(global_position, 6.0)
+
+
+## Dans le vide, sauter encore ouvre l'aile que l'on porte.
+func open_wing() -> bool:
+	if not level.flyable or not (level.lent or Net.is_creative(Net.me()) or Game.slots[Game.GEAR + 1] == Game.GLIDER):
+		return false
+	if _floor(global_position).distance_to(global_position) < 0.01 or global_position.y - _floor(global_position).y > 2.5:
+		Net.request("wing", [global_position, rotation.y])
+		return true
+	return false
 
 
 ## Sauter en boucle tant que la touche reste enfoncée.
@@ -679,7 +707,9 @@ func ride(what: Vehicle, place_index: int) -> void:
 	var text := "%s : descendre du véhicule." % off
 	if seat == 0 and Game.touch:
 		text = "Incline le téléphone pour tourner, joystick pour avancer.\n" + text
-	if seat == 0 and what.flies():
+	if what.kind == Vehicle.WING:
+		text = "Avancer : piquer.  Reculer : cabrer.\nDeux fois %s : lâcher l'aile." % off
+	elif seat == 0 and what.flies():
 		text += "\n%s et %s : hauteur." % (["Monter", "Baisser"] if Game.touch else [Controls.name_of("jump"), Controls.name_of("run")])
 	if seat == 0 and what.beams:
 		text += "\n%s : phares." % ("Phares" if Game.touch else Controls.name_of("lights"))
@@ -706,6 +736,16 @@ func get_off() -> void:
 	if vehicle == null:
 		return
 	var from := vehicle
+	if from.kind == Vehicle.WING:
+		var pace := from.velocity
+		var landed := from.is_on_floor()
+		set_mode(Mode.WALK)
+		global_position = from.global_position + Vector3.UP * 0.1
+		velocity = Vector3.ZERO if landed else pace
+		padded = not landed
+		if not landed and level.landings:
+			level.landings.drop(pace)
+		return
 	var size: Vector3 = from.spec.size
 	var body := CapsuleShape3D.new()
 	body.radius = 0.32
@@ -742,7 +782,12 @@ func _ride(dt: float) -> void:
 		vehicle.drive(dt, Game.steer(), -Game.move_vector().y, lift)
 		if vehicle.armed():
 			vehicle.aim_at(_sight())
-		_run_over()
+		if vehicle.kind == Vehicle.WING:
+			if vehicle.is_on_floor():
+				get_off()
+				return
+		else:
+			_run_over()
 	global_position = vehicle.seat_at(seat).origin
 	velocity = vehicle.velocity
 	rotation.y += angle_difference(_heading, vehicle.rotation.y)
@@ -1051,7 +1096,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_glance((event as InputEventMouseMotion).relative)
 	elif mode == Mode.RIDE:
 		if event.is_action_pressed("crouch"):
-			get_off()
+			var twice := Time.get_ticks_msec() - _last_crouch < DOUBLE_TAP
+			_last_crouch = Time.get_ticks_msec()
+			if twice or vehicle == null or vehicle.kind != Vehicle.WING:
+				get_off()
 		elif event.is_action_pressed("hit") and (Game.touch or Game.aiming()):
 			_fire()
 		elif event.is_action_pressed("lights") and not event.is_echo():
@@ -1077,7 +1125,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("dash"):
 		tumble()
 	elif event.is_action_pressed("crouch"):
-		if mode == Mode.SIT:
+		if mode == Mode.SIT and level.belted:
+			var twice := Time.get_ticks_msec() - _last_crouch < DOUBLE_TAP
+			_last_crouch = Time.get_ticks_msec()
+			if twice:
+				_last_crouch = -9999
+				level.leap()
+		elif mode == Mode.SIT:
 			stand()
 		else:
 			_crouch_tap()
@@ -1102,8 +1156,11 @@ func interact() -> void:
 		dragging = null
 	elif mode == Mode.HIDDEN and hide_spot:
 		hide_spot.use()
+	elif mode == Mode.SIT and not level.seated_prompt().is_empty():
+		level.seated_use()
 	elif mode == Mode.SIT:
-		stand()
+		if not level.belted:
+			stand()
 	elif mode in [Mode.WALK, Mode.SKI] and target and is_instance_valid(target):
 		if target.get_parent() is Corpse and (target.get_parent() as Corpse).waiting():
 			if Net.is_creative(Net.me()):
@@ -1228,7 +1285,10 @@ func _physics_process(dt: float) -> void:
 		_stare(dt)
 	_strap()
 	_hide_under_cape()
-	figure.wear(Game.worn())
+	figure.wear(Game.worn() | (16 if Game.disguised() else 0))
+	if Game.disguised() != disguised:
+		disguised = not disguised
+		Game.say("Te voilà en policier. En courant, tu te trahirais." if disguised else "Tu n'es plus déguisé.")
 	_reload -= dt
 	_slide -= dt
 	_grace -= dt
@@ -1284,7 +1344,7 @@ func _physics_process(dt: float) -> void:
 	_tick += 1
 	if _tick % STATE_EVERY == 0:
 		var facing := bench.global_rotation.y if mode == Mode.SIT and is_instance_valid(bench) else rotation.y
-		var state := [global_position, facing, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5) | (dash.kind << 6) | (int(Game.hooded and (figure as Hero).can_hood()) << 8), _carried()]
+		var state := [global_position, facing, _pitch, mode, crouching, _pace(), int(invisible) | (Game.worn() << 1) | (int(skid.on) << 5) | (dash.kind << 6) | (int(Game.hooded and (figure as Hero).can_hood()) << 8) | (int(disguised) << 9), _carried()]
 		if vehicle and seat == 0:
 			state.append([vehicle.id, vehicle.global_position, vehicle.rotation, vehicle.speed, vehicle.aim])
 		Net.send_state(state)
@@ -1339,7 +1399,7 @@ func _revive(dt: float) -> void:
 
 
 func third_person() -> bool:
-	return mode in [Mode.DOWN, Mode.DEAD] or (mode == Mode.RIDE and (not _close or (vehicle != null and vehicle.boarding(seat)))) or (Game.view != 0 and not scoped and mode in [Mode.WALK, Mode.SKI, Mode.SIT])
+	return mode in [Mode.DOWN, Mode.DEAD] or (mode == Mode.SIT and level.belted) or (mode == Mode.RIDE and (not _close or (vehicle != null and vehicle.boarding(seat)))) or (Game.view != 0 and not scoped and mode in [Mode.WALK, Mode.SKI, Mode.SIT])
 
 
 ## Une arme pointée ou un coup de poing : le corps fait face à ce qu'on vise.
@@ -1364,8 +1424,10 @@ func _place_outer(dt: float) -> void:
 		if mode == Mode.SKI:
 			figure.ski(dt, ski_speed > 2.0 and Game.held("back"))
 		elif mode == Mode.RIDE:
-			if vehicle == null or not vehicle.boarding(seat):
+			if vehicle == null:
 				figure.pose(1.2, 1.1)
+			elif not vehicle.boarding(seat):
+				vehicle.hold(figure, dt)
 		elif mode == Mode.SIT:
 			figure.sit()
 		elif dash.kind != Dash.NONE:
@@ -1423,6 +1485,10 @@ func _place_outer(dt: float) -> void:
 		var size: Vector3 = vehicle.spec.size
 		focus = vehicle.global_position + Vector3.UP * (size.y * 0.8 + 0.4)
 		place = focus + b.z * (2.6 + size.z * 0.95) + Vector3.UP * size.y * 0.35
+		aim = place - b.z * 5.0
+	elif mode == Mode.SIT and level.belted: # Du traîneau, on veut voir ce qu'on survole.
+		focus = bench.global_position + Vector3.UP * 2.6
+		place = focus + b.z * 9.5
 		aim = place - b.z * 5.0
 	elif Game.view == 1:
 		place = focus + b.z * 2.7 + b.x * 0.5
@@ -1710,7 +1776,9 @@ func _find_target() -> void:
 	if mode == Mode.HIDDEN:
 		best = hide_spot
 	elif mode == Mode.SIT:
-		text_sit = "Se lever"
+		text_sit = level.seated_prompt()
+		if text_sit.is_empty() and not level.belted:
+			text_sit = "Se lever"
 	elif mode in [Mode.WALK, Mode.SKI] and dragging == null:
 		var eyes := camera.global_position
 		var hit := _aim(6.0, 1 | Interactable.LAYER)

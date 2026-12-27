@@ -29,7 +29,7 @@ func _ready() -> void:
 
 ## Hôte. Renvoie vrai si la demande concernait les véhicules.
 func request(sender: int, what: String, args: Array) -> bool:
-	if what not in ["park", "ride", "leave", "strike", "fire", "beam", "fit"]:
+	if what not in ["park", "ride", "leave", "strike", "fire", "beam", "fit", "wing"]:
 		return false
 	var body := level.body_of(sender)
 	if what == "leave":
@@ -39,6 +39,11 @@ func request(sender: int, what: String, args: Array) -> bool:
 			Net.event("left", [seat[0], sender] + (args if known else []))
 		return true
 	if body == null or level.downed.has(sender):
+		return true
+	if what == "wing": # Il ouvre l'aile qu'il porte. Une cheminée vient peut-être de le recracher : l'hôte le voit encore en bas.
+		if args.size() == 2 and _fine(args[0]) and args[1] is float and level.flyable and seat_of(sender).is_empty() and body.global_position.distance_to(args[0]) < 320.0 and (level.lent or Net.is_creative(sender) or level.loot.held(sender, Game.GLIDER) >= 0):
+			Net.event("parked", [_next, number(Vehicle.WING), args[0], args[1]])
+			Net.event("ridden", [_next - 1, sender, 0])
 		return true
 	if what == "park":
 		if args.size() != 3 or not args[0] is int or not _fine(args[1]) or not args[2] is float:
@@ -130,6 +135,15 @@ func _shoot(sender: int, from: Vector3, goal: Vector3) -> void:
 			harm(v, 40.0)
 
 
+## Les véhicules voyagent par leur numéro ; l'aile, qui n'est pas un objet, vient après.
+static func number(kind: String) -> int:
+	return Game.VEHICLES.size() if kind == Vehicle.WING else Game.VEHICLES.find(kind)
+
+
+static func named(what: int) -> String:
+	return Vehicle.WING if what == Game.VEHICLES.size() else Game.VEHICLES[what]
+
+
 static func _fine(value: Variant) -> bool:
 	return value is Vector3 and value.is_finite()
 
@@ -140,10 +154,12 @@ func event(what: String, args: Array) -> bool:
 			if all.has(args[0]):
 				Fx.critical(level, all[args[0]].global_position + Vector3.UP * 1.1)
 		"parked":
-			_add(args[0], Game.VEHICLES[args[1]], args[2], Vector3(0, args[3], 0))
+			_add(args[0], named(args[1]), args[2], Vector3(0, args[3], 0))
 		"ridden":
 			if all.has(args[0]):
 				all[args[0]].set_rider(args[2], args[1])
+				if all[args[0]].kind == Vehicle.WING:
+					all[args[0]].speed = 14.0
 				if args[1] == Net.me():
 					level.player.ride(all[args[0]], args[2])
 		"left":
@@ -247,12 +263,15 @@ func _drop(peer: int) -> void:
 		var seat := v.riders.find(peer)
 		if seat >= 0:
 			v.set_rider(seat, 0)
+			if v.kind == Vehicle.WING: # Repliée.
+				all.erase(v.id)
+				v.queue_free()
 	if peer == Net.me() and level.player and level.player.vehicle:
 		level.player.get_off()
 
 
 func snapshot() -> Array:
-	return all.values().map(func(v: Vehicle) -> Array: return [v.id, Game.VEHICLES.find(v.kind), v.global_position, v.rotation, v.riders.duplicate(), v.health, v.beams != null and v.beams.on])
+	return all.values().map(func(v: Vehicle) -> Array: return [v.id, number(v.kind), v.global_position, v.rotation, v.riders.duplicate(), v.health, v.beams != null and v.beams.on])
 
 
 func restore(list: Array) -> void:
@@ -262,8 +281,8 @@ func restore(list: Array) -> void:
 			all[id].queue_free()
 			all.erase(id)
 	for one: Array in list:
-		var v: Vehicle = all[one[0]] if all.has(one[0]) else _add(one[0], Game.VEHICLES[one[1]], one[2], one[3])
-		if v.kind != Game.VEHICLES[one[1]]:
+		var v: Vehicle = all[one[0]] if all.has(one[0]) else _add(one[0], named(one[1]), one[2], one[3])
+		if v.kind != named(one[1]):
 			_fit(v)
 			v = all[one[0]]
 		v.health = one[5]

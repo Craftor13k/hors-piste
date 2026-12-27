@@ -7,6 +7,7 @@ var peer := 0
 var mode := Player.Mode.WALK
 var crouching := false
 var sliding := false
+var disguised := false
 var invisible := false
 var carving := 0.0
 var _goal := Vector3.ZERO
@@ -155,7 +156,8 @@ func _apply(id: int, state: Array) -> void:
 	_speed = state[5]
 	# Un nombre : 1 pour invisible, puis un bit par pièce d'armure, puis la glissade.
 	invisible = int(state[6]) & 1 == 1
-	_figure.wear(int(state[6]) >> 1 & 15)
+	disguised = int(state[6]) >> 9 & 1 == 1
+	_figure.wear((int(state[6]) >> 1 & 15) | (16 if disguised else 0))
 	sliding = int(state[6]) >> 5 & 1 == 1
 	var tumbling := int(state[6]) >> 6 & 3
 	if tumbling != _tumble and tumbling <= Dash.DASH:
@@ -188,6 +190,10 @@ func feet() -> Vector3:
 	return _goal
 
 
+func hurried() -> bool:
+	return _speed > (Player.WALK_SPEED + Player.RUN_SPEED) / 2.0
+
+
 func eye() -> Vector3:
 	return _goal + Vector3.UP * (0.55 if sliding else (0.95 if crouching else 1.6))
 
@@ -209,6 +215,11 @@ func _hold_seat() -> void:
 	if mode != Player.Mode.SIT:
 		_bench = null
 		return
+	var where: Level = get_parent().get("level")
+	var mine: Array = where.berth(peer) if is_instance_valid(where) and where.is_inside_tree() else []
+	if not mine.is_empty() and (mine[0] as Seat).is_inside_tree():
+		_bench = mine[0]
+		_bench_spot = mine[1]
 	if not is_instance_valid(_bench):
 		var near := 14.0
 		for node in get_tree().get_nodes_in_group("interactable"):
@@ -220,7 +231,10 @@ func _hold_seat() -> void:
 						_bench = node
 						_bench_spot = spot
 	if is_instance_valid(_bench):
-		if _bench.global_position.distance_to(_goal) > 22.0:
+		if not _bench.is_inside_tree():
+			_bench = null
+			return
+		if mine.is_empty() and _bench.global_position.distance_to(_goal) > 22.0:
 			_bench = null
 			return
 		global_position = _bench.feet_at(_bench_spot)
@@ -254,13 +268,16 @@ func _process(dt: float) -> void:
 	if mode != Player.Mode.DOWN:
 		_figure.show_skis(mode == Player.Mode.SKI)
 	if mode != Player.Mode.RIDE:
+		(_figure as Hero).show_wing(false)
 		_figure.leave()
 	if mode == Player.Mode.SKI:
 		_calm = lerpf(_calm, _speed, minf(1.0, 3.0 * dt))
 		_figure.ski(dt, _speed < _calm - 0.8) # Il ralentit : il freine.
 	elif mode == Player.Mode.RIDE:
-		if not is_instance_valid(_in) or not _in.boarding(_place):
+		if not is_instance_valid(_in):
 			_figure.pose(1.2, 1.1)
+		elif not _in.boarding(_place):
+			_in.hold(_figure, dt)
 	elif mode == Player.Mode.SIT:
 		_figure.sit()
 	elif _tumble != Dash.NONE:
