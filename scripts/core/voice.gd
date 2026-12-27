@@ -171,6 +171,7 @@ var sent := 0 ## Pour les tests.
 var heard := 0 ## Paquets arrivés, écoutés ou non.
 var _speakers: Dictionary[int, Dictionary] = {} ## Ceux qu'on entend : {left, player, playback}
 var _open := false ## Le micro est ouvert.
+var _asking := false ## Android : la question est posée, sa réponse n'est pas arrivée.
 var _wanted := false
 var _idle := 0.0
 var _listened := false ## Ce qu'on a dit en dernier à la page.
@@ -188,6 +189,7 @@ var _on_state: JavaScriptObject
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Net.peer_left.connect(_forget)
+	get_tree().on_request_permissions_result.connect(_allowed)
 	if not OS.has_feature("web"):
 		return
 	JavaScriptBridge.eval(PAGE % [", ".join(Array(STEPS).map(func(step: int) -> String: return str(step))), RATE, FRAME, DELAY, LATE], true)
@@ -255,16 +257,28 @@ static func loudness(distance: float) -> float:
 
 # --- Parler -------------------------------------------------------------------------
 
+## Le mode enregistré. Jusqu'à la 22, « maintenir » était le réglage par défaut : qui n'avait
+## pas choisi sa propre touche passe à « ouvert dès que je parle ». À lire après les touches.
+static func chosen(settings: ConfigFile) -> Mode:
+	var saved: Variant = settings.get_value("son", "micro", Mode.OPEN)
+	var mode := (int(saved) if saved is int and int(saved) in Mode.values() else int(Mode.OPEN)) as Mode
+	var version: Variant = settings.get_value("controls", "version", 1)
+	if mode == Mode.HOLD and version is int and version < 7 and Controls.keys.talk.is_empty():
+		return Mode.OPEN
+	return mode
+
+
 func is_mute() -> bool:
 	return Game.muted or Game.mic == Mode.OFF
 
 
 ## Coupe ou rétablit mon micro. Rétablir un micro réglé sur « coupé » le remet
-## sur « maintenir » : il ne s'ouvre jamais tout seul.
+## sur « ouvert dès que je parle », le réglage par défaut.
 func mute(on: bool) -> void:
 	Game.muted = on
+	_asking = false
 	if not on and Game.mic == Mode.OFF:
-		Game.mic = Mode.HOLD
+		Game.mic = Mode.OPEN
 	Game.save_settings()
 	changed.emit()
 
@@ -276,7 +290,7 @@ func _may_talk() -> bool:
 
 func _process(dt: float) -> void:
 	_wanted = _may_talk() and (Game.mic == Mode.OPEN or (Game.mic == Mode.HOLD and not Game.ui_open and Input.is_action_pressed("talk")))
-	if _wanted and not _open:
+	if _wanted and not _open and not _asking:
 		_start()
 	_idle = 0.0 if _wanted else _idle + dt
 	if _open and (not _may_talk() or (_idle > REST and not _page)):
@@ -306,8 +320,7 @@ func _start() -> void:
 		OS.request_permission("android.permission.RECORD_AUDIO")
 		Game.say("Autorise le micro, puis parle.")
 		_open = false
-		if Game.mic == Mode.OPEN: # Sinon la question reviendrait à chaque image.
-			Game.mic = Mode.HOLD
+		_asking = true # Sinon la question reviendrait à chaque image.
 		return
 	if AudioServer.set_input_device_active(true) != OK:
 		_answer("none")
@@ -323,13 +336,21 @@ func _stop() -> void:
 		AudioServer.set_input_device_active(false)
 
 
+## Android : la réponse du joueur. Accordé, le micro s'ouvre à la prochaine image.
+func _allowed(permission: String, granted: bool) -> void:
+	if permission.ends_with("RECORD_AUDIO") and _asking:
+		_asking = false
+		if not granted:
+			_answer("refused")
+
+
 ## Le micro est prêt, refusé ou absent.
 func _answer(what: String) -> void:
 	if what == "on":
 		return
 	Game.mic = Mode.OFF
 	_open = false
-	Game.say("Le micro est refusé. Autorise-le dans les réglages du navigateur, puis remets-le dans Contrôles." if what == "refused" else "Aucun micro disponible.")
+	Game.say("Le micro est refusé. Autorise-le dans les réglages du %s, puis remets-le dans Contrôles." % ("navigateur" if _page else "téléphone") if what == "refused" else "Aucun micro disponible.")
 
 
 ## PC et Android : vide le micro, et le ramène à 16 kHz.

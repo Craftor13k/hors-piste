@@ -2864,6 +2864,25 @@ func _test_new_keys() -> void:
 	Controls.load_from(last)
 	check(Controls.keys.forward == [KEY_W, KEY_UP] and Controls.keys.swap == [KEY_H], "qui a choisi Z pour avancer garde H")
 	Controls.DEFAULTS = usual
+	# La 23 : K coupe le micro, plus de touche pour parler, et le micro s'ouvre tout seul.
+	var before := ConfigFile.new()
+	before.set_value("controls", "version", 6)
+	before.set_value("son", "micro", Voice.Mode.HOLD)
+	for old_mute: Key in [KEY_M, KEY_SEMICOLON]:
+		before.set_value("controls", "talk", [KEY_H])
+		before.set_value("controls", "mute", [old_mute])
+		Controls.load_from(before)
+		check(Controls.keys.mute == [KEY_K] and Controls.keys.talk.is_empty() and Voice.chosen(before) == Voice.Mode.OPEN, "après la mise à jour : K, et micro ouvert dès qu'on parle")
+	before.set_value("controls", "talk", [KEY_N])
+	Controls.load_from(before)
+	check(Controls.keys.talk == [KEY_N] and Voice.chosen(before) == Voice.Mode.HOLD, "qui avait choisi sa touche pour parler la garde")
+	before.set_value("son", "micro", Voice.Mode.OFF)
+	check(Voice.chosen(before) == Voice.Mode.OFF and Voice.chosen(ConfigFile.new()) == Voice.Mode.OPEN, "un micro coupé le reste, un nouveau joueur l'a ouvert")
+	before.set_value("son", "micro", Voice.Mode.HOLD)
+	before.set_value("controls", "version", Controls.VERSION)
+	before.set_value("controls", "talk", [])
+	Controls.load_from(before)
+	check(Voice.chosen(before) == Voice.Mode.HOLD, "« maintenir » choisi depuis est gardé")
 	var azerty := Controls._defaults(true)
 	check(azerty.players == [KEY_7] and KEY_7 not in azerty.slot_7 and azerty.slot_7[0] == KEY_G, "clavier français : « è » montre les joueurs")
 	Controls.reset()
@@ -3821,6 +3840,25 @@ func _test_hotbar() -> void:
 	bar.close()
 	await _frames(2)
 	check(loot.things[2].holder == Loot.LYING, "cliquer l'objet puis cliquer dehors le jette aussi")
+	# Dans le cadre, mais à côté des cases.
+	var beside := bar.frame().position + Vector2(bar.frame().size.x / 2.0, 30)
+	check(bar.frame().has_point(beside) and bar.cell_at(beside) < 0, "un point du cadre sans case")
+	bar.open()
+	for drag: bool in [true, false]:
+		Game.fill(12, "Bougie", 1)
+		var thrown := [0]
+		var count := func(_slot: int) -> void: thrown[0] += 1
+		Game.item_thrown.connect(count)
+		_click(bar.cell(12).get_center(), true)
+		if not drag:
+			_click(bar.cell(12).get_center(), false)
+			_click(beside, true)
+		_click(beside, false)
+		Game.item_thrown.disconnect(count)
+		check(thrown[0] == 1, "%s à côté des cases, dans le cadre, le jette" % ("glisser" if drag else "cliquer"))
+		Game.fill(12, "", 0)
+		Game.fill(Game.CURSOR, "", 0)
+	bar.close()
 	player.place(Transform3D(Basis(Vector3.UP, PI / 2), player.global_position - Vector3(1.5, 0, 0)))
 	await _frames(20)
 	player.place(Transform3D(Basis.IDENTITY, loot.things[1].node.global_position + Vector3(0.4, 0, 0)))
@@ -4830,7 +4868,8 @@ func _test_menus() -> void:
 	await _open("ski")
 	hud = main.hud
 	var key: Key = Controls.keys.mute[0]
-	check(not Game.muted and Controls._defaults(true).mute == [KEY_SEMICOLON] and Controls._defaults(false).mute == [KEY_M], "la touche M, sur tous les claviers")
+	Game.mic = Voice.Mode.HOLD # Ouvert, il chercherait un micro, et il n'y en a pas ici.
+	check(not Game.muted and Controls._defaults(true).mute == [KEY_K] and Controls._defaults(false).mute == [KEY_K] and Controls.DEFAULTS.talk.is_empty(), "K coupe le micro sur tous les claviers, et aucune touche pour parler")
 	Net.online = true
 	Net.playing = true
 	check(Net.voice._may_talk(), "le micro peut s'ouvrir")
@@ -4855,14 +4894,14 @@ func _test_menus() -> void:
 	await _frames(2)
 	check(hud._mute.button_pressed, "un micro réglé sur coupé est muet")
 	hud._mute.button_pressed = false
-	check(Game.mic == Voice.Mode.HOLD, "le rétablir ne l'ouvre pas : il faut maintenir Parler")
+	check(Game.mic == Voice.Mode.OPEN, "le rétablir le remet sur « ouvert dès que je parle »")
 	hud._controls.pressed.emit()
 	check(not hud._mute.is_visible_in_tree(), "les autres écrans ne l'ont pas")
 	hud.go_back()
 	main._on_play()
 	hud.chat.open("")
 	await _press(key)
-	check(not Game.muted, "écrire un M dans le chat ne coupe rien")
+	check(not Game.muted, "écrire un K dans le chat ne coupe rien")
 	hud.chat.close()
 	Net.online = false
 	Net.playing = false
@@ -4995,12 +5034,21 @@ func _test_voice() -> void:
 	voice._forget(99)
 	check(voice._speakers.is_empty(), "un joueur parti est oublié")
 	other.free()
+	# Android demande la permission : une seule question, et le micro reste ouvert dès qu'on parle.
+	Game.mic = Voice.Mode.OPEN
+	voice._asking = true
+	voice._allowed("android.permission.RECORD_AUDIO", true)
+	check(not voice._asking and Game.mic == Voice.Mode.OPEN, "permission accordée : le micro peut s'ouvrir")
+	voice._asking = true
+	voice._allowed("android.permission.RECORD_AUDIO", false)
+	check(not voice._asking and Game.mic == Voice.Mode.OFF, "refusée : il est coupé, et la question ne revient pas")
 	# Réglage.
 	main._title()
 	main.hud._controls.pressed.emit()
 	Game.mic = Voice.Mode.HOLD
 	main.hud._panel._wait_for("")
-	check(main.hud._panel._mic.text.contains("maintenir"), "par défaut, le micro attend qu'on appuie")
+	check(main.hud._panel._mic.text.contains("maintenir"), "le micro peut attendre qu'on appuie")
+	check(main.hud._panel._mic.text.contains("choisis sa touche"), "et le menu dit qu'il faut choisir la touche")
 	main.hud._panel._mic.pressed.emit()
 	main.hud._panel._mic.pressed.emit()
 	check(Game.mic == Voice.Mode.OFF and main.hud._panel._mic.text.contains("coupé"), "et il peut être coupé")

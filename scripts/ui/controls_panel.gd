@@ -72,7 +72,7 @@ func setup(make_button: Callable) -> void:
 		Game.music = 1.0
 		Game.sfx = 1.0
 		Game.voices = 1.0
-		Game.mic = Voice.Mode.HOLD
+		Game.mic = Voice.Mode.OPEN
 		Game.save_settings()
 		_wait_for(""))
 	grid.add_child(reset)
@@ -116,6 +116,8 @@ func _show_details() -> void:
 ## Comment le micro s'ouvre ; un clic passe au réglage suivant.
 func _show_mic() -> void:
 	_mic.text = "Micro :  " + ["maintenir « Parler »", "ouvert dès que je parle", "coupé"][Game.mic] + ("  (muet)" if Game.muted else "")
+	if Game.mic == Voice.Mode.HOLD and Controls.keys.talk.is_empty() and not Game.touch:
+		_mic.text += "  (choisis sa touche)"
 
 
 func _label(text: String, width: float) -> Label:

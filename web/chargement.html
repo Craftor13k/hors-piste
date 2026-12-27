@@ -178,6 +178,24 @@ body {
 	}
 }());
 		</script>
+		<script>
+// Les noms tirés du contenu des fichiers, remplis par tools/site.sh. Si le site vient
+// de changer de version, l'ancien nom n'y est plus : le nom d'origine marche toujours.
+const FILES = {};
+(function () {
+	const native = window.fetch.bind(window);
+	window.fetch = async (what, options) => {
+		const name = typeof what === 'string' && Object.prototype.hasOwnProperty.call(FILES, what) ? FILES[what] : '';
+		if (name) {
+			const response = await native(name, options);
+			if (response.ok) {
+				return response;
+			}
+		}
+		return native(what, options);
+	};
+}());
+		</script>
 		<script src="$GODOT_URL"></script>
 		<script>
 const GODOT_CONFIG = $GODOT_CONFIG;
